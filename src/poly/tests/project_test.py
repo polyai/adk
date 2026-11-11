@@ -20,7 +20,8 @@ from unittest.mock import MagicMock, patch
 from google.protobuf.json_format import MessageToDict
 
 import poly.resources.resource_utils as resource_utils
-from poly.handlers.interface import AgentStudioInterface, PlatformAPIError
+from poly.handlers.interface import AgentStudioInterface
+from poly.handlers.platform_api import PlatformAPIError
 from poly.handlers.protobuf.commands_pb2 import Command
 from poly.handlers.sdk import SourcererAPIError
 from poly.project import STATUS_FILE, AgentStudioProject, DeploymentMode
