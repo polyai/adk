@@ -82,6 +82,7 @@ COMMANDS = [
     FunctionsCommand,
     CampaignCommand,
     SecretsCommand,
+    LibraryCommand,
     TestingCommand,
     RTCCommand,
     ChatCommand,
@@ -89,7 +90,6 @@ COMMANDS = [
     DocsCommand,
     CompletionCommand,
     UpdateCommand,
-    LibraryCommand,
 ]
 
 
