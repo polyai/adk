@@ -13,7 +13,7 @@ For first-time onboarding, [`poly setup`](./setup.md) runs this same sign-in flo
 
 1. Prompts for a region if `--region` is not supplied.
 2. Opens a browser window for sign-in via the Auth0 device authorization flow.
-3. Keeps the ADK key already saved in `~/.poly/credentials.json` for the chosen region if it is still one of your personal access tokens. Otherwise it creates a new one and saves it there.
+3. Keeps the ADK key already saved in `~/.poly/credentials.json` for the chosen region if it is still one of your personal access tokens. Otherwise it creates a new one and saves it there. Your email and account id are saved alongside it, so [usage data](../cli.md#usage-data) is tied to your sign-in.
 
 Agent Studio shows a personal access token's secret only when it is created, so signing in on another machine creates another token. Each user can hold two per region. If you already have two and `poly login` needs a new one, it stops and asks you to delete one in the **Personal Access Token** tab of your Agent Studio account.
 
@@ -34,6 +34,7 @@ poly login --region studio
 | Flag | Description |
 |---|---|
 | `--region` | Region to log in to. One of `us`, `eu`, `uk`, `studio` — see [Regions](../cli.md#regions). If omitted, you are prompted to pick one. |
+| `--ref TAG` | Where you started, such as the page you copied the setup prompt from. Only used in [usage data](../cli.md#usage-data). Letters, digits and `. _ : -`, up to 64 characters; anything else is ignored. Also read from `POLY_SIGNUP_REF`. |
 
 ## ADK key vs account API key
 
