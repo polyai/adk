@@ -1202,3 +1202,122 @@ class CommandHeader(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RealtimeProbe(unittest.TestCase):
+    """Tests for PlatformAPIHandler.realtime_probe_internal, one model turn as SSE."""
+
+    KEY = "sk-probe-key-31f9c2"
+
+    def setUp(self):
+        self.post = patch("requests.post").start()
+        self.addCleanup(patch.stopall)
+
+    def _stream(self, *events, status: int = 200, raw: list[str] | None = None):
+        """A streamed response whose lines are the SSE frames for `events`."""
+        response = make_mock_response(status)
+        lines = []
+        for event in events:
+            lines += [f"data: {json.dumps(event)}", ""]
+        response.iter_lines.return_value = (raw or []) + lines
+        response.__enter__ = lambda self_: response
+        response.__exit__ = lambda *args: False
+        self.post.return_value = response
+        return response
+
+    def _call(self, **kwargs):
+        return PlatformAPIHandler.realtime_probe_internal(
+            "studio", "jwt-token", "acc-1", self.KEY, source="apikey", **kwargs
+        )
+
+    def test_joins_the_transcript_and_ignores_audio(self):
+        self._stream(
+            {"event": "session", "session_id": "s-1", "first_token_ms": None},
+            {"event": "transcript.delta", "text": "Hello "},
+            {"event": "audio.delta", "pcm16": "AAAA"},
+            {"event": "transcript.delta", "text": "there."},
+            {"event": "done", "status": "completed", "first_token_ms": 412, "duration_ms": 900},
+        )
+
+        result = self._call()
+
+        self.assertEqual(
+            result, {"outcome": "success", "reply": "Hello there.", "first_token_ms": 412}
+        )
+
+    def test_posts_the_key_in_the_body_with_jwt_auth(self):
+        self._stream({"event": "done", "first_token_ms": 5})
+
+        self._call()
+
+        call = self.post.call_args
+        self.assertEqual(
+            call.args[0],
+            "https://api.studio.poly.ai/jupiter/v2/accounts/acc-1/developer-home/realtime-probe",
+        )
+        self.assertEqual(json.loads(call.kwargs["data"]), {"api_key": self.KEY})
+        headers = call.kwargs["headers"]
+        self.assertEqual(headers["Authorization"], "Bearer jwt-token")
+        self.assertEqual(headers["X-Poly-Source"], "apikey")
+        self.assertNotIn(self.KEY, json.dumps(headers))
+        self.assertTrue(call.kwargs["stream"])
+
+    def test_error_event_returns_its_code(self):
+        for code, expected in (
+            ("invalid_key", "invalid_key"),
+            ("timeout", "timeout"),
+            ("unavailable", "unavailable"),
+            ("model_error", "model_error"),
+            ("something_new", "model_error"),
+        ):
+            with self.subTest(code=code):
+                self._stream(
+                    {"event": "transcript.delta", "text": "Hel"},
+                    {"event": "error", "code": code, "message": "no"},
+                )
+
+                result = self._call()
+
+                self.assertEqual(result["outcome"], expected)
+                self.assertEqual(result["reply"], "Hel")
+                self.assertIsNone(result["first_token_ms"])
+
+    def test_skips_lines_that_are_not_events(self):
+        self._stream(
+            {"event": "done", "first_token_ms": 7},
+            raw=[": keep-alive", "data: not json", "data: [1, 2]", "event: ignored"],
+        )
+
+        self.assertEqual(self._call()["outcome"], "success")
+
+    def test_refused_request_raises(self):
+        for status in (403, 429):
+            with self.subTest(status=status):
+                self._stream(status=status)
+
+                with self.assertRaises(PlatformAPIError):
+                    self._call()
+
+    def test_stream_that_ends_early_raises(self):
+        self._stream({"event": "transcript.delta", "text": "Hel"})
+
+        with self.assertRaises(requests.ConnectionError):
+            self._call()
+
+    def test_turn_past_the_deadline_times_out(self):
+        self._stream(
+            {"event": "transcript.delta", "text": "Hel"},
+            {"event": "done", "first_token_ms": 7},
+        )
+
+        with patch("poly.handlers.platform_api.time.monotonic", side_effect=[0, 30, 30, 30]):
+            with self.assertRaises(requests.Timeout):
+                self._call(timeout=25)
+
+    def test_key_never_logged(self):
+        self._stream({"event": "done", "first_token_ms": 7})
+
+        with self.assertLogs("poly.handlers.platform_api", level="DEBUG") as logs:
+            self._call()
+
+        self.assertNotIn(self.KEY, "\n".join(logs.output))

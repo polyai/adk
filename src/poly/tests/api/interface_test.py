@@ -556,3 +556,18 @@ class ExperimentPassThroughTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RealtimeProbeInternal(unittest.TestCase):
+    """AgentStudioInterface.realtime_probe_internal hands straight to the platform handler."""
+
+    @patch("poly.handlers.interface.PlatformAPIHandler.realtime_probe_internal")
+    def test_passes_through(self, mock_probe):
+        mock_probe.return_value = {"outcome": "success", "reply": "Hi", "first_token_ms": 1}
+
+        result = AgentStudioInterface.realtime_probe_internal(
+            "studio", "jwt", "acc-1", "sk-key", source="apikey"
+        )
+
+        self.assertEqual(result, mock_probe.return_value)
+        mock_probe.assert_called_once_with("studio", "jwt", "acc-1", "sk-key", source="apikey")

@@ -13065,3 +13065,43 @@ class HandoffReasonsPullPushTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RunModelTurn(unittest.TestCase):
+    """AgentStudioProject.run_model_turn: one model turn that never raises."""
+
+    def _run(self):
+        return AgentStudioProject.run_model_turn(
+            "studio", "jwt", "acc-1", "sk-key", source="apikey"
+        )
+
+    @patch("poly.project.AgentStudioInterface.realtime_probe_internal")
+    def test_success(self, mock_probe):
+        mock_probe.return_value = {"outcome": "success", "reply": "Hi", "first_token_ms": 12}
+
+        self.assertEqual(
+            self._run(),
+            {"outcome": "success", "reply": "Hi", "first_token_ms": 12, "http_status": None},
+        )
+        mock_probe.assert_called_once_with("studio", "jwt", "acc-1", "sk-key", source="apikey")
+
+    @patch("poly.project.AgentStudioInterface.realtime_probe_internal")
+    def test_failures_become_outcomes(self, mock_probe):
+        import requests
+
+        refused = MagicMock(status_code=429)
+        for error, outcome, status in (
+            (requests.Timeout("slow"), "timeout", None),
+            (PlatformAPIError("busy", response=refused), "error", 429),
+            (requests.ConnectionError("cut"), "error", None),
+            (ValueError("Unknown region"), "error", None),
+        ):
+            with self.subTest(error=type(error).__name__):
+                mock_probe.side_effect = error
+
+                result = self._run()
+
+                self.assertEqual(result["outcome"], outcome)
+                self.assertEqual(result["http_status"], status)
+                self.assertEqual(result["reply"], "")
+                self.assertIsNone(result["first_token_ms"])

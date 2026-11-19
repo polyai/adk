@@ -280,7 +280,7 @@ class SetupCommand(BaseCommand):
             info("Account API key: skipped. Run 'poly apikey' when you want one.")
             return "declined"
         try:
-            ApiKeyCommand.apikey(region=region or _select_region())
+            ApiKeyCommand.apikey(region=region or _select_region(), first_call=False)
         except SystemExit:
             warning("Account API key: not set up. Run 'poly apikey' to try again.")
             return "failed"

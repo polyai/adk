@@ -589,8 +589,14 @@ class SetupAccountKeyStepTest(unittest.TestCase):
         outcome = SetupCommand._setup_account_key(False, "us-1")
 
         self.assertEqual(outcome, "done")
-        self.mock_apikey.assert_called_once_with(region="us-1")
+        self.mock_apikey.assert_called_once_with(region="us-1", first_call=False)
         self.assertIn("Optional for the ADK", self.mock_confirm.call_args.args[0])
+
+    def test_setup_makes_no_first_call(self):
+        """Setup carries on after its apikey step, so `poly apikey` makes no model turn there."""
+        SetupCommand._setup_account_key(False, "us-1")
+
+        self.assertIs(self.mock_apikey.call_args.kwargs["first_call"], False)
 
     def test_no_declines_without_running_poly_apikey(self):
         """Declining leaves everything alone and reports it."""
@@ -621,7 +627,7 @@ class SetupAccountKeyStepTest(unittest.TestCase):
         """With credentials already saved setup may hold no region; ask before `poly apikey`."""
         SetupCommand._setup_account_key(False, None)
 
-        self.mock_apikey.assert_called_once_with(region="uk-1")
+        self.mock_apikey.assert_called_once_with(region="uk-1", first_call=False)
 
     def test_poly_apikey_stopping_does_not_stop_setup(self):
         """`poly apikey` exits on failure; setup reports the step failed and carries on."""
