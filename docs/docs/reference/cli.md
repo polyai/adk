@@ -218,6 +218,8 @@ Never sent: API keys or tokens, command arguments, file paths or contents, proje
 
 To turn it off, set `POLY_NO_TELEMETRY=1` or `DO_NOT_TRACK=1`. Nothing is sent while either is set.
 
+Separately, each request a command makes to the PolyAI platform names that command (for example `pull` or `branch list`) in an `X-Poly-Command` header, next to the `X-Poly-Source: adk` header it already sends. Requests also send `User-Agent: polyai-adk/<version>`, the standard way a client names itself. The opt-out above also stops the `X-Poly-Command` header; `X-Poly-Source` and the `User-Agent` carry no usage detail and are always sent.
+
 ## Related pages
 
 - [Working locally](../development/working-locally.md) — the edit, push, and test loop these commands fit into

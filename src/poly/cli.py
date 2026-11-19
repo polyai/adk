@@ -115,12 +115,15 @@ def _command_outcome(exc: BaseException | None) -> dict:
 def _run_and_report(command: type[BaseCommand], args) -> None:
     """Run a command, then send one ``cli_command_completed`` event with its outcome."""
     from poly.handlers.posthog import command_properties, reset_command_properties, track
+    from poly.utils.request_context import clear_current_command, set_current_command
 
     reset_command_properties()
     subcommand = next(
         (v for k, v in vars(args).items() if k.endswith("_subcommand") and isinstance(v, str)),
         None,
     )
+    # Every platform request the command makes names it in X-Poly-Command.
+    set_current_command(args.command, subcommand)
     start = time.monotonic()
     ended: BaseException | None = None
     try:
@@ -129,6 +132,7 @@ def _run_and_report(command: type[BaseCommand], args) -> None:
         ended = exc
         raise
     finally:
+        clear_current_command()
         properties = {
             "command": args.command,
             "duration_ms": int((time.monotonic() - start) * 1000),

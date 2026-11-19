@@ -16,6 +16,7 @@ from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, Optional
 
 from poly.utils import retrieve_api_key
+from poly.utils.request_context import source_headers
 
 from .protobuf.commands_pb2 import Command, CommandBatch
 
@@ -105,7 +106,7 @@ class SourcererSDK:
                 "Content-Type": "application/json",
                 "X-API-KEY": retrieve_api_key(self.region),
                 "X-PolyAI-Correlation-Id": correlation_id,
-                "X-Poly-Source": "adk",
+                **source_headers(),
             }
             if self.email:
                 headers["X-PolyAI-Email"] = self.email
@@ -756,7 +757,7 @@ class SourcererSDK:
             headers = {
                 "X-API-KEY": retrieve_api_key(self.region),
                 "X-PolyAI-Correlation-Id": correlation_id,
-                "X-Poly-Source": "adk",
+                **source_headers(),
                 "Content-Type": "application/octet-stream",
             }
             if self.email:
