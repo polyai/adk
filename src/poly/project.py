@@ -58,6 +58,7 @@ from poly.migration_utils import (
     run_migrations,
 )
 from poly.resources import (
+    AsrSettings,
     BaseFlowStep,
     ChildTopic,
     Document,
@@ -78,6 +79,7 @@ from poly.resources import (
     TestCase,
     Topic,
 )
+from poly.resources.channel_settings import VoiceLLMSettings
 from poly.resources.outbound_campaign import (
     campaign_folder_of,
     route_targets,
@@ -3775,10 +3777,17 @@ class AgentStudioProject:
                 additional_kwargs["functions"] = resources_dict.get(Function, {})
             for resource_id, resource in resources.items():
                 try:
+                    kwargs = {}
+                    if isinstance(resource, AsrSettings):
+                        kwargs["voice_llm_settings"] = next(
+                            iter(resources_dict.get(VoiceLLMSettings, {}).values()), None
+                        )
+
                     resource.validate(
                         resource_mappings=resource_mappings,
                         library=library,
                         **additional_kwargs,
+                        **kwargs,
                     )
                 except ValueError as e:
                     # ValueError already contains context, just add file path if missing
