@@ -207,6 +207,41 @@ def retrieve_api_key(region: str) -> str:
     return api_key
 
 
+def credential_source(region: str) -> Optional[str]:
+    """Where ``retrieve_api_key(region)`` takes its key from, or None if nowhere.
+
+    The credential file path or the environment variable's name, never the key.
+    Used to word an error when the platform refuses the key.
+    """
+    if load_api_key_from_credential_file(region):
+        return _CREDENTIALS_FILE_DISPLAY_PATH
+    suffix = _REGION_TO_KEY_SUFFIX.get(region)
+    if suffix and os.getenv(f"{_API_KEY_ENV_VAR}_{suffix}"):
+        return f"{_API_KEY_ENV_VAR}_{suffix}"
+    for name in (_API_KEY_ENV_VAR, _ACCOUNT_API_KEY_ENV_VAR):
+        if os.getenv(name):
+            return name
+    return None
+
+
+def refused_key_hint(region: str) -> Optional[str]:
+    """The fix to show when the platform refuses (401 or 403) the key for ``region``.
+
+    Only for a key taken from ``POLY_API_KEY``: an account API key that may not
+    have ADK access. Keys from ``poly login`` or ``POLY_ADK_KEY*`` keep the
+    platform's own error. Plain text, no markup.
+    """
+    if credential_source(region) != _ACCOUNT_API_KEY_ENV_VAR:
+        return None
+    shown = region_display_name(region)
+    return (
+        f"The key in {_ACCOUNT_API_KEY_ENV_VAR} was refused for region '{shown}'."
+        " A key made for the Models API only can't run the ADK: create a key with"
+        f" ADK access on developer home, check it is for region '{shown}', or run"
+        f" `poly login --region {shown}`."
+    )
+
+
 def any_credentials_exist() -> bool:
     """Check if any API key credentials are available via environment variables or credential file."""
     if os.getenv(_API_KEY_ENV_VAR) or os.getenv(_ACCOUNT_API_KEY_ENV_VAR):

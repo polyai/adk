@@ -19,6 +19,7 @@ from ruamel.yaml import YAML
 from poly.constants import DEFAULT_VOICE_ID_FALLBACK, DEFAULT_VOICE_IDS
 from poly.handlers.utils import camel_to_snake_keys
 from poly.utils import raise_if_no_credentials, retrieve_api_key
+from poly.utils.credentials import refused_key_hint
 from poly.utils.request_context import source_headers
 
 if ty.TYPE_CHECKING:
@@ -524,7 +525,15 @@ class PlatformAPIHandler:
         Returns:
             dict[str, str]: A dictionary mapping account ids to account names
         """
-        accounts_data = PlatformAPIHandler.make_request(region, ACCOUNTS_URL, "GET")
+        try:
+            accounts_data = PlatformAPIHandler.make_request(region, ACCOUNTS_URL, "GET")
+        except PlatformAPIError as exc:
+            # The first call most commands make, so a refused key is explained here.
+            status = getattr(exc.response, "status_code", None)
+            hint = refused_key_hint(region) if status in (401, 403) else None
+            if not hint:
+                raise
+            raise PlatformAPIError(f"{exc} {hint}", response=exc.response) from exc
         return PlatformAPIHandler._parse_accounts(accounts_data)
 
     @staticmethod

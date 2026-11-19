@@ -399,6 +399,48 @@ class GetAccounts(unittest.TestCase):
             PlatformAPIHandler.get_accounts("studio")
 
 
+class GetAccountsRefusedKey(unittest.TestCase):
+    """A refused POLY_API_KEY at the accounts call, the first call most commands make."""
+
+    def setUp(self):
+        patch.dict(os.environ, {"POLY_API_KEY": "account-key"}, clear=True).start()
+        patch("poly.utils.credentials.load_api_key_from_credential_file", return_value=None).start()
+        self.request = patch("requests.request").start()
+        self.addCleanup(patch.stopall)
+
+    def test_401_and_403_say_the_fix(self):
+        for status in (401, 403):
+            with self.subTest(status):
+                self.request.return_value = make_mock_response(status)
+
+                with self.assertRaises(PlatformAPIError) as ctx:
+                    PlatformAPIHandler.get_accounts("studio")
+
+                message = str(ctx.exception)
+                self.assertIn("The key in POLY_API_KEY was refused", message)
+                self.assertIn("poly login --region", message)
+                self.assertNotIn("account-key", message)
+                # The status stays on the error, for the command's outcome event.
+                self.assertEqual(ctx.exception.response.status_code, status)
+
+    def test_other_errors_are_unchanged(self):
+        self.request.return_value = make_mock_response(500)
+
+        with self.assertRaises(PlatformAPIError) as ctx:
+            PlatformAPIHandler.get_accounts("studio")
+
+        self.assertNotIn("POLY_API_KEY", str(ctx.exception))
+
+    def test_keys_from_other_sources_keep_the_platform_error(self):
+        os.environ["POLY_ADK_KEY"] = "adk-key"
+        self.request.return_value = make_mock_response(401)
+
+        with self.assertRaises(PlatformAPIError) as ctx:
+            PlatformAPIHandler.get_accounts("studio")
+
+        self.assertNotIn("POLY_API_KEY", str(ctx.exception))
+
+
 class GetAccountsWithKey(unittest.TestCase):
     """Tests for PlatformAPIHandler.get_accounts_with_key."""
 

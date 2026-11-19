@@ -12,8 +12,10 @@ from unittest.mock import patch
 from poly.utils import credentials
 from poly.utils.credentials import (
     _missing_key_message,
+    credential_source,
     matching_key_records,
     raise_if_no_credentials,
+    refused_key_hint,
     retrieve_api_key,
 )
 
@@ -233,3 +235,46 @@ class MatchingKeyRecordsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RefusedKeyHintTest(_CredentialsTestCase):
+    """The fix shown when the platform refuses a key taken from POLY_API_KEY."""
+
+    def test_credential_source_follows_the_resolution_order(self):
+        self.assertIsNone(credential_source("uk-1"))
+
+        os.environ["POLY_API_KEY"] = "account-key"
+        self.assertEqual(credential_source("uk-1"), "POLY_API_KEY")
+
+        os.environ["POLY_ADK_KEY"] = "generic-env-key"
+        self.assertEqual(credential_source("uk-1"), "POLY_ADK_KEY")
+
+        os.environ["POLY_ADK_KEY_UK"] = "per-region-env-key"
+        self.assertEqual(credential_source("uk-1"), "POLY_ADK_KEY_UK")
+
+        self.write_credentials({"uk-1": "stored-key"})
+        self.assertEqual(credential_source("uk-1"), "~/.poly/credentials.json")
+
+    def test_hint_names_the_key_region_and_fixes(self):
+        os.environ["POLY_API_KEY"] = "account-key"
+
+        hint = refused_key_hint("uk-1")
+
+        shown = credentials.region_display_name("uk-1")
+        self.assertIn(f"The key in POLY_API_KEY was refused for region '{shown}'.", hint)
+        self.assertIn("Models API only can't run the ADK", hint)
+        self.assertIn(f"`poly login --region {shown}`", hint)
+        self.assertNotIn("account-key", hint)
+
+    def test_no_hint_for_other_sources(self):
+        """Keys from poly login or POLY_ADK_KEY* keep the platform's own error."""
+        os.environ["POLY_API_KEY"] = "account-key"
+        os.environ["POLY_ADK_KEY"] = "generic-env-key"
+        self.assertIsNone(refused_key_hint("uk-1"))
+
+        del os.environ["POLY_ADK_KEY"]
+        self.write_credentials({"uk-1": "stored-key"})
+        self.assertIsNone(refused_key_hint("uk-1"))
+
+    def test_no_hint_without_a_key(self):
+        self.assertIsNone(refused_key_hint("uk-1"))
