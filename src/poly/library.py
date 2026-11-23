@@ -83,6 +83,42 @@ class LLMModel:
 
 
 @dataclass
+class TTSVoice:
+    """Library model for TTS voices."""
+
+    voice_id: str
+    name: str
+    provider: str
+    provider_voice_id: str
+    config: dict
+    metadata: dict
+    poly_ai_voice: bool
+
+    @classmethod
+    def from_api_response(cls, api_response: dict) -> "TTSVoice":
+        return cls(
+            voice_id=api_response.get("id"),
+            name=api_response.get("name"),
+            provider=api_response.get("provider"),
+            provider_voice_id=api_response.get("providerVoiceId"),
+            config=api_response.get("config", {}),
+            metadata=api_response.get("metadata", {}),
+            poly_ai_voice=api_response.get("isPolyVoice", False),
+        )
+
+    def to_dict(self) -> dict:
+        return {
+            "id": self.voice_id,
+            "name": self.name,
+            "provider": self.provider,
+            "providerVoiceId": self.provider_voice_id,
+            "config": self.config,
+            "metadata": self.metadata,
+            "isPolyVoice": self.poly_ai_voice,
+        }
+
+
+@dataclass
 class Library:
     """Library model for PolyAI models."""
 
@@ -90,6 +126,8 @@ class Library:
     region: str
     asr_models: list[ASRModel]
     llm_models: list[LLMModel]
+    tts_voices: list[TTSVoice]
+    account_id: Optional[str] = None
 
     @property
     def is_stale(self) -> bool:
@@ -98,12 +136,16 @@ class Library:
 
     @classmethod
     def load_library_from_api(
-        cls, region: str, api_handler: Optional["AgentStudioInterface"] = None
+        cls,
+        region: str,
+        account_id: Optional[str] = None,
+        api_handler: Optional["AgentStudioInterface"] = None,
     ) -> "Library":
         """Load the library of models for the specified region from the API
 
         Args:
             region (str): The region to refresh the library for.
+            account_id (Optional[str], optional): The account ID to use for fetching models. Defaults to None. If not provided, will not load TTS voices.
             api_handler (optional): The API handler to use for fetching models.
             Defaults to None, which uses AgentStudioInterface.
 
@@ -116,19 +158,34 @@ class Library:
             api_handler = AgentStudioInterface
 
         # Load the latest ASR and LLM async models and build the library
-        with ThreadPoolExecutor(max_workers=2) as executor:
+        with ThreadPoolExecutor(max_workers=3) as executor:
             asr_future = executor.submit(api_handler.get_asr_models, region)
             llm_future = executor.submit(api_handler.get_llm_models, region)
+            if account_id is not None:
+                tts_future = executor.submit(api_handler.get_tts_voices, region, account_id)
             asr_models = asr_future.result()
             llm_models = llm_future.result()
+            if account_id is not None:
+                tts_voices = tts_future.result()
 
-        library = cls.build_library(region, asr_models, llm_models)
+        library = cls.build_library(
+            region,
+            asr_models,
+            llm_models,
+            tts_voices if account_id is not None else [],
+            account_id=account_id,
+        )
         library.save_library()
         return library
 
     @classmethod
     def build_library(
-        cls, region: str, asr_models: list[dict], llm_models: list[dict]
+        cls,
+        region: str,
+        asr_models: list[dict],
+        llm_models: list[dict],
+        tts_voices: list[dict],
+        account_id: Optional[str] = None,
     ) -> "Library":
         # Load a library object from API responses
         return cls(
@@ -136,10 +193,12 @@ class Library:
             region=region,
             asr_models=[ASRModel.from_api_response(asr) for asr in asr_models],
             llm_models=[LLMModel.from_api_response(llm) for llm in llm_models],
+            tts_voices=[TTSVoice.from_api_response(tts) for tts in tts_voices],
+            account_id=account_id,
         )
 
     @classmethod
-    def load_library_from_file(cls, region: str) -> "Library":
+    def load_library_from_file(cls, region: str, account_id: Optional[str] = None) -> "Library":
         # Load library in ~/.poly/library/{region}.json
 
         library_path = os.path.join(LIBRARY_DIR, f"{region}.json")
@@ -148,38 +207,60 @@ class Library:
         # Imported here because poly.utils imports the resources, which import this module.
         from poly.utils.locked_file import read_locked
 
+        tts_voices: list[TTSVoice] = []
+        tts_last_refreshed: Optional[datetime] = None
+        if account_id is not None:
+            tts_library_path = os.path.join(LIBRARY_DIR, f"{region}-{account_id}.json")
+            if os.path.exists(tts_library_path):
+                try:
+                    data = json.loads(read_locked(tts_library_path).decode("utf-8"))
+                    tts_last_refreshed = datetime.fromisoformat(data.get("last_refreshed"))
+                    tts_voices = [TTSVoice(**tts) for tts in data.get("tts_voices", [])]
+                except Exception as e:
+                    raise ValueError(f"Error loading TTS library file: {tts_library_path}") from e
         try:
             data = json.loads(read_locked(library_path).decode("utf-8"))
+            last_refreshed = datetime.fromisoformat(data.get("last_refreshed"))
+            if tts_last_refreshed is not None:
+                last_refreshed = max(last_refreshed, tts_last_refreshed)
             return cls(
-                last_refreshed=datetime.fromisoformat(data.get("last_refreshed")),
+                last_refreshed=last_refreshed,
                 region=region,
                 asr_models=[ASRModel(**asr) for asr in data.get("asr_models", [])],
                 llm_models=[LLMModel(**llm) for llm in data.get("llm_models", [])],
+                tts_voices=tts_voices,
+                account_id=account_id,
             )
         except Exception as e:
             raise ValueError(f"Error loading library file: {library_path}") from e
 
     def save_library(self) -> None:
-        """Save the library to ~/.poly/library/{region}.json.
+        """Save the library to ~/.poly/library/{region}.json, and the account's TTS voices to
+        ~/.poly/library/{region}-{account_id}.json.
 
-        Every project in the region shares the file, so it is written under the lock that
-        ``load_library_from_file`` reads it under.
+        Every project in the region shares the files, so they are written under the lock that
+        ``load_library_from_file`` reads them under.
         """
-        content = json.dumps(
-            {
+        from poly.utils.locked_file import open_locked
+
+        os.makedirs(LIBRARY_DIR, exist_ok=True)
+        files = {
+            f"{self.region}.json": {
                 "last_refreshed": self.last_refreshed.isoformat(),
                 "region": self.region,
                 "asr_models": [asdict(asr_model) for asr_model in self.asr_models],
                 "llm_models": [asdict(llm_model) for llm_model in self.llm_models],
-            },
-            indent=4,
-        )
-        from poly.utils.locked_file import open_locked
-
-        os.makedirs(LIBRARY_DIR, exist_ok=True)
-        with open_locked(os.path.join(LIBRARY_DIR, f"{self.region}.json")) as f:
-            f.write(content.encode("utf-8"))
-            f.truncate()
+            }
+        }
+        if self.account_id is not None:
+            files[f"{self.region}-{self.account_id}.json"] = {
+                "last_refreshed": self.last_refreshed.isoformat(),
+                "tts_voices": [asdict(tts_voice) for tts_voice in self.tts_voices],
+            }
+        for file_name, content in files.items():
+            with open_locked(os.path.join(LIBRARY_DIR, file_name)) as f:
+                f.write(json.dumps(content, indent=4).encode("utf-8"))
+                f.truncate()
 
     def get_asr_model_by_id(self, model_id: str) -> ASRModel | None:
         for asr_model in self.asr_models:
