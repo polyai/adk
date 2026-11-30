@@ -44,6 +44,11 @@ from poly.handlers.protobuf.functions_pb2 import (
 from poly.handlers.protobuf.functions_pb2 import (
     FunctionDelayResponse as FunctionDelayResponseProto,
 )
+from poly.handlers.protobuf.on_handoff_function_pb2 import (
+    OnHandoffFunction_Create,
+    OnHandoffFunction_Delete,
+    OnHandoffFunction_Update,
+)
 from poly.handlers.protobuf.start_function_pb2 import (
     StartFunction_Create,
     StartFunction_Delete,
@@ -84,9 +89,27 @@ class FunctionType(str, Enum):
 
     START = "start"
     END = "end"
+    ON_HANDOFF = "on_handoff"
     TRANSITION = "transition"
     GLOBAL = "global"
     FUNCTION_STEP = "function_step"
+
+
+# Project-level functions that live in a fixed slot rather than the functions list. Each one is a
+# single file in functions/ whose name picks the slot.
+SPECIAL_FUNCTION_TYPES = (FunctionType.START, FunctionType.END, FunctionType.ON_HANDOFF)
+
+SPECIAL_FUNCTION_PROJECTION_KEYS = {
+    "startFunction": FunctionType.START,
+    "endFunction": FunctionType.END,
+    "onHandoffFunction": FunctionType.ON_HANDOFF,
+}
+
+SPECIAL_FUNCTION_FILE_NAMES = {
+    "start_function": FunctionType.START,
+    "end_function": FunctionType.END,
+    "on_handoff": FunctionType.ON_HANDOFF,
+}
 
 
 @dataclass
@@ -314,19 +337,16 @@ class Function(Resource):
         if "specialFunctions" not in projection or any(
             "code" not in func for func in special_functions.values()
         ):
-            logger.debug("No read access to start/end functions - they will not be pulled.")
+            logger.debug(
+                "No read access to start/end/on-handoff functions - they will not be pulled."
+            )
             special_functions = {}
 
         for func_type_key, func in special_functions.items():
             if func.get("archived", False):
                 continue
 
-            if func_type_key == "startFunction":
-                func_type = FunctionType.START
-            elif func_type_key == "endFunction":
-                func_type = FunctionType.END
-            else:
-                func_type = func_type_key
+            func_type = SPECIAL_FUNCTION_PROJECTION_KEYS.get(func_type_key, func_type_key)
 
             functions[func["id"]] = cls(
                 resource_id=func["id"],
@@ -451,12 +471,8 @@ class Function(Resource):
                 return FunctionType.FUNCTION_STEP
             elif parts[-2] == "functions":
                 return FunctionType.TRANSITION
-        elif function_name == "start_function":
-            return FunctionType.START
-        elif function_name == "end_function":
-            return FunctionType.END
-        else:
-            return FunctionType.GLOBAL
+            return None
+        return SPECIAL_FUNCTION_FILE_NAMES.get(function_name, FunctionType.GLOBAL)
 
     @staticmethod
     def get_resource_prefix(file_path: str) -> str:
@@ -471,7 +487,7 @@ class Function(Resource):
         function_type = Function.get_function_type(file_path)
         if function_type == FunctionType.TRANSITION:
             return "ft"
-        if function_type in (FunctionType.START, FunctionType.END, FunctionType.FUNCTION_STEP):
+        if function_type in (*SPECIAL_FUNCTION_TYPES, FunctionType.FUNCTION_STEP):
             return None
         return "fn"
 
@@ -756,11 +772,15 @@ class Function(Resource):
         if self.function_type != FunctionType.FUNCTION_STEP:
             utils.validate_python_name(self.name, "Function name")
 
-        if self.function_type in (FunctionType.START, FunctionType.END):
+        if self.function_type in SPECIAL_FUNCTION_TYPES:
             if self.parameters:
-                raise ValueError("Start and end functions do not support @func_parameter.")
+                raise ValueError(
+                    "Start, end and on-handoff functions do not support @func_parameter."
+                )
             if self.latency_control and self.latency_control.enabled:
-                raise ValueError("Start and end functions do not support @func_latency_control.")
+                raise ValueError(
+                    "Start, end and on-handoff functions do not support @func_latency_control."
+                )
 
         for parameter in self.parameters:
             utils.validate_python_name(parameter.name, "Parameter name")
@@ -778,19 +798,21 @@ class Function(Resource):
             raise ValueError(f"Syntax error in function code: {e}")
 
         # Check function def exists in code
-        default_params = ["conv: Conversation"]
-        if self.function_type in (FunctionType.TRANSITION, FunctionType.FUNCTION_STEP):
-            default_params.append("flow: Flow")
-        params = default_params + [self._param_def_string(p) for p in self.parameters]
-        function_def = f"def {self.name}({', '.join(params)})"
+        if self.function_type == FunctionType.ON_HANDOFF:
+            self._validate_on_handoff_signature()
+        else:
+            default_params = ["conv: Conversation"]
+            if self.function_type in (FunctionType.TRANSITION, FunctionType.FUNCTION_STEP):
+                default_params.append("flow: Flow")
+            params = default_params + [self._param_def_string(p) for p in self.parameters]
+            function_def = f"def {self.name}({', '.join(params)})"
 
-        if function_def not in self.code:
-            raise ValueError(f"Function definition '{function_def}' not found in code.")
+            if function_def not in self.code:
+                raise ValueError(f"Function definition '{function_def}' not found in code.")
 
         # Ensure description exists
         if not self.description and self.function_type not in [
-            FunctionType.START,
-            FunctionType.END,
+            *SPECIAL_FUNCTION_TYPES,
             FunctionType.FUNCTION_STEP,
         ]:
             raise ValueError("Function description cannot be empty.")
@@ -958,6 +980,19 @@ class Function(Resource):
                 signature.bind(*node.args, **{k.arg: k.value for k in node.keywords})
             except TypeError as e:
                 raise ValueError(f"{call}(...) {e}.") from None
+
+    def _validate_on_handoff_signature(self) -> None:
+        """Check the code defines on_handoff taking exactly conv and reason.
+
+        Annotations are optional, since Agent Studio scaffolds the function without them.
+        """
+        expected = f"def {self.name}(conv: Conversation, reason: str)"
+        try:
+            target = self._get_target_function(self.code, self.name)
+        except SyntaxError:
+            target = None
+        if target is None or [arg.arg for arg in target.args] != ["conv", "reason"]:
+            raise ValueError(f"Function definition '{expected}' not found in code.")
 
     @staticmethod
     @lru_cache(maxsize=2048)
@@ -1211,6 +1246,7 @@ class Function(Resource):
     ) -> ty.Union[
         StartFunction_Update,
         EndFunction_Update,
+        OnHandoffFunction_Update,
         Flow_UpdateTransitionFunction,
         Function_UpdateFunction,
     ]:
@@ -1237,6 +1273,8 @@ class Function(Resource):
             return StartFunction_Update(**fn_proto)
         elif self.function_type == FunctionType.END:
             return EndFunction_Update(**fn_proto)
+        elif self.function_type == FunctionType.ON_HANDOFF:
+            return OnHandoffFunction_Update(**fn_proto)
         elif self.function_type == FunctionType.TRANSITION:
             return Flow_UpdateTransitionFunction(
                 flow_id=self.flow_id,
@@ -1286,6 +1324,8 @@ class Function(Resource):
             return StartFunction_Create(**fn_proto)
         elif self.function_type == FunctionType.END:
             return EndFunction_Create(**fn_proto)
+        elif self.function_type == FunctionType.ON_HANDOFF:
+            return OnHandoffFunction_Create(**fn_proto)
         elif self.function_type == FunctionType.TRANSITION:
             fn_proto["references"]["flow_steps"] = {}
             return Flow_CreateTransitionFunction(
@@ -1304,6 +1344,8 @@ class Function(Resource):
             return StartFunction_Delete(id=self.resource_id)
         elif self.function_type == FunctionType.END:
             return EndFunction_Delete(id=self.resource_id)
+        elif self.function_type == FunctionType.ON_HANDOFF:
+            return OnHandoffFunction_Delete(id=self.resource_id)
         elif self.function_type == FunctionType.TRANSITION:
             return Flow_DeleteTransitionFunction(
                 flow_id=self.flow_id,
@@ -1338,6 +1380,8 @@ class Function(Resource):
             return "start_function"
         elif self.function_type == FunctionType.END:
             return "end_function"
+        elif self.function_type == FunctionType.ON_HANDOFF:
+            return "on_handoff_function"
         elif self.function_type == FunctionType.TRANSITION:
             return "flow_transition_function"
         elif self.function_type == FunctionType.GLOBAL:

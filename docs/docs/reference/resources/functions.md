@@ -20,6 +20,7 @@ Creating, editing and deleting functions is always done here, via local files sy
 functions/
 ├── start_function.py
 ├── end_function.py
+├── on_handoff.py
 └── {function_name}.py
 
 flows/{flow_name}/
@@ -38,6 +39,7 @@ flows/{flow_name}/
 | Function step | `flows/{flow}/function_steps/` | `def name(conv: Conversation, flow: Flow)` | Entered by flow conditions |
 | Start | `functions/start_function.py` | `def start_function(conv: Conversation)` | Runs automatically |
 | End | `functions/end_function.py` | `def end_function(conv: Conversation)` | Runs automatically |
+| On-handoff | `functions/on_handoff.py` | `def on_handoff(conv: Conversation, reason: str)` | Runs automatically |
 
 ## What functions are for
 
@@ -106,7 +108,7 @@ Global and transition functions use decorators to describe themselves to the mod
 | `@func_parameter("name", "...")` | Each parameter, except `conv` and `flow` | Describes a parameter |
 | `@func_latency_control(...)` | Optional | Configures delay messaging while the function runs |
 
-Function steps do not support `@func_description` or `@func_parameter`. Start and end functions do not support `@func_parameter` or `@func_latency_control`.
+Function steps do not support `@func_description` or `@func_parameter`. Start, end and on-handoff functions do not support `@func_parameter` or `@func_latency_control`.
 
 ### `@func_latency_control` arguments
 
@@ -262,6 +264,24 @@ def end_function(conv: Conversation):
 - aggregate metrics
 - write final outcome metrics
 - trigger post-call behavior in live environments
+
+## On-handoff function
+
+`on_handoff.py` runs when the agent hands off, after it picks a handoff reason and before anything is said. A project has at most one: pulling a project without one writes no file, and adding the file creates it.
+
+### Signature
+
+~~~python
+def on_handoff(conv: Conversation, reason: str):
+~~~
+
+`reason` is the key of the handoff reason the agent picked. Annotations are optional.
+
+### What it returns
+
+- `None`: the handoff reasons in `config/handoffs.yaml` decide
+- an `Utterance`: say this instead, and don't transfer
+- `conv.call_handoff(...)`: transfer somewhere else, optionally with SIP headers
 
 ## Utility modules
 

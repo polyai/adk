@@ -314,6 +314,23 @@
         "function_type": "end",
         "variable_references": {}
       },
+      "FUNCTION-on_handoff": {
+        "resource_id": "FUNCTION-on_handoff",
+        "name": "on_handoff",
+        "description": "",
+        "code": "def on_handoff(conv: Conversation, reason: str):\n    \"\"\"On-handoff function for the agent.\"\"\"\n    return None\n",
+        "parameters": [],
+        "latency_control": {
+          "enabled": false,
+          "initial_delay": 0,
+          "interval": 0,
+          "delay_responses": []
+        },
+        "flow_id": null,
+        "flow_name": null,
+        "function_type": "on_handoff",
+        "variable_references": {}
+      },
       "FUNCTION-process_data": {
         "resource_id": "FUNCTION-process_data",
         "name": "process_data",
