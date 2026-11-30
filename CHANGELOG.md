@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v0.93.1 (2026-11-30)
+
+### Bug Fixes
+
+- Keep function call assertion order in test cases ([#450](https://github.com/polyai/adk/pull/450),
+  [`6de591a`](https://github.com/polyai/adk/commit/6de591a131955b1c089789316192ec2b42d2805a))
+
+
 ## v0.93.0 (2026-11-30)
 
 ### Features
