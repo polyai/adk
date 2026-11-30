@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.93.0 (2026-11-30)
+
+### Features
+
+- **handoffs**: Reasons, the default transfer message and transfer_test_calls in handoffs.yaml
+  ([#444](https://github.com/polyai/adk/pull/444),
+  [`aa8237c`](https://github.com/polyai/adk/commit/aa8237cdd23808f4d0eaa356f9f86e1139af13ac))
+
+
 ## v0.92.0 (2026-11-26)
 
 ### Features
