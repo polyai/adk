@@ -70,7 +70,7 @@ The directory is optional. Create it only when you have test cases to define.
 | `agent_memory` | No | The Agent Memory profile the agent sees as `conv.memory`. Absent means not mocked, and `{}` means a first-time caller. See [mock agent memory](#mock-agent-memory). |
 | `api_mocks` | No | Mocked responses for [API integration](./api_integrations.md) operations. See [API mocks](#api-mocks). |
 | `prompt_assertions` | No | List of natural-language statements that must hold about the agent's behavior. Each is evaluated by an LLM judge. |
-| `function_call_assertions` | No | List of expected function calls and their argument values. To assert a handoff in a project with handoff reasons, use `builtin_handoff`. |
+| `function_call_assertions` | No | List of expected function calls and their argument values. To assert a handoff in a project with handoff reasons, use `builtin_handoff` — the platform tool the agent calls to hand off. |
 
 At least one of `prompt_assertions` or `function_call_assertions` should be set — a test with no assertions runs but cannot pass or fail.
 
@@ -243,7 +243,7 @@ Each function call assertion checks that a function was called and, optionally, 
 
 | Field | Description |
 |---|---|
-| `name` | Function name. Must match a global function in `functions/` or a flow function in `flows/<flow>/functions/`. |
+| `name` | Function name. Must match a global function in `functions/` or a flow function in `flows/<flow>/functions/`, or be `builtin_handoff` (see below). |
 | `arguments` | List of argument assertions. May be empty to check only that the function was called. |
 
 Argument assertion fields:
@@ -267,6 +267,17 @@ function_call_assertions:
 ~~~
 
 Only function name and argument values are asserted. The function does not have to be the only call in the conversation, and the order of calls is not checked.
+
+### Asserting handoffs in projects with handoff reasons
+
+When a project uses [handoff reasons](./handoffs.md#what-a-reason-contains), the agent hands off by calling a platform tool named `builtin_handoff` rather than a project-defined function. Use this name in `function_call_assertions` to assert that a handoff fired:
+
+~~~yaml
+function_call_assertions:
+  - name: builtin_handoff
+~~~
+
+`builtin_handoff` is treated as a valid function name by `poly validate` and `poly push` — it does not need to exist as a file in `functions/`.
 
 ## Example
 
@@ -375,6 +386,13 @@ Good coverage of a project usually includes:
 
     Reference for the functions named in function call assertions.
     [Open functions](./functions.md)
+
+-   **Handoffs**
+
+    ---
+
+    Reference for handoff reasons and the `builtin_handoff` platform tool.
+    [Open handoffs](./handoffs.md)
 
 -   **API integrations**
 
