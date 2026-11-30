@@ -70,7 +70,7 @@ The directory is optional. Create it only when you have test cases to define.
 | `agent_memory` | No | The Agent Memory profile the agent sees as `conv.memory`. Absent means not mocked, and `{}` means a first-time caller. See [mock agent memory](#mock-agent-memory). |
 | `api_mocks` | No | Mocked responses for [API integration](./api_integrations.md) operations. See [API mocks](#api-mocks). |
 | `prompt_assertions` | No | List of natural-language statements that must hold about the agent's behavior. Each is evaluated by an LLM judge. |
-| `function_call_assertions` | No | List of expected function calls and their argument values. To assert a handoff in a project with handoff reasons, use `builtin_handoff`. |
+| `function_call_assertions` | No | List of expected function calls and their argument values, in the order the agent should make them. To assert a handoff in a project with handoff reasons, use `builtin_handoff`. |
 
 At least one of `prompt_assertions` or `function_call_assertions` should be set — a test with no assertions runs but cannot pass or fail.
 
@@ -266,7 +266,9 @@ function_call_assertions:
         value_type: integer
 ~~~
 
-Only function name and argument values are asserted. Other calls can happen before, between or after the asserted ones, but the asserted calls must happen in the order they are listed: a call that happens before one listed above it fails as out of order.
+Only function name and argument values are asserted. Other calls can happen before, between or after the asserted ones, but the asserted calls must happen in the order they are listed: a call that happens before one listed above it fails as `out_of_order`.
+
+The order of assertions in the file is the order the test runner expects the calls to occur. Reordering assertions locally and pushing will update that order in Agent Studio.
 
 ## Example
 
@@ -331,7 +333,7 @@ Test cases follow the standard ADK lifecycle:
 3. push with `poly push` to sync to Agent Studio
 4. trigger and monitor the suite with `poly test run`
 
-`poly push` creates, updates, or deletes test cases on Agent Studio to match local state, including `prompt_assertions` and `tags`. Use `poly test run` to trigger execution and `poly test show` / `poly test list` to inspect results — all without leaving the terminal. See [`poly test`](../cli/test.md) for the commands and their flags.
+`poly push` creates, updates, or deletes test cases on Agent Studio to match local state, including `prompt_assertions` and `tags`. Reordering `function_call_assertions` in a file and pushing sends the new order to Agent Studio. Use `poly test run` to trigger execution and `poly test show` / `poly test list` to inspect results — all without leaving the terminal. See [`poly test`](../cli/test.md) for the commands and their flags.
 
 !!! tip "Tests are branch-scoped"
 
@@ -357,6 +359,7 @@ Good coverage of a project usually includes:
 - add a webchat and a voice variant of any critical path that runs on both channels
 - validate as part of the normal edit loop, not just before merge
 - combine the suite with `poly chat` and interactive review in Agent Studio when behavior depends on the full conversation flow
+- list `function_call_assertions` in the order the agent should make the calls — the test runner checks them in list order
 
 ## Related pages
 
