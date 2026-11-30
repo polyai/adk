@@ -29,7 +29,7 @@ flows/{flow_name}/
 | **Function step** | `flows/{flow}/function_steps/` | `def name(conv: Conversation, flow: Flow)` | Stepped into by conditions |
 | **Start** | `functions/start_function.py` | `def start_function(conv: Conversation)` | Runs automatically |
 | **End** | `functions/end_function.py` | `def end_function(conv: Conversation)` | Runs automatically |
-| **On-handoff** | `functions/on_handoff.py` | `def on_handoff(conv: Conversation, reason: str)` | Runs automatically |
+| **On-handoff** | `functions/on_handoff.py` | `def on_handoff(conv: Conversation, reason)` | Runs automatically |
 
 ## File structure rules
 
@@ -118,8 +118,8 @@ The called function must exist (a global one for `conv.functions`, one in the sa
 
 ### On-handoff function (`on_handoff.py`)
 - Runs **when the agent hands off**, after it picks a handoff reason and before anything is said.
-- Signature: `def on_handoff(conv: Conversation, reason: str):` - `reason` is the handoff reason's key. Annotations are optional.
-- Return `None` to let the handoff reasons in `config/handoffs.yaml` decide, an `Utterance` to say that instead of transferring, or `conv.call_handoff(...)` to transfer somewhere else.
+- Signature: `def on_handoff(conv: Conversation, reason):` - `reason` is a dict with `key`, `name`, `destination` and `utterance`; check `reason["key"]`. Annotations are optional.
+- Return `None` to let the handoff reasons in `config/handoffs.yaml` decide, `{"utterance": "..."}` to say that instead of transferring, or `conv.call_handoff(...)` to transfer somewhere else.
 - A project has at most one. Pulling a project without one writes no file; adding the file creates it.
 
 ## Utility modules

@@ -986,7 +986,7 @@ class Function(Resource):
 
         Annotations are optional, since Agent Studio scaffolds the function without them.
         """
-        expected = f"def {self.name}(conv: Conversation, reason: str)"
+        expected = f"def {self.name}(conv: Conversation, reason)"
         try:
             target = self._get_target_function(self.code, self.name)
         except SyntaxError:

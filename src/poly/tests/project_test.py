@@ -11539,7 +11539,7 @@ class OnHandoffFunctionPullPushTest(unittest.TestCase):
     """
 
     ON_HANDOFF = os.path.join("functions", "on_handoff.py")
-    CODE = "def on_handoff(conv: Conversation, reason: str):\n    return None\n"
+    CODE = "def on_handoff(conv: Conversation, reason):\n    return None\n"
 
     def _projection(self, *, with_on_handoff: bool) -> dict:
         special_functions = {
@@ -11590,7 +11590,7 @@ class OnHandoffFunctionPullPushTest(unittest.TestCase):
 
         with open(self._path(), encoding="utf-8") as f:
             content = f.read()
-        self.assertIn("def on_handoff(conv: Conversation, reason: str):", content)
+        self.assertIn("def on_handoff(conv: Conversation, reason):", content)
 
     def test_pull_writes_no_file_when_the_slot_is_empty(self):
         """A project without an on-handoff function gets no scaffold."""

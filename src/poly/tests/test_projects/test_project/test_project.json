@@ -318,7 +318,7 @@
         "resource_id": "FUNCTION-on_handoff",
         "name": "on_handoff",
         "description": "",
-        "code": "def on_handoff(conv: Conversation, reason: str):\n    \"\"\"On-handoff function for the agent.\"\"\"\n    return None\n",
+        "code": "def on_handoff(conv: Conversation, reason):\n    \"\"\"On-handoff function for the agent.\"\"\"\n    return None\n",
         "parameters": [],
         "latency_control": {
           "enabled": false,

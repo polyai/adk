@@ -15397,7 +15397,7 @@ class ChildTopicFromProjection(unittest.TestCase):
 class OnHandoffFunctionTests(unittest.TestCase):
     """functions/on_handoff.py is the on-handoff slot, never a regular function."""
 
-    CODE = "def on_handoff(conv: Conversation, reason: str):\n    return None\n"
+    CODE = "def on_handoff(conv: Conversation, reason):\n    return None\n"
 
     def _on_handoff(self, code: str = CODE, **kwargs) -> Function:
         return Function(
@@ -15511,7 +15511,7 @@ class OnHandoffFunctionTests(unittest.TestCase):
                 with self.assertRaises(ValueError) as cm:
                     self._on_handoff(code=code).validate()
                 self.assertIn(
-                    "Function definition 'def on_handoff(conv: Conversation, reason: str)'",
+                    "Function definition 'def on_handoff(conv: Conversation, reason)'",
                     str(cm.exception),
                 )
 

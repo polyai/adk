@@ -39,7 +39,7 @@ flows/{flow_name}/
 | Function step | `flows/{flow}/function_steps/` | `def name(conv: Conversation, flow: Flow)` | Entered by flow conditions |
 | Start | `functions/start_function.py` | `def start_function(conv: Conversation)` | Runs automatically |
 | End | `functions/end_function.py` | `def end_function(conv: Conversation)` | Runs automatically |
-| On-handoff | `functions/on_handoff.py` | `def on_handoff(conv: Conversation, reason: str)` | Runs automatically |
+| On-handoff | `functions/on_handoff.py` | `def on_handoff(conv: Conversation, reason)` | Runs automatically |
 
 ## What functions are for
 
@@ -272,15 +272,15 @@ def end_function(conv: Conversation):
 ### Signature
 
 ~~~python
-def on_handoff(conv: Conversation, reason: str):
+def on_handoff(conv: Conversation, reason):
 ~~~
 
-`reason` is the key of the handoff reason the agent picked. Annotations are optional.
+`reason` is the handoff reason the agent picked, as a dict with `key`, `name`, `destination` and `utterance`. Check `reason["key"]` to pick out particular reasons. Annotations are optional.
 
 ### What it returns
 
 - `None`: the handoff reasons in `config/handoffs.yaml` decide
-- an `Utterance`: say this instead, and don't transfer
+- `{"utterance": "..."}`: say this instead, and don't transfer
 - `conv.call_handoff(...)`: transfer somewhere else, optionally with SIP headers
 
 ## Utility modules
