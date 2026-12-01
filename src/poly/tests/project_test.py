@@ -11497,9 +11497,7 @@ class HandoffReasonsPullPushTest(unittest.TestCase):
         )
         self.assertEqual(data["reasons"][1]["call"], {"transfer_to": "Front desk"})
         self.assertEqual(data["reasons"][1]["chat"], "not_offered")
-        self.assertEqual(
-            data["reasons"][2]["call"], {"message": "Open 9 to 5, {{vrbl:caller_name}}."}
-        )
+        self.assertEqual(data["reasons"][2]["call"], {"message": "Open 9 to 5, {{vrbl:caller_name}}."})
         self.assertNotIn("chat", data["reasons"][2])
         self.assertEqual(data["transfer_message"], {"call": "One moment, {{vrbl:caller_name}}."})
 
@@ -11514,7 +11512,9 @@ class HandoffReasonsPullPushTest(unittest.TestCase):
         """No reasons and no message on the platform means neither section in the file."""
         del self.projection["handoff"]["reasons"]
         del self.projection["handoff"]["settings"]
-        self.projection["handoff"]["handoffs"]["entities"]["HANDOFF-2"].pop("skipTestCallTransfers")
+        self.projection["handoff"]["handoffs"]["entities"]["HANDOFF-2"].pop(
+            "skipTestCallTransfers"
+        )
         data = self._pull()
         self.assertEqual(list(data), ["handoffs"])
         self.assertTrue(all("transfer_test_calls" not in h for h in data["handoffs"]))
@@ -11528,9 +11528,7 @@ class HandoffReasonsPullPushTest(unittest.TestCase):
 
         commands = self._edit_and_push(drop)
         self.assertEqual(
-            sorted(
-                c.handoff_reason_delete.id for c in commands if c.type == "handoff_reason_delete"
-            ),
+            sorted(c.handoff_reason_delete.id for c in commands if c.type == "handoff_reason_delete"),
             ["REASON-1", "REASON-2", "REASON-3"],
         )
         (unset,) = [c for c in commands if c.type == "handoff_settings_set_transfer_message"]
@@ -11572,9 +11570,7 @@ class HandoffReasonsPullPushTest(unittest.TestCase):
         commands = self._edit_and_push(add)
         self.assertEqual([c.type for c in commands], ["handoff_create", "handoff_reason_create"])
         create = commands[1].handoff_reason_create
-        self.assertEqual(
-            create.outcomes.call.transfer.destination_id, commands[0].handoff_create.id
-        )
+        self.assertEqual(create.outcomes.call.transfer.destination_id, commands[0].handoff_create.id)
         self.assertEqual(create.outcomes.call.transfer.wording, "Hold on, {{vrbl:VAR-1}}.")
         self.assertTrue(create.outcomes.chat.HasField("not_offered"))
         self.assertFalse(create.HasField("key"))

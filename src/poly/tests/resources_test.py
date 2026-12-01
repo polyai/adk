@@ -1104,9 +1104,7 @@ def test_code(conv: Conversation, test_param: int):
                     description="desc",
                     code="",
                     parameters=[
-                        FunctionParameters(
-                            id="p1", name="booking_ref", description="d", type="string"
-                        ),
+                        FunctionParameters(id="p1", name="booking_ref", description="d", type="string"),
                         FunctionParameters(id="p2", name="surname", description="d", type="string"),
                     ],
                     latency_control=FunctionLatencyControl(),
@@ -7773,8 +7771,7 @@ class HandoffReasonTests(unittest.TestCase):
         }
         pretty = HandoffReason.to_pretty_dict(stored, resource_mappings=_reason_mappings())
         self.assertEqual(
-            pretty["call"],
-            {"transfer_to": "Front desk", "wording": "Hold on, {{vrbl:caller_name}}."},
+            pretty["call"], {"transfer_to": "Front desk", "wording": "Hold on, {{vrbl:caller_name}}."}
         )
         self.assertEqual(pretty["chat"], {"message": "Sorry, {{vrbl:caller_name}}."})
         self.assertEqual(
@@ -11792,9 +11789,7 @@ class TestCaseTests(unittest.TestCase):
             name=test_case.name,
         )
         self.assertEqual(again.assertions.function_calls[0].name, "builtin_handoff")
-        self.assertEqual(
-            again.assertions.build_update_proto(), test_case.assertions.build_update_proto()
-        )
+        self.assertEqual(again.assertions.build_update_proto(), test_case.assertions.build_update_proto())
 
     def test_validate_rejects_unknown_function_assertion(self):
         with self.assertRaises(ValueError) as cm:
