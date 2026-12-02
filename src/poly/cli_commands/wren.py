@@ -9,8 +9,6 @@ from argparse import SUPPRESS, ArgumentParser, Namespace, RawTextHelpFormatter, 
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable
 
-import requests
-
 from poly.cli_commands.base import BUILDER_API_GROUP, BaseCommand, Parents
 from poly.cli_commands.shared import load_project
 from poly.output.json_output import json_print
@@ -833,6 +831,8 @@ def _stream_turn(
     Returns:
         TurnResult with session state and what happened.
     """
+    import requests
+
     from poly.output.console import error
 
     result = TurnResult(session_id=session_id)

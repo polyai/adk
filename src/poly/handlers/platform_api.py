@@ -531,6 +531,8 @@ class PlatformAPIHandler:
             requests.HTTPError: On a non-2xx response before the stream opens. When the
                 body carries an ``error`` string, that becomes the exception message.
         """
+        import requests
+
         url = PlatformAPIHandler.get_base_url(region) + endpoint
         headers = PlatformAPIHandler._default_headers(region)
         headers["Accept"] = "text/event-stream"

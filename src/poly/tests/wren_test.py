@@ -498,7 +498,7 @@ class StreamWrenTurnTests(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    @patch("poly.handlers.platform_api.requests.post")
+    @patch("requests.post")
     def test_continues_past_mid_chain_completes(self, mock_post: MagicMock) -> None:
         """Suspended and depth>0 completes must not end the stream."""
         from poly.handlers.wren_api import stream_wren_turn
@@ -525,7 +525,7 @@ class StreamWrenTurnTests(unittest.TestCase):
             ],
         )
 
-    @patch("poly.handlers.platform_api.requests.post")
+    @patch("requests.post")
     def test_continues_past_auto_gate(self, mock_post: MagicMock) -> None:
         """Auto-flagged user_input_required must not end the stream."""
         from poly.handlers.wren_api import stream_wren_turn
@@ -540,7 +540,7 @@ class StreamWrenTurnTests(unittest.TestCase):
         events = list(stream_wren_turn("studio", "hi", {"accountId": "a"}))
         self.assertEqual(len(events), 3)
 
-    @patch("poly.handlers.platform_api.requests.post")
+    @patch("requests.post")
     def test_non_auto_gate_is_terminal(self, mock_post: MagicMock) -> None:
         """A non-auto user_input_required still ends the stream."""
         from poly.handlers.wren_api import stream_wren_turn
@@ -834,7 +834,7 @@ class ClientMessageBodyTests(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    @patch("poly.handlers.platform_api.requests.post")
+    @patch("requests.post")
     def test_prompt_body_is_schema_first(self, mock_post: MagicMock) -> None:
         """A plain prompt sends type/content/context and nothing else."""
         from poly.handlers.wren_api import stream_wren_turn
@@ -846,7 +846,7 @@ class ClientMessageBodyTests(unittest.TestCase):
             {"type": "prompt", "content": "hi", "context": {"accountId": "a"}},
         )
 
-    @patch("poly.handlers.platform_api.requests.post")
+    @patch("requests.post")
     def test_prompt_body_includes_session_and_agent_when_given(self, mock_post: MagicMock) -> None:
         """Session ID and agent name are added when provided."""
         from poly.handlers.wren_api import stream_wren_turn
@@ -865,7 +865,7 @@ class ClientMessageBodyTests(unittest.TestCase):
         self.assertEqual(body["sessionId"], "sess-1")
         self.assertEqual(body["agentName"], "planner")
 
-    @patch("poly.handlers.platform_api.requests.post")
+    @patch("requests.post")
     def test_empty_session_and_agent_are_omitted(self, mock_post: MagicMock) -> None:
         """Falsy session ID and agent name must not be sent as empty strings."""
         from poly.handlers.wren_api import stream_wren_turn
@@ -876,7 +876,7 @@ class ClientMessageBodyTests(unittest.TestCase):
         self.assertNotIn("sessionId", body)
         self.assertNotIn("agentName", body)
 
-    @patch("poly.handlers.platform_api.requests.post")
+    @patch("requests.post")
     def test_input_response_body(self, mock_post: MagicMock) -> None:
         """Answering a gate sends an input_response message with requestId and answer."""
         from poly.handlers.wren_api import stream_wren_input_response
@@ -909,7 +909,7 @@ class InputResponseStreamTests(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    @patch("poly.handlers.platform_api.requests.post")
+    @patch("requests.post")
     def test_stops_at_top_level_complete(self, mock_post: MagicMock) -> None:
         """A depth-0 non-suspended complete ends the resumed stream."""
         from poly.handlers.wren_api import stream_wren_input_response
@@ -926,7 +926,7 @@ class InputResponseStreamTests(unittest.TestCase):
         )
         self.assertEqual([e["type"] for e in events], ["message_delta", "complete"])
 
-    @patch("poly.handlers.platform_api.requests.post")
+    @patch("requests.post")
     def test_continues_past_suspended_complete(self, mock_post: MagicMock) -> None:
         """A suspended complete is mid-chain — the resumed stream keeps going."""
         from poly.handlers.wren_api import stream_wren_input_response
@@ -968,7 +968,7 @@ class ValidationErrorDetailTests(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    @patch("poly.handlers.platform_api.requests.post")
+    @patch("requests.post")
     def test_error_detail_becomes_the_exception_message(self, mock_post: MagicMock) -> None:
         """A JSON error body is raised as the HTTPError message."""
         import requests
@@ -981,7 +981,7 @@ class ValidationErrorDetailTests(unittest.TestCase):
             list(stream_wren_turn("studio", "hi", {}))
         self.assertEqual(str(ctx.exception), detail)
 
-    @patch("poly.handlers.platform_api.requests.post")
+    @patch("requests.post")
     def test_non_json_body_propagates_original_error(self, mock_post: MagicMock) -> None:
         """When the body isn't JSON, raise_for_status's own error propagates."""
         import requests
