@@ -2,6 +2,27 @@
 
 <!-- version list -->
 
+## v0.94.0 (2026-12-02)
+
+### Bug Fixes
+
+- Lock the status file while a poly command reads or writes it
+  ([#431](https://github.com/polyai/adk/pull/431),
+  [`a8f253d`](https://github.com/polyai/adk/commit/a8f253df72841123d0e6bbf5718374b89878d5b4))
+
+### Chores
+
+- Pin pip-licenses to 5.5.5 to keep licenses.json stable
+  ([#453](https://github.com/polyai/adk/pull/453),
+  [`7253483`](https://github.com/polyai/adk/commit/7253483e6ac906ac8c0c41cca154604d6089500e))
+
+### Features
+
+- Raise PlatformAPIError when a platform API call fails
+  ([#424](https://github.com/polyai/adk/pull/424),
+  [`401def3`](https://github.com/polyai/adk/commit/401def3070ae77d3669fe6bf8fa91f7d874ed526))
+
+
 ## v0.93.2 (2026-12-02)
 
 ### Bug Fixes
