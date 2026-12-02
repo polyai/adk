@@ -64,6 +64,9 @@ exclude = [
     "F403",
     "F405",
 ]
+"src/poly/tests/test_projects/**/outbound_campaigns/**" = [
+    "F821",
+]
 
 [tool.coverage.run]
 omit = [
@@ -132,6 +135,7 @@ version_toml = ["pyproject.toml:project.version"]
 # Keep skills/*/SKILL.md metadata.version in lockstep with the CLI version.
 # Validated in CI by scripts/validate_skills.py.
 version_variables = [
+    "src/poly/version.py:__version__",
     "skills/poly-adk-branching/SKILL.md:version",
     "skills/poly-adk-conversations/SKILL.md:version",
     "skills/poly-adk-rtc/SKILL.md:version",
@@ -147,10 +151,12 @@ tag_format = "v{version}"
 # templates/.release_notes.md.j2 prepends a "Getting started" block to every
 # GitHub release (DEVP-790); CHANGELOG.md generation is unaffected.
 template_dir = "templates"
+mode = "update"
+insertion_flag = "<!-- version list -->"
 
 [project]
 name = "polyai-adk"
-version = "0.71.0"
+version = "0.94.0"
 description = "Agent Development Kit (ADK) — a CLI for building, testing, and deploying PolyAI voice and chat agents, self-serve"
 readme = "README.md"
 requires-python = ">=3.14.0"
@@ -174,6 +180,11 @@ dependencies = [
     # limited to the architectures those wheels cover, so installs never need a compiler.
     # Elsewhere ruamel.yaml falls back to its pure-Python parser.
     "ruamel.yaml.clib==0.2.15; platform_python_implementation == 'CPython' and python_version < '3.15' and (platform_machine == 'x86_64' or platform_machine == 'AMD64' or platform_machine == 'arm64' or platform_machine == 'aarch64')",
+    "pyyaml>=6.0.2",
+    # Rust parser for YAML loads. Pinned to a version with prebuilt cp314 wheels and limited to the
+    # architectures those wheels cover, so installs never need a Rust toolchain. Elsewhere
+    # load_yaml falls back to ruamel.yaml. It has no musllinux wheels, which a marker can't exclude.
+    "ryaml==0.5.1; platform_python_implementation == 'CPython' and python_version < '3.15' and (platform_machine == 'x86_64' or platform_machine == 'AMD64' or platform_machine == 'arm64' or platform_machine == 'aarch64' or platform_machine == 'ARM64')",
     "questionary==2.1.1",
     "jsonschema>=4.20.0",
     "requests==2.31.0",
@@ -184,6 +195,8 @@ dependencies = [
     "langcodes==3.5.1",
     "posthog==7.64.1",
     "packaging>=24.0",
+    # IANA timezone database for `zoneinfo`. Windows has no system copy.
+    "tzdata>=2024.1; sys_platform == 'win32'",
 ]
 
 [project.license]
@@ -213,7 +226,7 @@ dev = [
     "pytest-cov>=6.0.0",
     "coverage>=7.0.0",
     "tomli-w>=1.0.0",
-    "pip-licenses>=5.5.1",
+    "pip-licenses==5.5.5",
     "licensecheck>=2024.3",
     "mypy>=1.0.0",
 ]

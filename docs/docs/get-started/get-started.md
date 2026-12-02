@@ -39,7 +39,7 @@ poly --help
 
 !!! tip "Optional — install the VS Code / Cursor extension"
 
-    If you plan to work in **VS Code** or **Cursor**, you can also install the [PolyAI ADK extension](../tooling/tooling.md#polyai-adk-extension-for-vs-code-and-cursor) for resource-aware editing on top of the CLI. The extension is additive — the `poly` command remains the source of truth for every workflow.
+    If you plan to work in **VS Code** or **Cursor**, you can also install the [PolyAI ADK extension](../tooling/editor-extension.md) for resource-aware editing on top of the CLI. The extension is additive — the `poly` command remains the source of truth for every workflow.
 
 ## Step 2 — Run `poly setup`
 
@@ -49,24 +49,25 @@ One command handles the rest of onboarding:
 poly setup
 ```
 
-It runs four steps, skipping any that are already done — so it is safe to re-run at any time:
+It runs five steps, skipping any that are already done — so it is safe to re-run at any time:
 
 1. **Sign in** — opens a browser window, fetches (or creates) an API key for your user, and saves it to `~/.poly/credentials.json` so future `poly` commands pick it up automatically — no environment variables to manage. The browser step can happen on any device, not just the machine running the CLI.
-2. **Shell completion** — installs tab completion for bash, zsh, or fish.
-3. **AI agent skills** — installs the ADK's skills into coding agents detected on your machine (Claude Code, Cursor, Codex, and others), so they know the `poly` workflow. Requires Node.js 18+ and is skipped with a warning otherwise.
-4. **Project** — offers to create a new Agent Studio project or connect an existing one, covered in Step 3 below.
+2. **Account API key (optional)** — asks whether to also create an account API key for the PolyAI APIs, as [`poly apikey`](../reference/cli/apikey.md) does. The ADK does not need it, so you can say no.
+3. **Shell completion** — installs tab completion for bash, zsh, or fish.
+4. **AI agent skills** — installs the ADK's skills into coding agents detected on your machine (Claude Code, Cursor, Codex, and others), so they know the `poly` workflow. Requires Node.js 18+ and is skipped with a warning otherwise.
+5. **Project** — offers to create a new Agent Studio project or connect an existing one, covered in Step 3 below.
 
 You are asked to pick a region when signing in. Choose based on your account type:
 
 | Region | Account type |
 |---|---|
 | `studio` | Self-serve — signed up at [studio.poly.ai](https://studio.poly.ai) |
-| `us-1`, `euw-1`, `uk-1` | Enterprise — a workspace provisioned by PolyAI |
+| `us`, `eu`, `uk` | Enterprise — a workspace provisioned by PolyAI |
 
 To skip the prompt, pass the region directly:
 
 ```bash
-poly setup --region studio   # or us-1, euw-1, uk-1
+poly setup --region studio   # or us, eu, uk
 ```
 
 If you're not sure which account type you have, your PolyAI contact can confirm.
@@ -82,14 +83,14 @@ To set up credentials without the rest, `poly login` runs the sign-in step on it
 
 ```bash
 poly login
-poly login --region us-1
+poly login --region us
 ```
 
 To sign in to more than one region from the same machine, re-run `poly login` for each — the credential file stores them side by side.
 
 ### Need an API key for the PolyAI APIs or Dialog RSN? — `poly apikey`
 
-`poly apikey --region studio` signs you in, creates an account-scoped API key, and exports `POLY_API_KEY` into your shell profile for use in your own code. It's non-interactive, so an AI coding assistant can run it for you. For setting up the ADK itself, `poly setup`/`poly login` above is the path — the ADK doesn't need `POLY_API_KEY`.
+`poly apikey --region studio` signs you in, creates an account-scoped API key, and exports `POLY_API_KEY` into your shell profile for use in your own code. An AI coding assistant can run it for you with `--json`; at a terminal, if you belong to more than one workspace, it asks which one to use. For setting up the ADK itself, `poly setup`/`poly login` above is the path — the ADK doesn't need `POLY_API_KEY`.
 
 ```bash
 poly apikey --region studio

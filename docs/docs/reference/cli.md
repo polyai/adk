@@ -24,7 +24,7 @@ Commands are listed under section headers so related ones stay together:
 |---|---|
 | Getting started | `init`, `setup`, `login`, `apikey`, `studio`, `project` |
 | Project sync | `pull`, `push`, `status`, `revert`, `format`, `validate`, `diff`, `review`, `branch`, `test`, `rtc`, `chat`, `call` |
-| Builder API | `deployments`, `metrics`, `conversations`, `audio-cache`, `functions`, `wren` |
+| Builder API | `deployments`, `metrics`, `conversations`, `audio-cache`, `functions`, `campaign`, `wren` |
 | Other | `template`, `docs`, `completion` |
 
 Each command also supports its own help output. For example:
@@ -45,7 +45,7 @@ poly push --help
 |---|---|
 | [`poly setup`](./cli/setup.md) | Set up everything in one command: auth, completion, AI skills, and a project |
 | [`poly login`](./cli/login.md) | Sign in to, or sign up for, an Agent Studio account |
-| [`poly apikey`](./cli/apikey.md) | Get an account-scoped API key for the PolyAI APIs / Dialog RSN and export `POLY_API_KEY` |
+| [`poly apikey`](./cli/apikey.md) | Get an account-scoped API key for the PolyAI APIs / Dialog RSN and export `POLY_API_KEY` (`--type model` for a Models-only key in `POLY_MODEL_API_KEY`, `--expires-in` for its lifetime) |
 | [`poly init`](./cli/init.md) | Connect a local folder to an existing project |
 | [`poly project`](./cli/project.md) | Create and manage Agent Studio projects |
 | [`poly template`](./cli/template.md) | Browse and load example project templates |
@@ -89,6 +89,7 @@ poly push --help
 | [`poly rtc`](./cli/rtc.md) | Manage per-environment Real-Time Configuration |
 | [`poly audio-cache`](./cli/audio-cache.md) | Inspect and replace cached TTS audio |
 | [`poly functions`](./cli/functions.md) | Run and validate Functions via the REST API |
+| [`poly campaign`](./cli/campaign.md) | Validate, preview, test, publish, pause, resume and archive outbound campaigns |
 | [`poly studio`](./cli/studio.md) | Open the project in the Agent Studio web app |
 | [`poly wren`](./cli/wren.md) | Work on the project with Wren, Agent Studio's AI builder |
 
@@ -106,6 +107,19 @@ Most commands accept the same four flags:
 !!! tip "Run commands from the project folder"
 
     ADK commands are expected to be run from within your local project directory. If needed, use `--path` to point to a project explicitly.
+
+## Regions
+
+Every command that takes `--region` accepts the same names:
+
+| Region | Description |
+|---|---|
+| `us` | US — enterprise workspaces |
+| `eu` | EU West — enterprise workspaces |
+| `uk` | UK — enterprise workspaces |
+| `studio` | Agent Studio self-serve accounts |
+
+Enterprise regions need an account provisioned by PolyAI; `studio` is where self-serve sign-up creates your workspace. The region is saved in the project's `project.yaml` and the ADK key for it in `~/.poly/credentials.json`, so you only pass `--region` when creating, connecting or logging in to a project. The older spellings `us-1`, `euw-1` and `uk-1` are still accepted.
 
 ## Machine-readable JSON output
 
@@ -126,8 +140,8 @@ poly branch delete --json
 poly branch delete my-feature --json
 poly branch merge 'Merge message' --json
 poly format --json
-poly init --region us-1 --account_id 123 --project_id my_project --json
-poly project create --region us-1 --account_id my-account --name my-project --json
+poly init --region us --account_id 123 --project_id my_project --json
+poly project create --region us --account_id my-account --name my-project --json
 poly chat --json -m 'Hello'
 poly chat --json --input-file ./script.txt
 poly deployments show abc123def --json
@@ -150,6 +164,10 @@ poly audio-cache bulk-delete --ids id1,id2 --json
 poly audio-cache synthesize <entry_id> --text "Hello" --json
 poly functions execute <function_name> --args '{"x": 1}' --json
 poly functions validate --json
+poly campaign validate 'Appointment reminders' --json
+poly campaign preview 'Appointment reminders' --phone +15550100 --json
+poly campaign test 'Appointment reminders' --phone +15550100 --json
+poly campaign pause 'Appointment reminders' --json
 poly apikey --region studio --json
 ~~~
 

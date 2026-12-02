@@ -4,11 +4,9 @@ Copyright PolyAI Limited
 """
 
 import json
-import keyword
 import logging
 import math
 import os
-import re
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, ClassVar
@@ -124,24 +122,6 @@ def stringify_attribute_value(value: Any) -> str:
     return str(value)
 
 
-# Not str.isidentifier(): that accepts non-ASCII names the platform's regex rejects.
-_PYTHONIC_NAME = re.compile(r"[a-zA-Z_][a-zA-Z0-9_]*")
-
-
-def _validate_attribute_name(name: str) -> None:
-    """Reject a name the platform would reject on push.
-
-    Names are read as `conv.variant.<name>`, so they must be Python identifiers.
-    """
-    if not _PYTHONIC_NAME.fullmatch(name):
-        raise ValueError(
-            f"Attribute name '{name}' must be a valid Python identifier: a letter or "
-            "underscore followed by letters, digits or underscores"
-        )
-    if keyword.iskeyword(name):
-        raise ValueError(f"Attribute name '{name}' is a reserved word in Python")
-
-
 def _build_struct(values: dict[str, Any]) -> Struct:
     """Build a protobuf Struct from native Python values, preserving nulls."""
     struct = Struct()
@@ -194,6 +174,37 @@ def _read_attribute_type(type_data: dict | None) -> tuple[AttributeKind, dict]:
         config = type_data.get("enum_config") or type_data.get("enumConfig") or {}
 
     return kind, utils.convert_keys_to_snake_case(config or {})
+
+
+def _variant_ids_by_name(resource_mappings: list[ResourceMapping]) -> dict[str, list[str]]:
+    """Map each variant name to the ids of every variant mapping with that name."""
+
+    def build() -> dict[str, list[str]]:
+        ids_by_name: dict[str, list[str]] = {}
+        for resource in resource_mappings:
+            if resource.resource_type == Variant:
+                ids_by_name.setdefault(resource.resource_name, []).append(resource.resource_id)
+        return ids_by_name
+
+    return utils.memo_for_mappings(resource_mappings, "variant_ids_by_name", build)
+
+
+def _variant_id_to_name(resource_mappings: list[ResourceMapping]) -> dict[str, str]:
+    """Map variant ids to names; the last mapping wins for a repeated id."""
+    return {
+        resource.resource_id: resource.resource_name
+        for resource in resource_mappings
+        if resource.resource_type == Variant
+    }
+
+
+def _variant_name_to_id(resource_mappings: list[ResourceMapping]) -> dict[str, str]:
+    """Map variant names to ids; the last mapping wins for a repeated name."""
+    return {
+        resource.resource_name: resource.resource_id
+        for resource in resource_mappings
+        if resource.resource_type == Variant
+    }
 
 
 @register_resource("variants")
@@ -320,13 +331,9 @@ class Variant(MultiResourceYamlResource):
         )
 
     def validate(self, resource_mappings: list[ResourceMapping], **kwargs):
-        for resource in resource_mappings:
-            if (
-                resource.resource_type == Variant
-                and resource.resource_id != self.resource_id
-                and resource.resource_name == self.name
-            ):
-                raise ValueError(f"Variant {self.name} already exists")
+        same_name_ids = _variant_ids_by_name(resource_mappings).get(self.name, ())
+        if any(variant_id != self.resource_id for variant_id in same_name_ids):
+            raise ValueError(f"Variant {self.name} already exists")
 
     @classmethod
     def validate_collection(cls, resources: dict[str, "Variant"]) -> None:
@@ -515,11 +522,7 @@ class VariantAttribute(MultiResourceYamlResource):
     ) -> dict:
         """Return dict with variant IDs replaced by names in values keys."""
         d = d.copy()
-        variant_ids_to_names = {
-            resource.resource_id: resource.resource_name
-            for resource in resource_mappings or []
-            if resource.resource_type == Variant
-        }
+        variant_ids_to_names = _variant_id_to_name(resource_mappings or [])
         # `values:` with nothing under it parses as None, not {}. Let it reach
         # validate() rather than raising AttributeError from the pretty path.
         new_mapping = {
@@ -537,11 +540,7 @@ class VariantAttribute(MultiResourceYamlResource):
         yaml_dict = super().from_pretty_dict(
             yaml_dict, resource_mappings=resource_mappings, **kwargs
         )
-        variant_names_to_ids = {
-            resource.resource_name: resource.resource_id
-            for resource in resource_mappings or []
-            if resource.resource_type == Variant
-        }
+        variant_names_to_ids = _variant_name_to_id(resource_mappings or [])
 
         new_mapping = {}
         for variant_name, variant_value in (yaml_dict.get("values") or {}).items():
@@ -613,15 +612,11 @@ class VariantAttribute(MultiResourceYamlResource):
     def validate(self, resource_mappings: list[ResourceMapping], **kwargs):
         if not self.name:
             raise ValueError("Name is required")
-        _validate_attribute_name(self.name)
+        utils.validate_python_name(self.name, "Attribute name")
         if not self.mappings:
             raise ValueError("Mappings are required")
 
-        known_variant_id_to_name = {
-            resource.resource_id: resource.resource_name
-            for resource in resource_mappings
-            if resource.resource_type == Variant
-        }
+        known_variant_id_to_name = _variant_id_to_name(resource_mappings)
         known_variants_ids = set(known_variant_id_to_name.keys())
         attribute_variants = set(self.mappings.keys())
 

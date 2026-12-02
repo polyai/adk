@@ -1,5 +1,1899 @@
 # CHANGELOG
 
+<!-- version list -->
+
+## v0.94.0 (2026-12-02)
+
+### Bug Fixes
+
+- Lock the status file while a poly command reads or writes it
+  ([#431](https://github.com/polyai/adk/pull/431),
+  [`a8f253d`](https://github.com/polyai/adk/commit/a8f253df72841123d0e6bbf5718374b89878d5b4))
+
+### Chores
+
+- Pin pip-licenses to 5.5.5 to keep licenses.json stable
+  ([#453](https://github.com/polyai/adk/pull/453),
+  [`7253483`](https://github.com/polyai/adk/commit/7253483e6ac906ac8c0c41cca154604d6089500e))
+
+### Features
+
+- Raise PlatformAPIError when a platform API call fails
+  ([#424](https://github.com/polyai/adk/pull/424),
+  [`401def3`](https://github.com/polyai/adk/commit/401def3070ae77d3669fe6bf8fa91f7d874ed526))
+
+
+## v0.93.2 (2026-12-02)
+
+### Bug Fixes
+
+- Match pronunciation rules by content when pushing ([#452](https://github.com/polyai/adk/pull/452),
+  [`fc40fea`](https://github.com/polyai/adk/commit/fc40fea582cf0be3a6033d211135e092c20a529c))
+
+### Refactoring
+
+- Share the key prefix/suffix match between poly login and poly apikey
+  ([#443](https://github.com/polyai/adk/pull/443),
+  [`430b9d9`](https://github.com/polyai/adk/commit/430b9d92046afee30dc94600cc498ff305ffd07e))
+
+
+## v0.93.1 (2026-11-30)
+
+### Bug Fixes
+
+- Keep function call assertion order in test cases ([#450](https://github.com/polyai/adk/pull/450),
+  [`6de591a`](https://github.com/polyai/adk/commit/6de591a131955b1c089789316192ec2b42d2805a))
+
+
+## v0.93.0 (2026-11-30)
+
+### Features
+
+- **handoffs**: Reasons, the default transfer message and transfer_test_calls in handoffs.yaml
+  ([#444](https://github.com/polyai/adk/pull/444),
+  [`aa8237c`](https://github.com/polyai/adk/commit/aa8237cdd23808f4d0eaa356f9f86e1139af13ac))
+
+
+## v0.92.0 (2026-11-26)
+
+### Features
+
+- Mock agent memory on test cases ([#448](https://github.com/polyai/adk/pull/448),
+  [`948c38c`](https://github.com/polyai/adk/commit/948c38c2e0625d3cf20c1ef5564a5b0f17977c13))
+
+
+## v0.91.3 (2026-11-26)
+
+### Bug Fixes
+
+- Place poly call through the WebRTC bridge ([#446](https://github.com/polyai/adk/pull/446),
+  [`e1ef3e7`](https://github.com/polyai/adk/commit/e1ef3e76967668f68cccbfc3190ffa483853c48e))
+
+
+## v0.91.2 (2026-11-26)
+
+### Performance Improvements
+
+- Reuse saved file hashes when loading a project ([#405](https://github.com/polyai/adk/pull/405),
+  [`dfc7a5c`](https://github.com/polyai/adk/commit/dfc7a5c23b9b73242d4856f3dc93daeb22cca6b4))
+
+
+## v0.91.1 (2026-11-26)
+
+### Bug Fixes
+
+- Check conv.functions and flow.functions calls against the called function
+  ([#447](https://github.com/polyai/adk/pull/447),
+  [`466dadf`](https://github.com/polyai/adk/commit/466dadf85de520e3a6b3e2deb5bc8278bf3f9d58))
+
+
+## v0.91.0 (2026-11-25)
+
+### Features
+
+- Add account secrets CLI commands ([#434](https://github.com/polyai/adk/pull/434),
+  [`621189c`](https://github.com/polyai/adk/commit/621189cbf3d0a42a1ab442f812d9f475c0a53480))
+
+
+## v0.90.0 (2026-11-24)
+
+### Features
+
+- Add poly campaign preview and test ([#376](https://github.com/polyai/adk/pull/376),
+  [`2b4b543`](https://github.com/polyai/adk/commit/2b4b543881b20d7141f159288e551a0c33f61a0b))
+
+
+## v0.89.0 (2026-11-23)
+
+### Features
+
+- Add poly campaign publish, pause, resume and archive
+  ([#439](https://github.com/polyai/adk/pull/439),
+  [`cc0f7af`](https://github.com/polyai/adk/commit/cc0f7af0fbfecaf4564e669bcbc6faff0e90697e))
+
+
+## v0.88.0 (2026-11-23)
+
+### Features
+
+- Add poly campaign validate ([#438](https://github.com/polyai/adk/pull/438),
+  [`23a43ff`](https://github.com/polyai/adk/commit/23a43ff474679da1aac0949df9e51ab1868b8eec))
+
+
+## v0.87.1 (2026-11-19)
+
+### Bug Fixes
+
+- Stop poly login failing for users who already have a personal access token
+  ([#442](https://github.com/polyai/adk/pull/442),
+  [`01c6c94`](https://github.com/polyai/adk/commit/01c6c946ca172084c9691a5a5fb010530f123f7a))
+
+
+## v0.87.0 (2026-11-17)
+
+### Features
+
+- Sync outbound campaigns as files ([#428](https://github.com/polyai/adk/pull/428),
+  [`706f04a`](https://github.com/polyai/adk/commit/706f04a7825e5ba6c82dbb4cf51fd045d097ce39))
+
+
+## v0.86.1 (2026-11-17)
+
+### Bug Fixes
+
+- Refuse poly update on Windows and give the command to run instead
+  ([#407](https://github.com/polyai/adk/pull/407),
+  [`0fdd0a5`](https://github.com/polyai/adk/commit/0fdd0a5e387b39ff07250dd2a63a245e4595c319))
+
+
+## v0.86.0 (2026-11-17)
+
+### Features
+
+- Exit non-zero when a command fails ([#423](https://github.com/polyai/adk/pull/423),
+  [`ffc561f`](https://github.com/polyai/adk/commit/ffc561fbbd262ce48f737e1ee2f02190e86c94f4))
+
+
+## v0.85.0 (2026-11-17)
+
+### Features
+
+- Validate function names, parameters and latency control before push
+  ([#414](https://github.com/polyai/adk/pull/414),
+  [`6b0df68`](https://github.com/polyai/adk/commit/6b0df682d933f753a95110c9fd553c26b6dbbe36))
+
+
+## v0.84.0 (2026-11-16)
+
+### Features
+
+- **apikey**: Create Models-only keys with --type model, and keys now expire after 90 days by
+  default ([#430](https://github.com/polyai/adk/pull/430),
+  [`c43b1e8`](https://github.com/polyai/adk/commit/c43b1e895085138fee008648c242849e0624bb4a))
+
+
+## v0.83.0 (2026-11-16)
+
+### Features
+
+- **setup**: Offer an account API key as an optional step that runs poly apikey
+  ([#399](https://github.com/polyai/adk/pull/399),
+  [`5b540cd`](https://github.com/polyai/adk/commit/5b540cdcca002f06c9f4686b924fe82f9a080b57))
+
+
+## v0.82.0 (2026-11-16)
+
+### Features
+
+- **setup**: Report setup start, step outcomes and completion to PostHog with an opt-out
+  ([#398](https://github.com/polyai/adk/pull/398),
+  [`e3da1f0`](https://github.com/polyai/adk/commit/e3da1f00716a19ae06a76661e553248d1c044364))
+
+
+## v0.81.2 (2026-11-16)
+
+### Bug Fixes
+
+- Stop poly validate rejecting an empty flow description, step prompt or greeting
+  ([#421](https://github.com/polyai/adk/pull/421),
+  [`eec16fd`](https://github.com/polyai/adk/commit/eec16fd2d192a8be0a5f44f0503fcc9ad2c1435f))
+
+
+## v0.81.1 (2026-11-16)
+
+### Bug Fixes
+
+- Validate entity, handoff and API integration limits before push
+  ([#420](https://github.com/polyai/adk/pull/420),
+  [`7dc6b67`](https://github.com/polyai/adk/commit/7dc6b67db8a58616293021cf4deb2ed12ef7c40e))
+
+- Validate topics, documents, speech settings and tests before push
+  ([#417](https://github.com/polyai/adk/pull/417),
+  [`61649c4`](https://github.com/polyai/adk/commit/61649c4618ad6fc93feeb176b36e6b9b15b14019))
+
+
+## v0.81.0 (2026-11-16)
+
+### Bug Fixes
+
+- Show the platform's error when a push is rejected ([#415](https://github.com/polyai/adk/pull/415),
+  [`7c8f3af`](https://github.com/polyai/adk/commit/7c8f3af8e009f3831ef917464961074c3270ec4e))
+
+### Features
+
+- Validate flow conditions and step names before push
+  ([#413](https://github.com/polyai/adk/pull/413),
+  [`1bf35f8`](https://github.com/polyai/adk/commit/1bf35f855b9799a1f4b1eeb952b8a9f73e94bdc9))
+
+### Refactoring
+
+- Share the resource name and id lookups and drop_unset
+  ([#427](https://github.com/polyai/adk/pull/427),
+  [`5917eb1`](https://github.com/polyai/adk/commit/5917eb15b03f07a961cf4238b7b0b1e5208b99a2))
+
+
+## v0.80.1 (2026-11-12)
+
+### Bug Fixes
+
+- Reject duplicate names in YAML resources before push
+  ([#418](https://github.com/polyai/adk/pull/418),
+  [`9952605`](https://github.com/polyai/adk/commit/9952605e1485c74e93c1bba31d7494116a6de7dd))
+
+### Documentation
+
+- Replace the expired Discord invite with the permanent one
+  ([#422](https://github.com/polyai/adk/pull/422),
+  [`d0636ed`](https://github.com/polyai/adk/commit/d0636ed1f00f65f9574a293879504494797dd9b2))
+
+
+## v0.80.0 (2026-11-10)
+
+### Features
+
+- **conversations**: Poly conversations search and poly transcripts search|get
+  ([#349](https://github.com/polyai/adk/pull/349),
+  [`714d798`](https://github.com/polyai/adk/commit/714d7984a0a270649520a5b1d2b380b95264c3eb))
+
+
+## v0.79.0 (2026-11-10)
+
+### Features
+
+- Allow merging into main while an experiment is running
+  ([#419](https://github.com/polyai/adk/pull/419),
+  [`b72c5ff`](https://github.com/polyai/adk/commit/b72c5ff892fadc6de9e19055d5ec1d1694d394db))
+
+
+## v0.78.0 (2026-11-10)
+
+### Features
+
+- **metrics**: Poly metrics available, query and score
+  ([#348](https://github.com/polyai/adk/pull/348),
+  [`335af92`](https://github.com/polyai/adk/commit/335af922062b5870fe5a631a070f374f5665a70f))
+
+
+## v0.77.5 (2026-11-10)
+
+### Bug Fixes
+
+- Tab-complete command and subcommand names ([#402](https://github.com/polyai/adk/pull/402),
+  [`b6a2424`](https://github.com/polyai/adk/commit/b6a24247f9514d8330cbff5129b69d81da9c5125))
+
+### Performance Improvements
+
+- Defer heavy imports until a command uses them ([#401](https://github.com/polyai/adk/pull/401),
+  [`1d8e7f4`](https://github.com/polyai/adk/commit/1d8e7f4e06ce026d1cd98d7912475fe7741976a3))
+
+- Reuse a function file's parse between reading steps
+  ([#404](https://github.com/polyai/adk/pull/404),
+  [`65c7c87`](https://github.com/polyai/adk/commit/65c7c87a01ed5c6ba712fe7e29f79a3180a93e74))
+
+
+## v0.77.4 (2026-11-09)
+
+### Bug Fixes
+
+- Reuse the profile's key in poly apikey instead of reading the key list
+  ([#411](https://github.com/polyai/adk/pull/411),
+  [`4221850`](https://github.com/polyai/adk/commit/4221850dc442c7537b0844a3b9b5f99dc98320d8))
+
+
+## v0.77.3 (2026-11-09)
+
+### Bug Fixes
+
+- **project**: Return the agent id as project_id in poly project list --json
+  ([#400](https://github.com/polyai/adk/pull/400),
+  [`7641a68`](https://github.com/polyai/adk/commit/7641a68e580d86a0277fa617940855b884daf42f))
+
+
+## v0.77.2 (2026-11-09)
+
+### Bug Fixes
+
+- Remove internal references from type stubs and schema descriptions
+  ([#412](https://github.com/polyai/adk/pull/412),
+  [`e52cba5`](https://github.com/polyai/adk/commit/e52cba555fa03f330bc909cce8f6dd114484ed31))
+
+
+## v0.77.1 (2026-11-04)
+
+### Bug Fixes
+
+- Add gpt-6-luna to the prompt_llm type stub ([#396](https://github.com/polyai/adk/pull/396),
+  [`9bd98e8`](https://github.com/polyai/adk/commit/9bd98e8c75058ec2e3d926919d487f00ab2288a2))
+
+## Summary - Adds `"gpt-6-luna"` to the `model` `Literal[...]` of `Utils.prompt_llm` in
+  `src/poly/types/conv_utils.py`. - Stubs regenerated with `scripts/sync_runtime_stubs.py`. Because
+  the stubs were last synced on 2026-10-13, this also brings in runtime changes made since then: 8
+  updated stub modules plus 5 new ones (`outbound_campaign`, `outbound_campaign_engine`,
+  `outbound_campaign_signals`, `pci`, `sanitise`). `_manifest.json` now records 44 modules.
+
+## Test plan - `uv run ruff check src/poly/types` and `uv run ruff format --check src/poly/types`:
+  clean. - `uv run pytest`: 2539 passed. - The sync script's own check passed: all 44 modules import
+  and every `__all__` name is bound.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+---------
+
+Co-authored-by: Claude Sonnet 5 <noreply@anthropic.com>
+
+### Chores
+
+- Refresh filelock URL in licenses.json ([#397](https://github.com/polyai/adk/pull/397),
+  [`eafe6d7`](https://github.com/polyai/adk/commit/eafe6d705e6daff615c57004e8177fbc38c710e3))
+
+## Summary - `pip-licenses` now reports `filelock`'s repo URL as `github.com/tox-dev/filelock` (PyPI
+  metadata moved off `py-filelock`), so `licenses.json` was stale and failing the "Check
+  licenses.json is up to date" CI job on every PR, unrelated to whatever that PR actually changes —
+  saw it on #396. - One-line fix, applied by hand to match exactly what CI's `uv run pip-licenses`
+  produces (a local regen on macOS pulled in unrelated platform-specific drift, so didn't use that
+  output).
+
+## Test plan - Confirmed this is the exact and only diff CI's `git diff --exit-code licenses.json`
+  step reports on a clean `origin/main`.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+Co-authored-by: Claude Sonnet 5 <noreply@anthropic.com>
+
+
+## v0.77.0 (2026-10-29)
+
+### Features
+
+- Load YAML with ryaml and dump with PyYAML ([#395](https://github.com/polyai/adk/pull/395),
+  [`213018f`](https://github.com/polyai/adk/commit/213018f171ee19e525e1d114ce571b0c0d0d8933))
+
+## Summary
+
+YAML is now loaded with `ryaml`, a Rust parser, and dumped with PyYAML instead of ruamel.yaml. On
+  large projects this makes pulls about 60% faster, diffs about 70% faster and push dry runs about
+  20% faster. The file format changes in two visible ways: long strings are no longer wrapped at 100
+  characters, and trailing spaces at the end of lines inside multiline strings are removed.
+
+## Motivation
+
+YAML handling was the biggest cost in pull and diff. ruamel.yaml builds every loaded and dumped
+  value in pure Python, and dumping alone was about half of a fresh pull. Timings on five real
+  projects (310 to 1,779 files), best of 3:
+
+| Operation | Before | After | Change | | --- | --- | --- | --- | | Pull (fresh, into an empty
+  directory) | 4.23 s | 1.72 s | −59% | | Push (dry run, one topic edited) | 2.86 s | 2.20 s | −23%
+  | | Diff (two projections) | 6.09 s | 1.72 s | −72% |
+
+## Changes
+
+- `load_yaml` uses `ryaml`. On platforms without a `ryaml` wheel, it falls back to ruamel.yaml's
+  safe loader. - `ryaml` keeps a few unquoted forms as strings where ruamel.yaml converted them:
+  dates and timestamps (`2026-09-23`), leading-zero numbers (`0777`) and numbers with underscores
+  (`1_000`). Test case clock fields already accept a string or a datetime, so they behave the same.
+  - `dump_yaml` uses PyYAML. It keeps `|` block style for multiline strings and quotes any string
+  that ruamel.yaml would read as another type, so older versions read new files the same way. It
+  never writes anchors and doesn't wrap long lines. Data containing emoji goes through PyYAML's
+  pure-Python emitter, because libyaml's emitter escapes characters beyond U+FFFF. -
+  `_strip_strings` also trims trailing whitespace from each line of a multiline string and removes
+  U+FEFF. A line ending in a space, or a U+FEFF, would force the string into an escaped
+  double-quoted form. Multi-resource files now go through `_strip_strings` when saved, as
+  single-resource files already did. Local and remote hashes are computed from the stripped data, so
+  this pushes nothing on its own. - New runtime dependencies: `pyyaml` and `ryaml`, the latter
+  limited to the platforms its wheels cover. `ryaml` has no musllinux wheels and needs glibc 2.28 or
+  later, so installing on Alpine needs a Rust toolchain to build it. - `licenses.json`, the `poly
+  format` reference page and the resources contributor guide are updated.
+
+## Test strategy
+
+- [x] Added/updated unit tests - [ ] Manual CLI testing (`poly <command>`) - [ ] Tested against a
+  live Agent Studio project - [ ] N/A (docs, config, or trivial change)
+
+- New tests cover dump output (block style, quoting, no wrapping, emoji, no anchors, empty values,
+  keys with `&` and `*`) and the per-line trimming. They check that every file loads back to the
+  same data with both `ryaml` and ruamel.yaml. - Every YAML file in 13,795 files across 80 real
+  projects loads to identical data with `ryaml` and ruamel.yaml, apart from the forms listed above,
+  none of which appear in those files. - Every YAML file in 68,607 files across 425 real projects
+  was loaded and dumped with main and with this branch, run through prettier, and compared with the
+  committed copy. Apart from trimmed whitespace, no file loads back to different data. The format
+  changes are: - 42% of files are unchanged. - 48.5% only have long strings moved onto one line. -
+  7.5% only lose trailing spaces. - About 1.5% use different quoting (for example `yes` becomes
+  `"yes"`). - 4 files keep an escaped multiline string, because it contains a tab.
+
+## Checklist
+
+- [x] `ruff check .` and `ruff format --check .` pass - [x] `pytest` passes - [x] No breaking
+  changes to the `poly` CLI interface (or migration path documented) - [x] PR title follows
+  [conventional commits](https://www.conventionalcommits.org/), and its type matches the change
+  (`feat:` for anything user-visible; see CONTRIBUTING.md) - [x] User-facing changes are reflected
+  in `docs/docs/`, `src/poly/docs/` (resource shapes) and `skills/`
+
+## Screenshots / Logs
+
+A long string, before and after:
+
+```yaml # before description: Account holder status was set to valid for the remainder of the call
+  based on an FAQ asked # after description: Account holder status was set to valid for the
+  remainder of the call based on an FAQ asked ```
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+---------
+
+Co-authored-by: Claude Opus 5.5 (1M context) <noreply@anthropic.com>
+
+
+## v0.76.0 (2026-10-29)
+
+### Features
+
+- Pull barge-in from the legacy setting and refuse removing it
+  ([#394](https://github.com/polyai/adk/pull/394),
+  [`a9043fb`](https://github.com/polyai/adk/commit/a9043fb6dcab83feb04018cb32df0a443dcc5706))
+
+## Summary
+
+`poly pull` now writes `barge_in` from Agent Studio's earlier ASR barge-in setting when the project
+  has no voice-channel barge-in config. Removing `barge_in` from `asr_settings.yaml` now fails the
+  push.
+
+## Motivation
+
+Agent Studio stores barge-in in two places: the earlier ASR setting (on or off) and the newer
+  voice-channel barge-in config. At runtime, the earlier setting is the base. The newer config
+  overrides it only when it exists, and only for the fields it sets.
+
+[#359](https://github.com/polyai/adk/pull/359) pulled only the newer config. So a project still on
+  the earlier setting pulled `asr_settings.yaml` as `{}`, even when barge-in was on. That led to two
+  problems:
+
+- **Pull showed nothing.** Nothing in the project showed that barge-in was on. Adding a `barge_in`
+  section to "match" could silently switch it off. - **Removing the section handed barge-in to the
+  earlier setting.** Removing `barge_in` sent a reset, which hands barge-in back to the earlier
+  setting. On a new project that setting is off, so barge-in stopped while Agent Studio's Model
+  Configuration page still showed it on.
+
+## Changes
+
+- **Pull:** - With a barge-in config, `barge_in` is pulled from it, as before. - Without one,
+  `barge_in` is pulled as `enabled: <earlier setting>, allow_on_first_turn: false`. The runtime
+  treats the unset fields the same way (off, no limit per call). - `barge_in` is therefore always in
+  the file when the project has a voice channel. - **Push:** - Pushing an unchanged pulled section
+  sends nothing. - The first change to `barge_in` stores the whole section as the voice-channel
+  config. Barge-in keeps working as before: the runtime only applies fields that are set, so storing
+  `{enabled: <earlier setting>}` changes nothing on calls. - Removing `barge_in` fails the push with
+  "Set 'enabled: false' to turn barge-in off", in the same way as `background_ambience`. - Clearing
+  `max_per_call` still sends a reset followed by an update. - **Not changed:** `speech_end_delay_ms`
+  stays optional, and removing it still resets it. - **Docs:** the speech recognition reference and
+  the `poly docs` page describe `barge_in` as always present and not removable, and list it under
+  validation.
+
+## Test strategy
+
+- [x] Added/updated unit tests - [x] Manual CLI testing (`poly <command>`) - [x] Tested against a
+  live Agent Studio project - [ ] N/A (docs, config, or trivial change)
+
+- **Unit tests:** - pulling the earlier setting, including when nothing is stored; - a pulled
+  section reading back with no commands; - the first edit sending an update; - removing `barge_in`
+  failing at the resource and project level; - removing `speech_end_delay_ms` still resetting; - a
+  `max_per_call` clear still building its reset. - **Against a live project, on a new branch with no
+  barge-in config and barge-in off in the earlier setting:** 1. Pulled `barge_in: {enabled: false,
+  allow_on_first_turn: false}`, and `poly status` showed no changes. 2. Removed `barge_in`: the push
+  failed with exit code 1, and a pull showed the platform unchanged. 3. Set `enabled: true` and
+  `speech_end_delay_ms: 700`, then pushed and pulled: the file was identical and status was clean.
+
+4. Removed only `speech_end_delay_ms`: it was reset, the pull was identical and status was clean.
+
+## Checklist
+
+- [x] `ruff check .` and `ruff format --check .` pass - [x] `pytest` passes - [x] No breaking
+  changes to the `poly` CLI interface (or migration path documented) - [x] PR title follows
+  [conventional commits](https://www.conventionalcommits.org/), and its type matches the change
+  (`feat:` for anything user-visible; see CONTRIBUTING.md) - [x] User-facing changes are reflected
+  in `docs/docs/`, `src/poly/docs/` (resource shapes) and `skills/`: no skill mentions `barge_in`
+
+## Screenshots / Logs
+
+A project still on the earlier setting, with barge-in on, pulls `asr_settings.yaml` as:
+
+```yaml barge_in: enabled: true
+
+allow_on_first_turn: false ```
+
+Removing the section:
+
+``` Error: barge_in can't be removed from voice/speech_recognition/asr_settings.yaml. Set 'enabled:
+  false' to turn barge-in off. ```
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+Co-authored-by: Claude Opus 5.5 (1M context) <noreply@anthropic.com>
+
+
+## v0.75.3 (2026-10-29)
+
+### Performance Improvements
+
+- Index multi-resource lookups and reuse mapping tables
+  ([#329](https://github.com/polyai/adk/pull/329),
+  [`d3dcb0e`](https://github.com/polyai/adk/commit/d3dcb0e49f1e1419c0f00be9336c955e10edfe33))
+
+## Summary
+
+Removes two sources of repeated full-list work on large projects: finding an entry in a
+  multi-resource YAML file by name, and rebuilding lookup tables from resource mappings for every
+  resource read.
+
+## Motivation
+
+On a large production project (about 1,238 variants with 21 attributes each, plus 3,317
+  pronunciation rules), `pull`, `status` and `push` spend a lot of time on work that grows
+  quadratically with project size:
+
+- Every lookup by name in a multi-resource file (`_find_matching`) scanned the whole list and called
+  `clean_name` on every entry. Each command does one lookup per resource, so the cost is O(N²). -
+  Every pronunciation read copied the whole rule list and scanned it to find the entry at a known
+  index. - Every resource read rebuilt its reference-lookup dict, and every variant attribute
+  rebuilt its variant id/name map, from the full mappings list (thousands of entries). The mappings
+  list is the same for the whole command.
+
+## Changes
+
+- `MultiResourceYamlResource` keeps an index per `(top_level_name, resource_key)` holding the list
+  it was built from, each entry's clean name, and the position of the first entry for each clean
+  name. The index is only used while it refers to the same list object at the same length, so when
+  `_file_cache` reloads or clears a file (which creates new lists) the index is rebuilt. `save` and
+  `delete_resource` keep the index up to date, and first-match semantics are unchanged when two
+  entries share a clean name. - New `_entry_key` classmethod for the clean name an entry is matched
+  by. `KeyphraseBoosting` overrides it to read resolved YAML scalars as text, as its discovery
+  already does. A hand-typed `keyphrase: 2024` or `keyphrase: true` can now be looked up. Before
+  this change, `clean_name` raised `TypeError` on that entry, so every lookup that reached it
+  failed. - `Pronunciation.read_from_file` and `read_local_resource` read the rule directly at the
+  path's index, with a bounds check. A missing index still raises `FileNotFoundError`. - New
+  `resource_utils.memo_for_mappings(mappings, key, build)`: a single-slot cache of tables derived
+  from one mappings list. A cached table is reused while calls pass the same list object at the same
+  length. An empty or missing list always calls `build()`. It is used by the reference replacer and
+  by the variant name table in `Variant.validate`, which are both built once per resource.
+  `VariantAttribute` builds its variant id/name tables directly, since it does so about once per
+  attribute. - `sync_ids_with_parent` builds its combined mappings list once, before the loop,
+  instead of on every iteration.
+
+## Test strategy
+
+- [x] Added/updated unit tests - [ ] Manual CLI testing (`poly <command>`) - [x] Tested against a
+  live Agent Studio project - [ ] N/A (docs, config, or trivial change)
+
+New tests read and write real files in a temp directory:
+
+- Index: duplicate clean names (first match wins for read, save and delete); delete then append; a
+  save that changes an entry's name; numeric and boolean keyphrases; reload after the file changes
+  on disk; variants and attributes interleaved in `variant_attributes.yaml`. - Pronunciation reads
+  by index, including out-of-range indexes. - Memo: reuse, separate tables per key, invalidation
+  when the list is extended, a rebuild for a different list of the same length, empty lists that are
+  never cached, and reference swaps equal to the unmemoised builder across flow scopes and both
+  directions. Variant validation and pretty-dict round trips pick up a variant appended after an
+  earlier call.
+
+The benchmark writes identical file digests on `main` and on this branch after every phase.
+
+On copies of real projects, against `main` at 0.74.0, a dry-run push with one topic edited (best of
+  5) went from 0.449 s to 0.330 s (−27%) on a project with about 1,300 resources, mostly variants,
+  and by 6–15% on three other large projects. Smaller projects without many multi-resource entries
+  are unchanged. The queued resources were identical to main's on six real projects for no edit, one
+  topic edited, one multi-resource entry edited and one topic deleted.
+
+## Checklist
+
+- [x] `ruff check .` and `ruff format --check .` pass - [x] `pytest` passes - [x] No breaking
+  changes to the `poly` CLI interface (or migration path documented) - [x] Commit messages follow
+  [conventional commits](https://www.conventionalcommits.org/)
+
+## Screenshots / Logs
+
+`scripts/bench_large_project.py` at its default scale (1,238 variants × 21 attributes, 3,317
+  pronunciations), on `main` at 0.74.0 against this branch, both with the libyaml parser. Best of
+  three interleaved runs:
+
+| Phase | `main` | This PR | |---|---|---| | init | 1.20 s | 1.16 s | | force-pull | 2.29 s | 1.74 s
+  | | pull | 2.37 s | 1.74 s | | status | 1.15 s | 0.57 s | | push | 1.07 s | 0.38 s | | total |
+  8.17 s | 5.78 s |
+
+The per-phase file digests are identical on both.
+
+At 6,638 pronunciation rules, reading every rule with `Pronunciation.read_local_resource` takes 0.94
+  s on `main` and 0.19 s on this branch.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+---------
+
+Co-authored-by: Claude Opus 5.5 (1M context) <noreply@anthropic.com>
+
+- Resolve dataclass field types once per class when checking YAML types
+  ([#391](https://github.com/polyai/adk/pull/391),
+  [`e2946d8`](https://github.com/polyai/adk/commit/e2946d8cfa9f7a2e453019f8df927d25e58f936a))
+
+## Summary
+
+`check_yaml_field_types` now works out each dataclass's field types once per class instead of on
+  every call, so reading resources spends less time resolving type hints. The checks and their
+  errors are unchanged.
+
+**Stacked on #329. Merge #329 first, then retarget this PR to `main`.**
+
+## Motivation
+
+Every resource read calls `check_yaml_field_types`, and every call ran `typing.get_type_hints` on
+  the resource's class and unwrapped each field's `Optional`, list and dict arguments. All of that
+  depends only on the class, so a push on a large project repeated it thousands of times for the
+  same few classes.
+
+## Changes
+
+- New `_field_type_hints(cls)`, cached per class, returns each field's name, unwrapped type hint,
+  and list and dict type arguments. - `check_yaml_field_types` reads that plan and only checks
+  values, so it raises the same errors for the same inputs.
+
+## Test strategy
+
+- [x] Added/updated unit tests - [ ] Manual CLI testing (`poly <command>`) - [x] Tested against a
+  live Agent Studio project - [ ] N/A (docs, config, or trivial change)
+
+New test: checking two resources of the same class resolves its type hints once, and a badly typed
+  value is still caught on the second check. It fails without the change. The existing
+  `CheckYamlFieldTypesTest` cases pass unchanged.
+
+On copies of real projects, a dry-run push with one topic edited (best of 5) took 10–19% less time
+  than #329 alone on five large projects, and 8–15% less than `main` when applied without #329.
+
+## Checklist
+
+- [x] `ruff check .` and `ruff format --check .` pass - [x] `pytest` passes - [x] No breaking
+  changes to the `poly` CLI interface (or migration path documented) - [x] PR title follows
+  [conventional commits](https://www.conventionalcommits.org/), and its type matches the change
+  (`feat:` for anything user-visible; see CONTRIBUTING.md) - [x] User-facing changes are reflected
+  in `docs/docs/`, `src/poly/docs/` (resource shapes) and `skills/`
+
+## Screenshots / Logs
+
+`scripts/bench_large_project.py` at its default scale (1,238 variants × 21 attributes, 3,317
+  pronunciations), best of three interleaved runs:
+
+| Phase | #329 | #329 + this PR | |---|---|---| | force-pull | 1.76 s | 1.61 s | | pull | 1.73 s |
+  1.63 s | | status | 0.56 s | 0.34 s | | push | 0.38 s | 0.16 s | | total | 5.52 s | 4.88 s |
+
+The per-phase file digests are identical to `main`'s.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+---------
+
+Co-authored-by: Claude Opus 5.5 (1M context) <noreply@anthropic.com>
+
+
+## v0.75.2 (2026-10-28)
+
+### Bug Fixes
+
+- Send test case simulated_at with milliseconds ([#393](https://github.com/polyai/adk/pull/393),
+  [`ff5ccf9`](https://github.com/polyai/adk/commit/ff5ccf97af1c3b9a7cba1e77642e8dea099c75fe))
+
+## Summary
+
+Create and update test case commands now send `simulated_at` as a UTC timestamp with milliseconds
+  (`2026-01-15T09:30:00.000Z`), the form Agent Studio reads back from its snapshots. The YAML in a
+  project keeps its existing form (`2026-01-15T09:30:00Z`).
+
+## Motivation
+
+Agent Studio stores `simulated_at` as sent, but its snapshots round-trip the value through a
+  timestamp and read it back with milliseconds. A branch rebuilt from its history therefore had
+  `2026-01-15T09:30:00Z`, while the same branch loaded from a snapshot had
+  `2026-01-15T09:30:00.000Z`. After a deploy wrote a snapshot, the branch's state looked changed
+  with no edit between. A client that compares branch state to decide whether anything landed,
+  before pushing again, saw a change that wasn't there, and its next push was refused as out of
+  date.
+
+Sending the snapshot's form means both paths agree for every test case pushed from the ADK.
+
+## Changes
+
+- `format_simulated_at_for_api` renders `simulated_at` in UTC with milliseconds, or `""` to clear
+  it. Offsets are converted to UTC, as the snapshot does. - `TestCase.build_create_proto` and
+  `build_update_proto` use it. The YAML, the projection read and change detection still use
+  `format_simulated_at`, so files and diffs are unchanged.
+
+## Test strategy
+
+- [x] Added/updated unit tests - [ ] Manual CLI testing (`poly <command>`) - [ ] Tested against a
+  live Agent Studio project - [ ] N/A (docs, config, or trivial change)
+
+`resources_test.py`: - `test_simulated_at_in_protos` now expects `.000Z`. - New: offsets, fractional
+  seconds and space-separated input all reach the proto in UTC with milliseconds. - New: the YAML
+  keeps the form without milliseconds.
+
+Full suite: 2,497 passed.
+
+## Checklist
+
+- [x] `ruff check .` and `ruff format --check .` pass - [x] `pytest` passes - [x] No breaking
+  changes to the `poly` CLI interface (or migration path documented) - [x] PR title follows
+  [conventional commits](https://www.conventionalcommits.org/), and its type matches the change
+  (`feat:` for anything user-visible; see CONTRIBUTING.md) - [x] User-facing changes are reflected
+  in `docs/docs/`, `src/poly/docs/` (resource shapes) and `skills/` (none: files and CLI output are
+  unchanged)
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+Co-authored-by: Claude Opus 5.5 (1M context) <noreply@anthropic.com>
+
+
+## v0.75.1 (2026-10-28)
+
+### Bug Fixes
+
+- Push test case assertions whose expected value is a bool or number
+  ([#392](https://github.com/polyai/adk/pull/392),
+  [`a8a7232`](https://github.com/polyai/adk/commit/a8a72327390a92ea7420fac3b2c8c801c30eb9be))
+
+## Summary
+
+Test cases with a boolean or number expected value in a function call assertion can be pushed again.
+  Before, the push failed with `TypeError: bad argument type for built-in operation`.
+
+## Motivation
+
+The project projection can return a function call argument's `expectedValue` as a JSON boolean or
+  number, not a string. `TestCase.from_projection` passed it through unchanged, so `poly pull` wrote
+  it unquoted (`expected_value: false`). Reading that file back gives a bool, and
+  `FunctionCallArgumentAssertion.to_proto` fails because the proto's `expected_value` is a string
+  field. Every push that included the test case failed, including the merge step in CI.
+
+## Changes
+
+- `FunctionCallArgumentAssertion` stores a non-string `expected_value` as its JSON text (`false`
+  becomes `"false"`, `4` becomes `"4"`). This covers values from the projection and unquoted values
+  already written to YAML. - `poly pull` now writes these values quoted (`expected_value: 'false'`).
+
+## Test strategy
+
+- [x] Added/updated unit tests - [ ] Manual CLI testing (`poly <command>`) - [ ] Tested against a
+  live Agent Studio project - [ ] N/A (docs, config, or trivial change)
+
+New tests: a projection with a boolean and an integer expected value builds a proto and writes
+  quoted YAML, and a test case file with an unquoted `true` builds a proto. Both fail without the
+  fix.
+
+## Checklist
+
+- [x] `ruff check .` and `ruff format --check .` pass - [x] `pytest` passes - [x] No breaking
+  changes to the `poly` CLI interface (or migration path documented) - [x] PR title follows
+  [conventional commits](https://www.conventionalcommits.org/), and its type matches the change
+  (`feat:` for anything user-visible; see CONTRIBUTING.md) - [x] User-facing changes are reflected
+  in `docs/docs/`, `src/poly/docs/` (resource shapes) and `skills/`
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+
+## v0.75.0 (2026-10-28)
+
+### Features
+
+- Sync operation request and response schemas ([#389](https://github.com/polyai/adk/pull/389),
+  [`c84bc7a`](https://github.com/polyai/adk/commit/c84bc7ad9f1b840bd83cbe342d0dcdd7e4186c16))
+
+## Summary
+
+An operation in `config/api_integrations.yaml` can now carry JSON Schemas for its query parameters,
+  request body and responses, plus a label saying where they came from. `poly pull`, `push` and
+  `diff` sync them with Agent Studio.
+
+## Motivation
+
+Agent Studio stores request and response schemas on API operations. Teams keeping an agent as code
+  couldn't see or edit them, and tools that build integrations through the ADK couldn't record what
+  they learned about an API.
+
+## Changes
+
+- New operation keys: `request_query_schema` and `request_body_schema` (YAML mappings),
+  `response_schemas` (a mapping from `'200'`, `'4XX'` or `default` to a schema) and `schema_source`
+  (`manual`, `observed`, `openapi` or `default`). - Pull writes the platform's JSON text as nested
+  YAML; push sends it back as compact JSON. The YAML is the full desired state: a key removed from
+  the file is cleared on push. - `manual` is the default label and the file never spells it out: a
+  schema written without `schema_source` is pushed as `manual`, and `poly pull` omits the key for
+  hand-written schemas, so the file, its hash and the diff always agree. `observed`, `openapi` and
+  `default` are written as pulled. Every label is pushed exactly as the file has it, so a writer
+  updating its own `observed` schema keeps the label; a hand edit is marked by deleting
+  `schema_source`. - Unquoted numeric keys such as `200:` are read as text, so a hand-typed status
+  code is not a change, and `poly pull` writes status keys quoted. - `poly validate` mirrors the
+  platform: an object that passes the JSON Schema 2020-12 meta-schema, only the 2020-12 `$schema`
+  dialect, at most 64 KB as compact JSON and 64 levels of objects and arrays deep (scalar leaves
+  don't count, as on the platform), response keys in the accepted format, a known `schema_source`,
+  and no body schema on `GET` or `DELETE`. Like every other resource, validation stops at the first
+  problem. `pattern` is not checked locally: the platform compiles it as a JavaScript regex, which
+  Python's `re` disagrees with both ways, so it is left to Agent Studio on push. - Docs: the
+  resource page and the `poly docs` copy gain the four fields, a worked example and the validation
+  rules. - Known limits: a push still sends every command in one batch, so a project with dozens of
+  operations carrying 64 KB schemas can exceed the platform's batch size limit; a change that is
+  only leading or trailing whitespace inside a schema string is not detected as a change; and
+  `$ref`/`$id` URIs and `pattern` regexes are not checked locally (the platform refuses a malformed
+  one on push).
+
+## Test strategy
+
+- [x] Added/updated unit tests - `resources_test.py`: JSON-text and object parsing give the same
+  operation, integer keys become text, `{}` is a schema while a missing key is not, YAML round-trip
+  with quoted status keys, status files from before the fields still load, create and update protos
+  including the clearing update and the default source, the diff ignores key order but catches a
+  schema or source change, an edited schema keeps the label it was written with, and one test per
+  validation rule, including depth at exactly 64 objects and JavaScript-only patterns. -
+  `project_test.py`, `ApiIntegrationSyncTest` on a real temp project: pull writes nested YAML with
+  quoted status keys, pull → push sends nothing, a schema edit sends the new schema with its source,
+  removing every schema sends a clearing update without a source, a new operation without
+  `schema_source` is created as `manual`, dropping only the source relabels, a hand-typed `201:`
+  round-trips, a body schema on a GET fails the push locally. - The fixture project gained a POST
+  operation with a body schema and two response schemas, and a query schema on the existing
+  operation. - [x] Manual CLI testing (`poly <command>`) - [x] Tested against a live Agent Studio
+  project - [ ] N/A (docs, config, or trivial change)
+
+## Checklist
+
+- [x] `ruff check .` and `ruff format --check .` pass - [x] `pytest` passes - [x] No breaking
+  changes to the `poly` CLI interface (or migration path documented) - [x] PR title follows
+  [conventional commits](https://www.conventionalcommits.org/), and its type matches the change
+  (`feat:` for anything user-visible; see CONTRIBUTING.md) - [x] User-facing changes are reflected
+  in `docs/docs/`, `src/poly/docs/` (resource shapes) and `skills/`
+
+## Screenshots / Logs
+
+`mkdocs build --strict` passes on this branch. No skill describes operation fields, so none changed.
+
+Manual run against a live project, on a test branch: a query schema plus `'200'`/`default` responses
+  written without `schema_source` pushed and came back from the projection as compact JSON labelled
+  `manual`; a body schema with `schema_source: observed` on a POST came back as `observed`; `poly
+  pull` after the push reproduced the file and `poly status` stayed clean; hand-editing `'200':` to
+  `200:` was not a change; a body schema on a GET failed `poly validate` and `poly push` locally
+  with the operation named; deleting every schema key pushed a clearing update (no request schemas,
+  empty responses) and deleting only `schema_source: observed` relabelled the operation `manual`,
+  which the next pull wrote back without the key.
+
+---------
+
+Co-authored-by: Claude Fable 5.1 <noreply@anthropic.com>
+
+
+## v0.74.0 (2026-10-28)
+
+### Features
+
+- Sync operation headers and description ([#388](https://github.com/polyai/adk/pull/388),
+  [`b2c74c1`](https://github.com/polyai/adk/commit/b2c74c1f4a0f5fba845d2a0ca7cc4bb5fd3c97ea))
+
+## Summary
+
+`poly pull` and `poly push` now carry an API integration operation's `description` and `headers`,
+  which Agent Studio has had for a while but the ADK dropped.
+
+## Motivation
+
+An operation renamed in the YAML is recreated on push, and until now that recreate lost the
+  operation's headers and description. Agents kept as code also had no way to set either.
+
+## Changes
+
+- Operations in `config/api_integrations.yaml` accept `description` and a `headers` mapping, written
+  as `name`, `description`, `method`, `resource`, `headers`. Both optional fields are omitted from
+  the file when empty, and removing one clears it in Agent Studio on the next push. - Header values
+  are text. `x-flag: true` reaches the platform as `"true"`; any other value YAML types for you
+  (`1.10`, `0123`, a list or a mapping) fails `poly validate` with a request to quote it, since its
+  original text is already lost. - `poly validate` applies the platform's header rules: token names,
+  never `Authorization` or `Host`, ASCII values up to 4096 characters with no edge spaces, at most
+  50 headers, no duplicates ignoring case; and a description of at most 1000 characters. Like every
+  other resource, validation stops at the first problem. - The operation diff copies the whole
+  operation, so a field can no longer be dropped from a create or a rename. - Docs: the resource
+  page and the `poly docs` copy gain the two fields, an example and the validation rules.
+
+## Test strategy
+
+- [x] Added/updated unit tests - `resources_test.py`: projection parsing with text header values,
+  YAML round-trip, create and update protos including the clearing update, diff detection for a
+  header-only and a description-only change, creates/updates/deletes keeping every field, and one
+  test per validation rule, including unquoted non-text header values. - `project_test.py`,
+  `ApiIntegrationSyncTest` on a real temp project: pull writes the fields only where set, pull →
+  push sends nothing, a header edit sends the full header map, removing both sends a clearing
+  update, a reserved header or an unquoted `1.10` header value fails the push locally. - The fixture
+  project's operation gained both fields. - [x] Manual CLI testing (`poly <command>`) - [x] Tested
+  against a live Agent Studio project - [ ] N/A (docs, config, or trivial change)
+
+## Checklist
+
+- [x] `ruff check .` and `ruff format --check .` pass - [x] `pytest` passes - [x] No breaking
+  changes to the `poly` CLI interface (or migration path documented) - [x] PR title follows
+  [conventional commits](https://www.conventionalcommits.org/), and its type matches the change
+  (`feat:` for anything user-visible; see CONTRIBUTING.md) - [x] User-facing changes are reflected
+  in `docs/docs/`, `src/poly/docs/` (resource shapes) and `skills/`
+
+## Screenshots / Logs
+
+`mkdocs build --strict` passes on this branch. No skill describes operation fields, so none changed.
+
+Manual run against a live project, on a test branch: `poly pull` wrote an existing operation's
+  `Accept` header; `poly push` straight after reported no changes; adding a description and a header
+  to another operation pushed and read back identically from the platform's projection; removing the
+  header pushed an empty header map (the projection showed `{}`); a second `poly pull` left `poly
+  status` clean; `poly validate` and `poly push` both refused an `Authorization` header locally.
+
+---------
+
+Co-authored-by: Claude Fable 5.1 <noreply@anthropic.com>
+
+
+## v0.73.5 (2026-10-27)
+
+### Bug Fixes
+
+- Keep the blank lines after a function's module docstring
+  ([#386](https://github.com/polyai/adk/pull/386),
+  [`13e2726`](https://github.com/polyai/adk/commit/13e27260123198520e1d155715ba76c6d4c37d4b))
+
+## Summary
+
+Function code now survives being written to disk and read back unchanged. Before, functions with a
+  module docstring followed by an unusual gap, or with code starting with blank lines, were pushed
+  as updates on every push, even when nobody had edited them.
+
+## Motivation
+
+`Function.make_pretty` stripped every newline after a module docstring and inserted the generated
+  import header with a fixed gap. `from_pretty` removes only the header line, so the code came back
+  with that fixed gap, not the original one. Ruff, for example, puts two blank lines before a
+  top-level `def`. Separately, reading a file has always dropped blank lines at the very start of
+  the code, so code stored with leading blank lines never compared equal to its file. `push_project`
+  compares the code, so these functions produced spurious `update_function` and
+  `update_flow_transition_function` commands, and pushes looked like they touched functions nobody
+  changed.
+
+## Changes
+
+- `make_pretty` splits the original newlines after a docstring around the header line, so
+  `from_pretty` gives back the same gap. - `Function` drops leading blank lines from its code when
+  it is built, the same way flow step prompts are stripped, so code from the projection or an older
+  status file compares equal to its file. - Functions that already round-tripped render exactly as
+  before. Only functions that were changed by the round trip render differently.
+
+## Test strategy
+
+- [x] Added/updated unit tests - [ ] Manual CLI testing (`poly <command>`) - [x] Tested against a
+  live Agent Studio project - [ ] N/A (docs, config, or trivial change)
+
+New tests: code with 1 to 4 newlines after a docstring, followed by a `def` or by imports, survives
+  `make_pretty` then `from_pretty` unchanged. The common one-blank-line case still renders as
+  before. A function with two blank lines after its docstring, written to disk and pushed with no
+  edits, reports no changes. Code starting with blank lines round-trips once they are dropped. The
+  round-trip and push tests fail without the change.
+
+Across copies of 80 real projects (7,202 functions), the functions that didn't survive the round
+  trip went from 33 in 11 projects to none. All 474 flow function steps round-trip too.
+
+## Checklist
+
+- [x] `ruff check .` and `ruff format --check .` pass - [x] `pytest` passes - [x] No breaking
+  changes to the `poly` CLI interface (or migration path documented) - [x] PR title follows
+  [conventional commits](https://www.conventionalcommits.org/), and its type matches the change
+  (`feat:` for anything user-visible; see CONTRIBUTING.md) - [x] User-facing changes are reflected
+  in `docs/docs/`, `src/poly/docs/` (resource shapes) and `skills/`
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+---------
+
+Co-authored-by: Claude Opus 5.5 (1M context) <noreply@anthropic.com>
+
+- Load projects whose status file has null file structure info
+  ([#387](https://github.com/polyai/adk/pull/387),
+  [`58c7d79`](https://github.com/polyai/adk/commit/58c7d7945538353eb8b3ab77cb806fc3a8145457))
+
+## Summary
+
+Projects whose status file stores `"file_structure_info": null` now load again instead of crashing
+  with `AttributeError: 'NoneType' object has no attribute 'values'`.
+
+## Motivation
+
+Status files written by older ADK versions can contain `"file_structure_info": null`. The flow step
+  resource ID migration read that key with `status_dict.get("file_structure_info", {})`, which
+  returns `None` when the key is present with a null value, so any command that loads such a project
+  failed in the migration.
+
+## Changes
+
+- `migrate_flow_step_resource_ids` treats a null `file_structure_info` the same as a missing one. -
+  Added a test that runs the migration on a status dict with `"file_structure_info": None`.
+
+The other status-file keys the migrations read (`resources` and the per-type resource maps) are
+  always written as objects, so they don't need the same guard.
+
+## Test strategy
+
+- [x] Added/updated unit tests - [ ] Manual CLI testing (`poly <command>`) - [ ] Tested against a
+  live Agent Studio project - [ ] N/A (docs, config, or trivial change)
+
+The new test fails with the original `AttributeError` without the fix and passes with it.
+
+## Checklist
+
+- [x] `ruff check .` and `ruff format --check .` pass - [x] `pytest` passes - [x] No breaking
+  changes to the `poly` CLI interface (or migration path documented) - [x] PR title follows
+  [conventional commits](https://www.conventionalcommits.org/), and its type matches the change
+  (`feat:` for anything user-visible; see CONTRIBUTING.md) - [x] User-facing changes are reflected
+  in `docs/docs/`, `src/poly/docs/` (resource shapes) and `skills/`
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+Co-authored-by: Claude Opus 5.5 (1M context) <noreply@anthropic.com>
+
+### Performance Improvements
+
+- Skip the pull merge when nothing changed upstream ([#384](https://github.com/polyai/adk/pull/384),
+  [`76e7f7c`](https://github.com/polyai/adk/commit/76e7f7c579cf5fb8d927cef16e1a05901db1c87c))
+
+## Summary
+
+`poly pull` and the merge step of `poly push` now skip the three-way merge when nothing has changed
+  upstream since the last pull, instead of rendering and merging every resource only to keep the
+  local side.
+
+## Motivation
+
+A non-force pull renders the base, local and incoming version of every resource and merges them,
+  even when base and incoming are identical and the merge can only return the local file.
+  Multi-resource YAML files are rendered three times, and YAML round-trip dumping dominates the
+  cost. Every plain `poly push` pays this before it diffs, as does any tool that pushes with a
+  projection from the same pull it last synced.
+
+## Changes
+
+- `_update_pulled_resources` returns early, with no conflicts, when it isn't a force pull and the
+  incoming resources and slim resources equal the base. - Resource types with no resources are
+  ignored in that comparison. A projection leaves them out while the status file loads them as
+  empty, so without this the shortcut would never match on most projects. - When anything has
+  changed upstream, including a resource type the last pull didn't know about, the full merge runs
+  as before. - `on_save` still reports `total/total` when the merge is skipped.
+
+## Test strategy
+
+- [x] Added/updated unit tests - [ ] Manual CLI testing (`poly <command>`) - [x] Tested against a
+  live Agent Studio project - [ ] N/A (docs, config, or trivial change)
+
+New tests: an unchanged pull leaves the project tree byte-identical and runs no merges, including
+  when the status file has unloaded empty types that the projection leaves out. A plain push against
+  an unchanged projection queues the same resources as a force push, and a single remote change is
+  still merged before pushing. One existing test that counted a merge on an unchanged file now
+  asserts no merge runs.
+
+Against a live project, the status file round trip was checked to compare equal.
+
+Timed the merge step of an unchanged pull on 56 real projects: p50 0.39 s, p90 1.22 s and max 1.96 s
+  before, under 2 ms after on every project. The largest projects (2-5 MB of resources) averaged
+  about 1 s before.
+
+## Checklist
+
+- [x] `ruff check .` and `ruff format --check .` pass - [x] `pytest` passes - [x] No breaking
+  changes to the `poly` CLI interface (or migration path documented) - [x] PR title follows
+  [conventional commits](https://www.conventionalcommits.org/), and its type matches the change
+  (`feat:` for anything user-visible; see CONTRIBUTING.md) - [x] User-facing changes are reflected
+  in `docs/docs/`, `src/poly/docs/` (resource shapes) and `skills/`
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+Co-authored-by: Claude Opus 5.5 (1M context) <noreply@anthropic.com>
+
+- Stop rewriting the status file on every api_handler access
+  ([#385](https://github.com/polyai/adk/pull/385),
+  [`c01c54c`](https://github.com/polyai/adk/commit/c01c54cb8c534e630ba6062da15d0f868d9964df))
+
+## Summary
+
+Reading `AgentStudioProject.api_handler` no longer rewrites the status file every time. It saves
+  only when the branch reported by the API handler has actually changed, so a dry-run push no longer
+  writes to disk at all.
+
+## Motivation
+
+The property called `save_config()` on every access, which serialises the whole status to JSON and
+  base64 and writes it out. A single push reads the property several times, so large projects paid
+  for repeated full rewrites of a multi-megabyte file, and a dry run, which should have no side
+  effects, still changed the status file.
+
+## Changes
+
+- `api_handler` saves the status file only when the handler's `branch_id` differs from the
+  project's, for example when the branch was deleted in Agent Studio. - `resource_to_dict` caches
+  each class's `__init__` parameter names instead of calling `inspect.signature` for every resource
+  it serialises.
+
+## Test strategy
+
+- [x] Added/updated unit tests - [ ] Manual CLI testing (`poly <command>`) - [x] Tested against a
+  live Agent Studio project - [ ] N/A (docs, config, or trivial change)
+
+New tests: a dry-run push with a local edit leaves the status file byte-identical with the same
+  modification time, and reading `api_handler` saves once when the branch changes and not otherwise.
+  Both fail without the change.
+
+On copies of real projects, a dry-run push on a 3.9 MB project rewrote the status file 3 times (0.10
+  s) before and not at all after.
+
+## Checklist
+
+- [x] `ruff check .` and `ruff format --check .` pass - [x] `pytest` passes - [x] No breaking
+  changes to the `poly` CLI interface (or migration path documented) - [x] PR title follows
+  [conventional commits](https://www.conventionalcommits.org/), and its type matches the change
+  (`feat:` for anything user-visible; see CONTRIBUTING.md) - [x] User-facing changes are reflected
+  in `docs/docs/`, `src/poly/docs/` (resource shapes) and `skills/`
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+Co-authored-by: Claude Opus 5.5 (1M context) <noreply@anthropic.com>
+
+
+## v0.73.4 (2026-10-27)
+
+### Bug Fixes
+
+- Correct staging Jupiter API base URL ([#383](https://github.com/polyai/adk/pull/383),
+  [`56c70c6`](https://github.com/polyai/adk/commit/56c70c67bd58caf8c3a78c50f38d1c9d02974e3a))
+
+## Summary - `jupiter_region_to_base_url["staging"]` in `src/poly/handlers/platform_api.py` pointed
+  to a host that 503s during account activation. -
+  Captured a HAR from `studio.staging.poly.ai` (the real platform UI) and confirmed every Jupiter
+  API call — including `/jupiter/v1/authorise` itself (200 OK) — goes to
+  a different staging host. - Independently verified
+  the new host returns 401 (healthy, needs auth) — same
+  signature as the working prod region hosts.
+
+## Test plan - [ ] Run `adk login`/activation flow against staging and confirm it hits
+  the new host and succeeds
+
+
+## v0.73.3 (2026-10-27)
+
+### Bug Fixes
+
+- Keep the local copy of a resource renamed on the platform
+  ([#378](https://github.com/polyai/adk/pull/378),
+  [`45ac08f`](https://github.com/polyai/adk/commit/45ac08f1f85280d998bef23c133b289e72323159))
+
+When a pull merges local changes, a resource renamed in Agent Studio lost its local file, and the
+  next push deleted it on the platform. The file is now kept under its new name.
+
+### Chores
+
+- **protobuf**: Add outbound campaign messages ([#377](https://github.com/polyai/adk/pull/377),
+  [`673707e`](https://github.com/polyai/adk/commit/673707e9c7a85a527d39515a2950edfd24698d86))
+
+Regenerates the protobuf stubs from the platform's current proto files, adding the outbound campaign
+  and outbound template messages.
+
+
+## v0.73.2 (2026-10-26)
+
+### Bug Fixes
+
+- Name the parent branch, not main, when resolving merge and sync conflicts
+  ([#380](https://github.com/polyai/adk/pull/380),
+  [`b94722a`](https://github.com/polyai/adk/commit/b94722a10493c54081a79fe2ebed6a8a8c9b33c6))
+
+## Summary
+
+When `poly branch merge -i` or `poly branch sync -i` hits a conflict, the prompt now names the
+  parent branch instead of calling that side "main". For a branch made from another branch, the
+  parent is that other branch, not `main`.
+
+## Motivation
+
+The interactive resolver offered "Use main" for the `ours` side of every conflict, and the conflict
+  header labelled that side's value "Main". That side is the branch you merge into or sync from. It
+  is `main` only for a branch made from `main`. Syncing a sub-branch with its parent showed "Use
+  main" while the value was the parent's, so the prompt pointed at the wrong branch.
+
+## Changes
+
+- The resolution menu says "Use parent — <name>", next to the existing "Use branch — <name>". - The
+  conflict header labels the parent's value "Parent (<name>)", in both the side-by-side and the
+  field-by-field views. - `poly branch merge` passes the parent's name it already looks up. `poly
+  branch sync` looks it up the same way, only when there are conflicts to resolve, so a sync without
+  conflicts makes no extra call. The lookup is now one helper used by both. - The CLI reference's
+  interactive section says "pick the parent branch" instead of "pick `main`". - Tests for the menu
+  (merge on a sub-branch and on a branch from `main`, sync on a sub-branch), for the header in both
+  views, and that a sync without conflicts skips the lookup.
+
+## Test strategy
+
+- [x] Added/updated unit tests - [x] Manual CLI testing (`poly branch sync -i`) - [x] Tested against
+  a live Agent Studio project: a branch made from another branch, where both changed the same
+  function, synced with `poly branch sync -i`. Before, the menu offered "Use main"; now it offers
+  "Use parent" with the parent branch's name. The prompt was cancelled each time, so nothing was
+  resolved.
+
+## Checklist
+
+- [x] `ruff check .` and `ruff format --check .` pass - [x] `pytest` passes - [x] No breaking
+  changes to the `poly` CLI interface (or migration path documented) - [x] PR title follows
+  [conventional commits](https://www.conventionalcommits.org/), and its type matches the change
+  (`feat:` for anything user-visible; see CONTRIBUTING.md) - [x] User-facing changes are reflected
+  in `docs/docs/`, `src/poly/docs/` (resource shapes) and `skills/`
+
+## Screenshots / Logs
+
+Before (main):
+
+``` $ poly branch sync -i ? Select resolution (Use arrow keys) » Use main Use branch —
+  scratch-adk-sync-child Use original (base) Edit manually ```
+
+After:
+
+``` $ poly branch sync -i ? Select resolution (Use arrow keys) » Use parent —
+  scratch-adk-sync-parent Use branch — scratch-adk-sync-child Use original (base) Edit manually ```
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+
+## v0.73.1 (2026-10-23)
+
+### Bug Fixes
+
+- Report conflicts from poly branch sync instead of success
+  ([#374](https://github.com/polyai/adk/pull/374),
+  [`68ad3a0`](https://github.com/polyai/adk/commit/68ad3a0c0317b335956aca895e4eb70d18ade2b7))
+
+## Summary
+
+`poly branch sync` printed "synced successfully" when Agent Studio found conflicts, and nothing had
+  been synced. It now shows the conflicts and exits 1, as `poly branch merge` does.
+
+## Motivation
+
+Agent Studio answers a sync that hits conflicts with a 200 whose body is `{"outcome": "conflicts",
+  "conflicts": [...], "value": ..., "errors": []}`, without `hasConflicts`. A merge with conflicts
+  gets a 400 that has `hasConflicts`. `SyncClientHandler.sync_branch` only checked `hasConflicts`
+  and `errors`, so it read the conflict reply as a successful sync, and the CLI's conflict table,
+  `-i` and `--resolutions` paths never ran.
+
+## Changes
+
+- `SyncClientHandler.sync_branch` also treats `outcome: "conflicts"` as a sync with conflicts. - The
+  `SourcererSDK.sync_branch` docstring describes the reply Agent Studio sends. - Tests for a sync
+  with conflicts and one without. - `poly branch sync` was not in the CLI reference: it now has a
+  section (flags, `--json` shape, conflicts), the branching guide has a short "Syncing with the
+  parent branch" section, and the `poly-adk-branching` skill covers sync conflicts.
+
+## Test strategy
+
+- [x] Added/updated unit tests - [x] Manual CLI testing (`poly branch sync`) - [x] Tested against a
+  live Agent Studio project: a branch and its parent branch changed the same function. Before, `poly
+  branch sync` on the child printed that it synced and exited 0, while the branch stayed diverged.
+  With this change it shows the conflict and exits 1.
+
+## Checklist
+
+- [x] `ruff check .` and `ruff format --check .` pass - [x] `pytest` passes - [x] No breaking
+  changes to the `poly` CLI interface (or migration path documented) - [x] PR title follows
+  [conventional commits](https://www.conventionalcommits.org/), and its type matches the change
+  (`feat:` for anything user-visible; see CONTRIBUTING.md) - [x] User-facing changes are reflected
+  in `docs/docs/`, `src/poly/docs/` (resource shapes) and `skills/`
+
+## Screenshots / Logs
+
+Before (0.71.0; 0.72.0 has the same code):
+
+``` $ poly branch sync Branch 'scratch-adk-sync-child' synced successfully. ```
+
+After:
+
+``` $ poly branch sync Error: Failed to sync branch 'scratch-adk-sync-child'.
+
+╭─ Merge conflicts ────────────────────────────────────────────────────────────╮ │
+  ╭────────────────────────────────────┬────────────────────┬────────────────╮ │ │ │ Conflict │
+  Status │ In resource │ │ │
+  ├────────────────────────────────────┼────────────────────┼────────────────┤ │ │ │
+  functions/functions/entities/defau │ Needs decision │ 1 conflict │ │ │ │ lt-function/code │ │ │ │
+  │ ╰────────────────────────────────────┴────────────────────┴────────────────╯ │
+  ╰──────────────────────────────────────────────────────────────────────────────╯ Merge conflicts
+  detected. To resolve: - Use 'poly branch sync -i' to resolve conflicts interactively - Use 'poly
+  branch sync --resolutions <file.json>' to provide pre-defined resolutions - Merge manually on
+  Agent Studio ```
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+### Documentation
+
+- Add a deploying from github page and split out the editor extension page
+  ([#375](https://github.com/polyai/adk/pull/375),
+  [`9c6b1d4`](https://github.com/polyai/adk/commit/9c6b1d44dd87a5bc1a319559c5d2286c43229e2e))
+
+## Summary
+
+Adds a "Deploying from GitHub" page under Tooling, and moves the VS Code and Cursor extension onto
+  its own Tooling page. It covers the ADK repo template: a GitHub repository that tests ADK projects
+  on every pull request, deploys them to Agent Studio when they merge, and syncs changes made in
+  Agent Studio back into git.
+
+## Motivation
+
+The docs don't mention the template, so the only way to learn how ADK projects work with GitHub is
+  to find the template repo and read its README. This page explains the flow and links to the
+  template's setup guide.
+
+## Changes
+
+- New page `docs/docs/tooling/deploying-from-github.md`: - a sequence diagram and a table of how a
+  change moves through GitHub and Agent Studio; - what's in a repo made from the template; - working
+  on a project, using `poly branch switch "$(git branch --show-current)" --create --from main
+  --keep-files`; - how the sync check and Sync Projects keep Agent Studio and git in step; - merging
+  with a `/poly-merge` comment, for repos without a merge queue, or instead of one; - an outline of
+  setting up a repo, linking to the template's `SETUP.md`; - keeping a repo up to date. -
+  `mkdocs.yml`: adds the page to the Tooling nav, and turns on mermaid diagrams through a
+  `pymdownx.superfences` custom fence, which Material for MkDocs renders natively. No existing page
+  used mermaid, so nothing else changes. - `tooling.md`: - links to the new page from "How tooling
+  fits into the workflow"; - keeps a short extension section linking to the new page; - its
+  next-step cards point at the tooling pages and the CLI reference. - "Recommended tooling" becomes
+  "Integrating with your workflow", with three parts: the VS Code and Cursor extension, coding
+  agents, and Git; - the coding-agents part (was "Claude Code") covers the ADK's agent skills for
+  Claude Code, Cursor, Codex and others, and links to the ADK repo's `skills/` folder; -
+  "Integrating Git with the ADK" says what the template does in one sentence, then links to the new
+  page. - Links to the old `#claude-code` anchor, in `working-locally.md` and `what-is-the-adk.md`,
+  now go to `#coding-agents`. - New page `docs/docs/tooling/editor-extension.md`: the extension's
+  features and install steps, moved from the overview, plus a note that `poly` stays the source of
+  truth. - Links to the extension in `working-locally.md`, `get-started.md`, `walkthrough-video.md`,
+  `what-is-the-adk.md` and `build-an-agent.md` now go to the new page. - `mkdocs.yml`: Tooling nav
+  is Overview, VS Code and Cursor extension, Deploying from GitHub.
+
+The `/poly-merge` section describes
+  [adk-repo-template#23](https://github.com/polyai/adk-repo-template/pull/23), so this should merge
+  after it.
+
+## Test strategy
+
+- [ ] Added/updated unit tests - [ ] Manual CLI testing (`poly <command>`) - [ ] Tested against a
+  live Agent Studio project - [x] N/A (docs, config, or trivial change)
+
+`mkdocs build --strict` passes.
+
+## Checklist
+
+- [x] `ruff check .` and `ruff format --check .` pass (no Python changes) - [x] `pytest` passes (no
+  code changes) - [x] No breaking changes to the `poly` CLI interface (or migration path documented)
+  - [x] PR title follows [conventional commits](https://www.conventionalcommits.org/), and its type
+  matches the change (`feat:` for anything user-visible; see CONTRIBUTING.md) - [x] User-facing
+  changes are reflected in `docs/docs/`, `src/poly/docs/` (resource shapes) and `skills/`
+
+
+## v0.73.0 (2026-10-23)
+
+### Features
+
+- Let poly branch switch keep local files and create missing branches
+  ([#372](https://github.com/polyai/adk/pull/372),
+  [`b9ae814`](https://github.com/polyai/adk/commit/b9ae8145cef739ff0193e557e8595bf6ae864b30))
+
+## Summary
+
+Adds `--keep-files`, `--create` and `--from` to `poly branch switch`, so a project's tracked Agent
+  Studio branch can be moved to match a git branch without overwriting the files git just checked
+  out.
+
+## Motivation
+
+When a project lives in a git repo and each git branch maps to an Agent Studio branch of the same
+  name, the two drift apart: the tracked branch lives in the gitignored `_gen/.agent_studio_config`,
+  so `git switch` doesn't move it. No CLI command could line them up without side effects:
+
+- `poly branch switch <name>` pulls the branch's state into the project files. It refuses while
+  there are local changes, and `--force` discards them, so after `git switch` it either refuses or
+  overwrites what git checked out. - `poly branch create <name>` keeps local files, but fails once
+  the branch exists.
+
+Scripts worked around this by calling ADK internals. Now one command does it:
+
+```bash poly branch switch "$(git branch --show-current)" --create --from main --keep-files ```
+
+## Changes
+
+- `poly branch switch --keep-files` tracks the target branch and refreshes the remote state without
+  writing any project files, so `poly status` and `poly push` compare the working copy against that
+  branch. It skips the uncommitted-changes check and can't be combined with `--force` or `--format`.
+  - `poly branch switch --create` / `-c` creates the branch if it doesn't exist, with the same
+  sourcing rules as `poly branch create`: from the current branch, or from `--from BRANCH`. An
+  existing branch is just switched to. - `--from` without `--create` is rejected. - `--json` output
+  gains `"created"`, and validation errors (missing branch, uncommitted changes, conflicting flags)
+  are now reported as `{"success": false, "error": ...}` with exit code 1, instead of as plain text.
+  - The logic and validation live in `AgentStudioProject.switch_branch`, which takes new
+  `keep_files`, `create` and `source_branch_name` arguments. Its return type is unchanged. - Updated
+  the `poly branch` CLI reference, the branches guide and the `poly-adk-branching` skill.
+
+## Test strategy
+
+- [x] Added/updated unit tests - [ ] Manual CLI testing (`poly <command>`) - [ ] Tested against a
+  live Agent Studio project - [ ] N/A (docs, config, or trivial change)
+
+New `SwitchBranchTest` cases in `project_test.py` cover: refusing with local changes, `keep_files`
+  switching without pulling, a missing branch with and without `create`, creating from the current
+  branch and from `--from`, `create` on an existing branch, and the conflicting-flag errors. New
+  `BranchSwitchTest` cases in `cli_test.py` cover argument parsing and forwarding, `"created"` in
+  `--json` output, and `--json` error output. Not yet tried by hand against a live project.
+
+## Checklist
+
+- [x] `ruff check .` and `ruff format --check .` pass - [x] `pytest` passes - [x] No breaking
+  changes to the `poly` CLI interface (or migration path documented) - [x] PR title follows
+  [conventional commits](https://www.conventionalcommits.org/), and its type matches the change
+  (`feat:` for anything user-visible; see CONTRIBUTING.md) - [x] User-facing changes are reflected
+  in `docs/docs/`, `src/poly/docs/` (resource shapes) and `skills/`
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+Co-authored-by: Claude Opus 5.5 (1M context) <noreply@anthropic.com>
+
+
+## v0.72.0 (2026-10-20)
+
+### Features
+
+- Sync voice turn-taking, filler phrases and background ambience
+  ([#359](https://github.com/polyai/adk/pull/359),
+  [`8073cd8`](https://github.com/polyai/adk/commit/8073cd85587a328af9894fac6b41337f96b76b14))
+
+## Summary
+
+The ADK now syncs the voice channel's turn-taking, filler phrases and background ambience:
+
+- `voice/speech_recognition/asr_settings.yaml` holds the turn-taking settings: speech end delay and
+  barge-in. - `voice/configuration.yaml` gains `filler_phrases` and `background_ambience` sections,
+  next to the greeting and disclaimer.
+
+Each section is pulled from, and pushed to, its own voice channel setting.
+
+## Motivation
+
+`asr_settings.yaml` held only `barge_in` and `interaction_style`, both legacy fields that Agent
+  Studio has replaced:
+
+- `barge_in` is ignored whenever the newer barge-in config is set. - `interaction_style` no longer
+  affects anything: the speech end delay overrides the end-of-speech timing it sets. - The speech
+  end delay, the rest of the barge-in config, filler phrases and background ambience could only be
+  set in the UI. They weren't version-controlled or diffable, and agents working in the ADK couldn't
+  see them.
+
+Filler phrases and ambience are audio the agent plays, not speech recognition, and Agent Studio
+  shows them with the voice channel's general settings. So they go in `voice/configuration.yaml`
+  rather than `asr_settings.yaml`.
+
+## Changes
+
+- New shape for `asr_settings.yaml`. Every section is optional: - `speech_end_delay_ms`: pushed as
+  seconds. - `barge_in`: `enabled`, `allow_on_first_turn`, `max_per_call`. - New optional sections
+  in `voice/configuration.yaml`: - `filler_phrases`: `enabled`, `phrases`, `randomize`,
+  `initial_interval_seconds`, `interval_seconds`. - `background_ambience`: `enabled`, `preset`,
+  `loudness` in dB. - A section is written when Agent Studio has the setting stored, whether it's on
+  or off, and left out when it doesn't, in which case the platform default applies. - Push: - Each
+  changed section is pushed with its own voice channel command. `asr_settings.yaml` no longer sends
+  the legacy ASR settings command. - A removed section is reset, so the next pull leaves it out too.
+  - Removing `background_ambience` fails the push. Agent Studio can't clear ambience once it's set,
+  so the message says to set `enabled: false` instead. - Barge-in updates merge on the platform, so
+  removing `max_per_call` sends a reset followed by an update. - Pull: a project without a barge-in
+  config gets no `barge_in` section. - Validation: - `speech_end_delay_ms` must be 200–1500. -
+  Filler intervals must be at least 0.5 s (first phrase) and 1 s (between phrases). Enabled filler
+  phrases need at least one phrase. - `max_per_call` must be 0 or more, and ambience loudness −70 to
+  −20 dB. - Unknown keys inside a section are errors. - An unknown ambience preset is a warning
+  rather than an error, so a preset added to the platform later can still be pushed. - Migration: a
+  one-time migration, run when a project is loaded like the existing ones, rewrites an older
+  `asr_settings.yaml`: - `barge_in: true` / `false` moves under `barge_in.enabled`, keeping its
+  value. - `interaction_style` is dropped. - The last pulled state is rewritten the same way, so
+  upgrading doesn't show the file as changed. - After the migration, a bool `barge_in` is a
+  validation error rather than being read with a warning. - Docs: - The speech recognition and voice
+  settings reference pages, the matching `poly docs` resource pages, and the resource architecture
+  guide. - A note that `speech_end_delay_ms` is overwritten at runtime when PolyAI manages a
+  project's voice configuration, and that the project's **Voice › Model** page in Agent Studio shows
+  this as a **Best defaults** tag. - The end-to-end model is called Dialog-RSN-1 in the speech
+  recognition and experimental config pages. - The `test_project` fixture now covers every section.
+
+Not in this PR: - The ASR model. Agent Studio accepts any provider/model pair today, so a typo in
+  the file would only show up as broken calls. It moves to a follow-up PR that waits for the
+  platform to reject models it doesn't offer. - Treating `speech_end_delay_ms` as read-only on
+  projects whose voice configuration is managed by PolyAI. The ADK has no API route that says which
+  projects are managed; the docs explain how to check in Agent Studio.
+
+## Test strategy
+
+- [x] Added/updated unit tests - [x] Manual CLI testing (`poly <command>`) - [x] Tested against a
+  live Agent Studio project - [ ] N/A (docs, config, or trivial change)
+
+- Unit tests cover: - the YAML, projection and status-file round trips, including that a pulled file
+  pushes nothing; - the migration of older files and status files, including that a current file is
+  left alone and that the migration runs only once; - validation; - the update and reset commands
+  for every section; - a new filler or ambience section being sent as an update, filler phrases and
+  ambience that are off being pulled with `enabled: false`, and a removed `background_ambience`
+  failing the push; - a project without a barge-in config pulling no `barge_in` section; -
+  project-level pushes of a changed and a removed `asr_settings.yaml` section. - Against a live
+  project, on a new branch: - Pulled an `asr_settings.yaml` in the old format: it was migrated, and
+  `poly status` showed no changes. - Set every section, pushed and pulled: both files came back
+  identical. - Turned filler phrases and ambience off with `enabled: false`, and removed
+  `max_per_call`: identical after a pull, with `allow_on_first_turn` kept. - Removed
+  `filler_phrases`, `speech_end_delay_ms` and `barge_in`, and pushed: they were reset, and the next
+  pull left them out with no diff.
+
+- Removed `background_ambience`: the push failed with the `enabled: false` message, exited 1 (with
+  and without `--json`), and nothing changed on the platform.
+
+## Checklist
+
+- [x] `ruff check .` and `ruff format --check .` pass - [x] `pytest` passes - [x] No breaking
+  changes to the `poly` CLI interface (or migration path documented) - [x] PR title follows
+  [conventional commits](https://www.conventionalcommits.org/), and its type matches the change
+  (`feat:` for anything user-visible; see CONTRIBUTING.md) - [x] User-facing changes are reflected
+  in `docs/docs/`, `src/poly/docs/` (resource shapes) and `skills/`: no skill mentions
+  `asr_settings.yaml`, filler phrases or ambience
+
+## Screenshots / Logs
+
+`voice/speech_recognition/asr_settings.yaml`:
+
+```yaml speech_end_delay_ms: 800
+
+barge_in: enabled: true
+
+allow_on_first_turn: false
+
+max_per_call: 5 ```
+
+`voice/configuration.yaml`, with the new sections after the existing ones:
+
+```yaml greeting: welcome_message: Hello! How can I help you today?
+
+language_code: en-GB
+
+filler_phrases: enabled: true
+
+phrases: - One moment... - Just a second... randomize: true
+
+initial_interval_seconds: 2.5
+
+interval_seconds: 5
+
+background_ambience: enabled: false
+
+preset: office-ambiance
+
+loudness: -50 ```
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+---------
+
+Co-authored-by: Claude Opus 5.5 (1M context) <noreply@anthropic.com>
+
+
+## v0.71.3 (2026-10-19)
+
+### Bug Fixes
+
+- Name the ADK key in the missing-key error and take us/eu/uk/studio as the region names
+  ([#370](https://github.com/polyai/adk/pull/370),
+  [`22899fb`](https://github.com/polyai/adk/commit/22899fb7a06bf4db88aab241387f4bb3f6560574))
+
+## Summary
+
+The missing-key error now tells a developer what the ADK actually wants (an ADK key from `poly
+  login`, not `POLY_API_KEY`), and every `--region` flag takes `us`, `eu`, `uk` and `studio`, the
+  names developer home and the docs show. The older spellings `us-1`, `euw-1`, `uk-1` keep working
+  but are no longer advertised.
+
+## Motivation
+
+A CLI-first developer coming from developer home has an account API key exported as `POLY_API_KEY`
+  and a page that says "choose your region: uk". Running `poly init --region uk` today is refused by
+  argparse, and `poly init --region uk-1` fails with `POLY_ADK_KEY environment variable is not set`,
+  a variable the page never mentions. Neither message says that `poly login` is how you get an ADK
+  key, that `POLY_API_KEY` is a different kind of key, or which regions you already hold a key for.
+
+Closes # (ticket linked in a comment)
+
+## Changes
+
+- `credentials.py`: `_missing_key_message(region)` builds the error in a fixed sentence order: what
+  is missing, `poly login --region <r>` as the fix, other regions that already hold a key
+  (credentials file or `POLY_ADK_KEY_<SUFFIX>`), a note when `POLY_API_KEY` is set that it is an
+  account API key the ADK does not use, and the CI env vars as a closing clause. Plain text, still a
+  `ValueError`, resolution order unchanged. Regions are shown by their advertised name (`uk`, not
+  `uk-1`). - `raise_if_no_credentials()` replaces the `retrieve_api_key("studio")` call in
+  `get_accessible_regions`, so a no-flag `poly init` no longer reports a missing key "for region
+  'studio'". - `constants.py`: `REGION_NAMES` maps the advertised names (`us`, `eu`, `uk`, `studio`)
+  to the internal identifiers the credential file, env-var suffixes and API hosts use;
+  `region_display_name()` goes the other way. - `cli_commands/shared.py`: `region_type` argparse
+  converter (case-insensitive) resolves an advertised name to its internal identifier and still
+  accepts `us-1`/`euw-1`/`uk-1` and the internal `staging`/`dev` for backwards compatibility.
+  `REGION_CHOICES` lists only the advertised names, so `--help` and tab completion show
+  `{us,eu,uk,studio}`, while its membership check lets argparse's post-conversion `choices` test
+  pass. All eleven `--region` sites use `type=region_type, choices=REGION_CHOICES`. - `poly login`'s
+  interactive picker drops the `(us-1)` style labels. - Docs: one **Regions** section on the CLI
+  index page; every `--region` row points at it rather than listing spellings; `dev` and `staging`
+  are no longer documented; the ADK key vs account API key explanation lives on `login.md`; examples
+  use the short names. `skills/poly-adk-workflow/SKILL.md` and the README follow. - Tests:
+  `credentials_test.py` (message branches, resolution order, region-less variant) and
+  `shared_test.py` (converter, one parse test per `--region` site including `functions` via the
+  scope parent, `--help` shows only the short names, `choices` are the short names and accept the
+  internal ids).
+
+## Test strategy
+
+- [x] Added/updated unit tests - [x] Manual CLI testing (`poly <command>`) - [ ] Tested against a
+  live Agent Studio project - [ ] N/A (docs, config, or trivial change)
+
+## Checklist
+
+- [x] `ruff check .` and `ruff format --check .` pass - [x] `pytest` passes - [x] No breaking
+  changes to the `poly` CLI interface (or migration path documented) - [x] PR title follows
+  [conventional commits](https://www.conventionalcommits.org/), and its type matches the change
+  (`feat:` for anything user-visible; see CONTRIBUTING.md) - [x] User-facing changes are reflected
+  in `docs/docs/`, `src/poly/docs/` (resource shapes) and `skills/`
+
+## Screenshots / Logs
+
+Before (`poly init --region uk-1`, only `POLY_API_KEY` exported):
+
+``` Error: Invalid value: POLY_ADK_KEY environment variable is not set. Export your API key with:
+  export POLY_ADK_KEY=<your-api-key> ```
+
+After (`poly init --region uk`, same setup):
+
+``` Error: Invalid value: No ADK key found for region 'uk'. ADK commands need an ADK key, which
+  `poly login` creates and saves to ~/.poly/credentials.json. Run `poly login --region uk` to sign
+  in to that region. POLY_API_KEY is set, but that is an account API key for the PolyAI APIs and the
+  ADK does not use it. (CI or scripts: set POLY_ADK_KEY or POLY_ADK_KEY_UK instead.) ```
+
+`poly init --region europe`:
+
+``` poly init: error: argument --region: 'europe' is not a region. Use one of: us, eu, uk, studio.
+  ```
+
+`poly init --help`:
+
+``` --region {us,eu,uk,studio} Region for the Agent Studio project. ```
+
+cc @Ruari-Phipps as repo owner.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+---------
+
+Co-authored-by: Claude Fable 5.1 <noreply@anthropic.com>
+
+
+## v0.71.2 (2026-10-19)
+
+### Bug Fixes
+
+- Keep number types in api mock bodies ([#368](https://github.com/polyai/adk/pull/368),
+  [`68c6713`](https://github.com/polyai/adk/commit/68c671358e0f99bf43fa5abdfe887dd8791ae161))
+
+## Summary
+
+Numbers in an `api_mocks` body now reach the function exactly as written: `2` stays an integer and
+  `2.0` stays a decimal. Before this, an integer arrived as `2.0`, and a decimal like `2.0` was
+  rewritten to `2` on pull.
+
+## Motivation
+
+A rule like `body: {party_size: 2}` reached the function as `r.json()["party_size"] == 2.0`, while
+  the real API returns an integer, so tests and production saw different types. The body was sent as
+  a protobuf `Value`, which stores every number as a double. On top of that, the ADK folded whole
+  floats back to ints on load and pull, so `2.0` couldn't be expressed at all.
+
+## Changes
+
+- The body is pushed as JSON text, and no longer as a `Value`. The platform returns a text body to
+  the function as the raw response, so its `r.json()` sees exactly what was written. - On pull, text
+  bodies are read back into YAML maps with their number types. Plain text bodies such as `OK` stay
+  text. - Bodies are compared strictly when deciding what to push. Editing `2` to `2.0` (or `1` to
+  `true`) now pushes, where `==` treated them as equal. - A body the platform still holds in the old
+  object form is pushed again once, as text, on the next `poly push` after a pull with this version.
+  Until then `poly status` lists that test file as modified, though its YAML is unchanged. - Older
+  ADK versions pull a text body as a one-line JSON string, e.g. `body: '{"party_size": 2}'`, instead
+  of a YAML map. It still works, and pushing it back sends the same text. Upgrading turns it back
+  into a map on the next pull. - Docs updated: `docs/docs/reference/resources/tests.md` and
+  `src/poly/docs/tests.md`.
+
+## Test strategy
+
+- [x] Added/updated unit tests - [x] Manual CLI testing (`poly <command>`) - [x] Tested against a
+  live Agent Studio project - [ ] N/A (docs, config, or trivial change)
+
+## Checklist
+
+- [x] `ruff check .` and `ruff format --check .` pass - [x] `pytest` passes - [x] No breaking
+  changes to the `poly` CLI interface (or migration path documented) - [x] PR title follows
+  [conventional commits](https://www.conventionalcommits.org/), and its type matches the change
+  (`feat:` for anything user-visible; see CONTRIBUTING.md) - [x] User-facing changes are reflected
+  in `docs/docs/`, `src/poly/docs/` (resource shapes) and `skills/`
+
+## Screenshots / Logs
+
+`uv run pytest src/poly/tests/`: 2334 passed (rebased on main).
+
+Against a live project, on a throwaway branch:
+
+| Check | Result | |---|---| | Push a body with `2`, `2.0`, `1.5` and a nested list | Stored as the
+  exact text `{"party_size": 2, "price": 2.0, "items": [1, 1.5, {"n": 3}]}` | | Pull it back | YAML
+  keeps `2`, `2.0` and `1.5`; `poly status` shows no changes | | Push again with no edits | "No
+  changes detected" | | Edit `2` to `2.0`, push, pull | One `update_test_case_api_operation_mock` is
+  sent; the stored text and pulled YAML both read `2.0` | | Body pushed in the old object form by
+  0.71.1, then pull and push with this branch | `poly status` flags the file; one push rewrites it
+  as text; a second push finds no changes | | 0.71.1 pulls a text body with no local edits | No
+  conflict; the body shows as a JSON string |
+
+Not covered: a simulation run checking the types the function sees from `r.json()`.
+
+---------
+
+Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+
+## v0.71.1 (2026-10-16)
+
+### Bug Fixes
+
+- Poly apikey picks an account, keeps the sign-in, and names the next step
+  ([#360](https://github.com/polyai/adk/pull/360),
+  [`432c55b`](https://github.com/polyai/adk/commit/432c55bc9a1446106cb27228ef96d6c952fda7de))
+
+## Summary
+
+`poly apikey` now gets someone who belongs to more than one workspace to a key in one sign-in. It
+  also tells an agent which `poly` ran (in `--json`), and ends with the next step: a first API call.
+
+## Motivation
+
+With more than one account and no `--account-id`, `poly apikey` exited 1 and asked for a re-run. The
+  sign-in lived only in that process, so the re-run meant a second GitHub sign-in. Anyone invited to
+  a teammate's workspace hit this on first use. An AI assistant following the setup prompt stopped
+  there. The `--json` output also didn't say which `poly` binary ran, so an agent couldn't tell when
+  an older install earlier on `PATH` answered. And it ended without a next step.
+
+## Changes
+
+- **Several accounts:** at a terminal without `--json`, a picker (the same one `poly project create`
+  uses). Without a terminal, or with `--json`, it stops and lists the accounts so you can re-run
+  with one; with `--json`, they also come back in a new `accounts` array on the error object (`id`,
+  `name`, `role`, `created_by`). No guessing. - **Sign-in kept:** the device-flow token is saved to
+  `~/.poly/apikey_session` (mode 600, per region, until the token's `exp`), so a re-run with
+  `--account-id` skips the browser. If a kept token gets a 401 from authorise or accounts, it is
+  dropped and the run signs in once more. New `--no-session-cache` flag: sign in fresh and keep
+  nothing. The token is never printed and never in `--json`. - **Which `poly`:** `--json` (success
+  and error) gains `cli_version` and `cli_path`. The human output is unchanged; `poly update`
+  already reports stale installs. - **Next step:** the summary ends with `Next: make your first API
+  call (POLY_API_KEY is already set).` and the Dialog RSN 1 link
+  `https://docs.poly.ai/dialog-rsn-1`. `--json` gains `next_step_url`. - **Wording:** "never
+  prompts" is now "never prompts when run by an agent (no terminal, or `--json`)" in the help, the
+  module docstring, `docs/docs/reference/cli/apikey.md` and `docs/docs/get-started/get-started.md`.
+  The reference page documents the behaviours, the new flag, and the success and error JSON shapes.
+
+No breaking changes: `--account-id` behaves as before, `--json` only gains keys, and the exit codes
+  are the same.
+
+## Test strategy
+
+- [x] Added/updated unit tests - [ ] Manual CLI testing (`poly <command>`) - [ ] Tested against a
+  live Agent Studio project - [ ] N/A (docs, config, or trivial change)
+
+New `apikey_session_test.py` covers save/load, `exp` parsing, expiry margin, bad or partial JSON,
+  clear, and mode 600. `apikey_test.py` covers:
+
+- the picker: choices, choice used, cancel - several accounts without a terminal: error with
+  `accounts`, in plain and `--json` - `--json` at a TTY never prompts - `--account-id` still wins -
+  cached sign-in reused; 401 on authorise or accounts clears it and signs in once; no retry loop on
+  a fresh token - `--no-session-cache` reads and writes nothing - `cli_version`/`cli_path` on
+  success and on error, and absent from the plain output - `next_step_url` - a sweep over every
+  failure path (plain and `--json`, fresh and cached) asserting the token never reaches stdout or
+  stderr
+
+The old multiple-accounts tests are rewritten to the new contract.
+
+## Checklist
+
+- [x] `ruff check .` and `ruff format --check .` pass - [x] `pytest` passes (2300 passed locally; CI
+  green on Ubuntu and Windows) - [x] No breaking changes to the `poly` CLI interface (or migration
+  path documented) - [x] PR title follows [conventional
+  commits](https://www.conventionalcommits.org/), and its type matches the change (`fix:`, per
+  review) - [x] User-facing changes are reflected in `docs/docs/`, `src/poly/docs/` (resource
+  shapes) and `skills/` (no resource shapes or skills reference `poly apikey`)
+
+## Screenshots / Logs
+
+Several accounts, no terminal (`--json`):
+
+~~~json { "success": false, "error": "Multiple accounts found for studio: acc-1 (Team), acc-2
+  (Other). Re-run with --account-id <id> to pick one. Your sign-in is kept, so the re-run will not
+  ask you to sign in again.", "step": "account", "cli_version": "0.70.0", "cli_path":
+  "/home/user/.local/bin/poly", "accounts": [ {"id": "acc-1", "name": "Team", "role": "Member",
+  "created_by": "lead@example.com"}, {"id": "acc-2", "name": "Other", "role": "Admin", "created_by":
+  "someone@example.com"} ] } ~~~
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+---------
+
+Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+### Chores
+
+- Update pluggy URL in licenses.json ([#369](https://github.com/polyai/adk/pull/369),
+  [`7c686ae`](https://github.com/polyai/adk/commit/7c686ae37f63918a0ca7753cc59ca10d2da88822))
+
+## Summary
+
+Updates the pluggy entry in `licenses.json` so it matches what CI now generates.
+
+## Motivation
+
+CI installs dependencies fresh and regenerates `licenses.json` with `pip-licenses`, then fails if
+  the committed file differs. pluggy 1.7.0 now publishes its project URL, so CI generates
+  `https://github.com/pytest-dev/pluggy` where the committed file has `UNKNOWN`. Every open PR fails
+  the check until this lands.
+
+## Changes
+
+- `licenses.json`: pluggy's URL changes from `UNKNOWN` to `https://github.com/pytest-dev/pluggy`.
+
+## Test strategy
+
+- [ ] Added/updated unit tests - [ ] Manual CLI testing (`poly <command>`) - [ ] Tested against a
+  live Agent Studio project - [x] N/A (docs, config, or trivial change)
+
+The change matches the diff CI's own regeneration produced on Ubuntu with Python 3.14 and pluggy
+  1.7.0. Regenerating on macOS also changes the Pygments and ruff licence strings, so those were
+  left as CI generates them.
+
+## Checklist
+
+- [x] `ruff check .` and `ruff format --check .` pass - [x] `pytest` passes - [x] No breaking
+  changes to the `poly` CLI interface (or migration path documented) - [x] PR title follows
+  [conventional commits](https://www.conventionalcommits.org/), and its type matches the change
+  (`feat:` for anything user-visible; see CONTRIBUTING.md) - [x] User-facing changes are reflected
+  in `docs/docs/`, `src/poly/docs/` (resource shapes) and `skills/`
+
+## Screenshots / Logs
+
+``` - "URL": "UNKNOWN" + "URL": "https://github.com/pytest-dev/pluggy" ```
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+Co-authored-by: Claude Opus 5.5 (1M context) <noreply@anthropic.com>
+
 
 ## v0.71.0 (2026-10-14)
 
@@ -282,7 +2176,7 @@ The custom script (~600 lines) reimplemented stub generation with edge cases aro
   modules aren't advertised in `__init__`; import-walk the committed `poly.types` modules directly;
   assert no stub carries absolute `runtime.`/`utils.` imports
 
-Usage: `python scripts/sync_runtime_stubs.py [--python-root /path/to/genai_lambda_runtime/python]`
+Usage: `python scripts/sync_runtime_stubs.py [--python-root /path/to/runtime/python]`
 
 ## Test strategy
 
@@ -814,8 +2708,7 @@ Flag evaluation from the `studio` region now sends cluster `plg-us-1-prod` with 
 
 ## Motivation
 
-Studio (jupiter) and sourcerer both build PostHog groups from `CLUSTERS` in platform_ui's
-  `packages/schemas/src/posthog/index.ts`. There, the PLG deployment is `plg-us-1-prod` / `plg`, and
+Studio (jupiter) and sourcerer both build PostHog groups from the same cluster list. There, the PLG deployment is `plg-us-1-prod` / `plg`, and
   that matches `CLUSTER: plg-us-1-prod` in gitops for jupiter-api and sourcerer. The ADK's
   `region_to_posthog_cluster` passed `studio` through unchanged, so:
 
@@ -1047,7 +2940,7 @@ Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 
 The ADK still posted the legacy `{ testCaseIds, branchId }` body. The platform converts that body to
   `{ branchId, select }` and drops any other field, so a run name could never arrive. Agent Studio
-  now names runs and shows who started them (PolyAI-LDN/platform_ui#10837), so ADK runs should be
+  now names runs and shows who started them, so ADK runs should be
   nameable too.
 
 Linear:
@@ -1073,7 +2966,7 @@ Linear:
 
 - [x] `ruff check .` and `ruff format --check .` pass - [x] `pytest` passes (2124) - [x] No breaking
   changes to the `poly` CLI interface. `--name` is optional, and the platform has accepted the
-  `select` shape since platform_ui#9801 and `name` since #10525. - [x] Commit messages follow
+  `select` and `name` shapes for some time. - [x] Commit messages follow
   conventional commits
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
@@ -2006,7 +3899,7 @@ Why this is a separate command rather than a flag on `poly login`, or part of `p
   small backend seam so the logic is testable on Linux CI. - Never overwrite an existing `studio`
   entry in `~/.poly/credentials.json`; report that it was kept. - On enterprise regions
   (`us-1`/`uk-1`/`euw-1`), `/jupiter/v1/authorise` only auto-creates a workspace for `@poly-ai.com`
-  users (verified in `poly_core`, `src/agent_v3/jupiter_api/interactors/auth_interactor.py`) -
+  users -
   anyone else who isn't already provisioned in Aegis gets a raw `403`. `apikey` now catches that and
   raises a friendly message pointing at `--account-id`/PolyAI provisioning instead of surfacing the
   HTTP error; studio's 403 behaviour (a genuine auth error) is untouched. Also: account resolution
@@ -3878,8 +5771,8 @@ Closes AM-960
   100–599, `body` follows the same type rules as `integration_attributes`, each operation needs at
   least one response rule, and `repeat` must be a positive integer or `-1` (respond forever) — `-1`
   only valid on the last rule in an operation's list. - Cross-checked `repeat`/`-1` semantics and
-  rename/delete cascading behavior against the platform runtime (`genai_lambda_runtime`) and the web
-  app (`platform_ui/apps/agent-stream` + `jupiter`) to make sure the CLI's validation and docs match
+  rename/delete cascading behavior against the platform runtime and the web
+  app to make sure the CLI's validation and docs match
   actual platform behavior. - Docs: new "API mocks" section in `tests.md` with a YAML example,
   cross-linked from `api_integrations.md`.
 
@@ -4213,27 +6106,27 @@ Co-authored-by: Claude Sonnet 5 <noreply@anthropic.com>
 
 ### Bug Fixes
 
-- Include X-PolyAI-Email header on audio cache and test run requests
+- Include the acting-user header on audio cache and test run requests
   ([#275](https://github.com/polyai/adk/pull/275),
   [`9a0f98e`](https://github.com/polyai/adk/commit/9a0f98e5e896460246e9601327e525a3bf5d2b33))
 
 ## Summary
 
 Several `PlatformAPIHandler` methods built their request headers without forwarding
-  `ADK_COMMAND_USER_OVERRIDE`, so those calls skipped the user-email attribution that every other
+  the acting user, so those calls skipped the user-email attribution that every other
   request in the file already sends.
 
 ## Motivation
 
-The generic `make_request` path (and other handler methods) forward `ADK_COMMAND_USER_OVERRIDE` as
-  an `X-PolyAI-Email` header so the platform can attribute requests to the acting user. The
+The generic `make_request` path (and other handler methods) forward the acting user in a
+  header so the platform can attribute requests to the acting user. The
   audio-cache preview/synthesize and test-run listing methods built their headers independently and
   had missed this, so those specific endpoints silently skipped attribution whenever the override
   was set.
 
 ## Changes
 
-- Add the `X-PolyAI-Email` header (from `ADK_COMMAND_USER_OVERRIDE`) to the header-building blocks
+- Add the acting-user header to the header-building blocks
   in `get_conversation_audio`, `get_audio_cache_file`, `update_audio_cache_file`,
   `update_audio_cache_details`, and `synthesize_audio_cache` in `src/poly/handlers/platform_api.py`
   - Add test coverage in `src/poly/tests/api/platform_api_test.py` asserting the header is sent (or
@@ -4636,7 +6529,7 @@ The platform's simplified deployment model introduces branch lineage (branches c
 The vendored protos under `src/poly/handlers/protobuf/` had drifted well behind the platform protos
   they are generated from. Regenerated wholesale rather than leaving a partial sync.
 
-Companion to poly_core#44868, which does the same for its copy of these protos.
+Companion to the same change in the platform's copy of these protos.
 
 ## What arrives
 
@@ -4650,15 +6543,15 @@ Companion to poly_core#44868, which does the same for its copy of these protos.
 
 **Also caught up by the same run**, none of it this project's work: `agent_settings`, `artifact`,
   `channels`, `functions`, `knowledge_base`, `snapshot`, `variant`. `webchat_csat_pb2` is new — it
-  exists in poly_core's copy of these protos but had never been generated here.
+  exists in the platform's copy of these protos but had never been generated here.
 
 ## Provenance
 
 Generated output only, no hand edits.
 
 There is **no proto generation script in this repo** — `scripts/` holds only `sync_runtime_stubs.py`
-  — so this reproduces what platform_ui's `apps/agent-stream/generate_protos.sh` does for poly_core:
-  protoc 25.5, the same include paths against a poly_core checkout on master (`6d2f8d717a`), then
+  — so this reproduces the platform's proto generation:
+  protoc 25.5, the same include paths against a platform checkout, then
   the relative-to-absolute import rewrite pointed at `poly.handlers.protobuf` instead of the
   sourcerer_sdk package.
 
@@ -4982,7 +6875,7 @@ Closes
 
 ## Screenshots / Logs
 
-``` (polyai-adk) jamesosullivan@JAMES-O-C63L909T4T PROJECT-0Z28NPOM % poly template list --region
+``` $ poly template list --region
   dev Available templates (5):
 
 Retail Customer Service Agent - Order & Shipping Support Tracks orders, handles returns, and
@@ -4994,14 +6887,13 @@ Retail Customer Service Agent - Order & Shipping Support Tracks orders, handles 
   Handles banking queries, processes payments, manages cards, and resolves account issues on the
   call
 
-(polyai-adk) jamesosullivan@JAMES-O-C63L909T4T PROJECT-0Z28NPOM % poly template load "Retail
+$ poly template load "Retail
   Customer Service Agent - Order & Shipping Support" --region dev ? Loading 'Retail Customer Service
   Agent - Order & Shipping Support' will overwrite local project resources. Continue? Yes Loaded
   template Retail Customer Service Agent - Order & Shipping Support into
-  ws-fd112d8f/PROJECT-0Z28NPOM (polyai-adk) jamesosullivan@JAMES-O-C63L909T4T PROJECT-0Z28NPOM %
-  poly push Pushing local changes for ws-fd112d8f/PROJECT-0Z28NPOM... Pushed
-  ws-fd112d8f/PROJECT-0Z28NPOM to Agent Studio. (polyai-adk) jamesosullivan@JAMES-O-C63L909T4T
-  PROJECT-0Z28NPOM % ```
+  <workspace>/<project> $
+  poly push Pushing local changes for <workspace>/<project>... Pushed
+  <workspace>/<project> to Agent Studio. $ ```
 
 ---------
 
@@ -5490,7 +7382,7 @@ Workflow syntax has not been exercised against a live PR in this repo yet — fi
 
 ## Summary
 
-Adds `poly audio-cache` CLI commands wrapping the Audio Cache public API (poly_core PR #42487) so
+Adds `poly audio-cache` CLI commands wrapping the Audio Cache public API so
   developers can manage an agent's cached TTS audio without hand-rolled HTTP calls.
 
 ## Motivation
@@ -5915,7 +7807,7 @@ Co-authored-by: Claude Opus 4.6 (1M context) <noreply@anthropic.com>
 - Removes the blanket `# type: ignore` directive from `src/poly/types/secret_vault.py`
 
 The `# type: ignore` comment triggers an `unused-type-ignore-comment` warning with `ty`, which
-  `agent-deployments` uses as a pre-commit hook. This causes commits that touch
+  deployment repos use as a pre-commit hook. This causes commits that touch
   `_gen/secret_vault.py` to fail:
 
 ``` warning[unused-type-ignore-comment]: Unused blanket `type: ignore` directive -->
@@ -6465,10 +8357,10 @@ Adds `soniox` as a supported ASR provider in the experimental config schema.
 
 ## Motivation
 
-The Soniox speech recognition provider (poly_core #43628) needs to be a valid option in the
+The Soniox speech recognition provider needs to be a valid option in the
   experimental config schema so projects using it pass validation. Agent Studio already accepts
   `soniox` in published configs, so the reverse-synced `experimental_config.json` currently fails
-  ADK validation in agent-deployments CI (e.g. PolyAI-LDN/agent-deployments#8033) until the config
+  ADK validation in deployment CI until the config
   is manually stripped.
 
 ## Changes
@@ -6633,11 +8525,11 @@ Adds `diff_projections(before_projection, after_projection)` — semantic per-fi
 
 ## Motivation
 
-The deployed adk_service (poly_core) is stateless: callers (Glot) fetch projections from sourcerer
-  with their own session auth and post them in the request body. To give Glot a branch-vs-main
+The deployed service is stateless: callers fetch projections
+  with their own session auth and post them in the request body. To give callers a branch-vs-main
   `branch_diff` tool with the same semantic, pretty-rendered diffs as `poly diff --before main
-  --after <branch>`, adk_service needs a `/diff` endpoint following the `/pull`/`/push` pattern
-  (PolyAI-LDN/poly_core#43520) — which needs this projection-based entry point.
+  --after <branch>`, the service needs a `/diff` endpoint following the `/pull`/`/push` pattern
+  — which needs this projection-based entry point.
 
 ## Changes
 
@@ -6654,7 +8546,7 @@ The deployed adk_service (poly_core) is stateless: callers (Glot) fetch projecti
   live Agent Studio project - [ ] N/A (docs, config, or trivial change)
 
 New `DiffProjectionsTest` covers modified / added+deleted / identical / empty-projection cases. Also
-  verified end-to-end: installed this branch into a local adk_service and curled the new `/diff`
+  verified end-to-end: installed this branch into a local service and curled the new `/diff`
   endpoint — correct unified diffs for modified + added resources.
 
 ## Checklist
@@ -6826,7 +8718,7 @@ Automate release announcements so the team gets notified in Slack whenever a new
 
 ### To test
 
-1. Add `SLACK_WEBHOOK_URL` secret pointing at a test channel 2. Run: `gh workflow run
+1. Add the webhook secret pointing at a test channel 2. Run: `gh workflow run
   slack-release-notification.yaml -f tag=v0.31.0`
 
 ## Checklist
@@ -7540,7 +9432,7 @@ Co-authored-by: Claude Opus 4.6 (1M context) <noreply@anthropic.com>
 
 ## Summary
 
-Add a script to auto-generate type stubs from `genai_lambda_runtime/python/runtime` and update all
+Add a script to auto-generate type stubs from the platform runtime and update all
   stubs to match current source.
 
 ## Motivation
@@ -7563,7 +9455,7 @@ The type stubs in `src/poly/types/` were manually maintained and had drifted fro
   `Utils.prompt_llm` model list with GPT-4.1/5 and Claude models
 
 Usage: `python scripts/sync_runtime_stubs.py --runtime-path
-  /path/to/genai_lambda_runtime/python/runtime`
+  /path/to/runtime/python/runtime`
 
 ## Test strategy
 
@@ -7592,7 +9484,7 @@ Co-authored-by: Claude Opus 4.6 (1M context) <noreply@anthropic.com>
 ## Summary
 
 - Adds `dtmf.global` section to `experimental_config_schema.yaml`, syncing with
-  [poly_core#42747](https://github.com/PolyAI-LDN/poly_core/pull/42747) - Global DTMF enables digit
+  the platform - Global DTMF enables digit
   collection on every turn; step-level DTMF takes precedence when enabled - New properties:
   `is_enabled`, `max_digits`, `end_key`, `collect_while_agent_speaking`
 
@@ -7609,7 +9501,7 @@ Co-authored-by: Claude Opus 4.6 (1M context) <noreply@anthropic.com>
 - Correct GitHub Issues link in README ([#181](https://github.com/polyai/adk/pull/181),
   [`ac93113`](https://github.com/polyai/adk/commit/ac93113d7c49e3711c3196b3cb00959b6b047d30))
 
-## Summary - The GitHub Issues link in README.md pointed to `PolyAI-LDN/adk` which is inaccessible
+## Summary - The GitHub Issues link in README.md pointed to a private repo which is inaccessible
   to public users - Updated to `PolyAI/adk` to match the actual public repository
 
 ## Test plan - [x] Verify the new link resolves to the correct repo
@@ -8388,8 +10280,6 @@ The platform can return adjectives not in the local allowed set (e.g. deprecated
 - [x] Added/updated unit tests (`SettingsPersonalityTests`) - [ ] Manual CLI testing (`poly
   <command>`) - [ ] Tested against a live Agent Studio project
 
-Replicates https://github.com/PolyAI-LDN/local_agent_studio/pull/141
-
 Made with [Cursor](https://cursor.com)
 
 Co-authored-by: Cursor <cursoragent@cursor.com>
@@ -8457,7 +10347,7 @@ Closes #DEVP-181
 ## Summary
 
 Replace the `email` parameter that was threaded through the entire call chain (CLI -> project ->
-  interface -> sync_client -> SDK) with a single `ADK_COMMAND_USER_OVERRIDE` environment variable
+  interface -> sync_client -> SDK) with a single environment variable
   read once in `SourcererSDK.__init__`.
 
 ## Motivation
@@ -8469,7 +10359,7 @@ The email was being passed as a parameter through 5 layers of function calls jus
 
 ## Changes
 
-- Read `ADK_COMMAND_USER_OVERRIDE` env var in `SourcererSDK.__init__`, set on session headers and
+- Read the acting-user env var in `SourcererSDK.__init__`, set on session headers and
   `send_command_batch` headers - Use `self.email` as default `created_by` in `create_metadata()` -
   Remove `email` param from `queue_resources`, `send_queued_commands`, `send_command_batch`,
   `_stage_commands`, `push_project`, `sync_ids_with_sandbox` - Remove `--email` CLI flag from push
@@ -9576,7 +11466,7 @@ Pass the ADK region directly to `SourcererSDK` instead of decomposing it into `(
 
 ## Motivation
 
-When using `POLY_ADK_KEY_DEV`, the dev environment incorrectly called `retrieve_api_key("us")` (the
+When using the dev region key, the dev environment incorrectly called `retrieve_api_key("us")` (the
   decomposed region) instead of `retrieve_api_key("dev")`, falling back to the generic
   `POLY_ADK_KEY` and ignoring the per-region key.
 
@@ -12220,7 +14110,7 @@ Also edited CONTRIBUTING.md to edit the clone url - changed org to PolyAI.
   `nullcontext` to skip the spinner in `--json` mode - Progress counter includes both multi-resource
   (per batch total) and non-multi-resource types for an accurate total
 
-- CONTRIBUTING.md to edit the clone url - changed org from PolyAI-LDN to PolyAI.
+- CONTRIBUTING.md to edit the clone url - updated the GitHub org.
 
 ## Test strategy
 
@@ -12541,7 +14431,7 @@ One secret must be added before the workflow will do anything:
 
 **Settings → Secrets and variables → Actions → New repository secret**
 
-| Name | Value | |---|---| | \`ANTHROPIC_API_KEY\` | Anthropic API key (personal or shared team key)
+| Name | Value | |---|---| | \`ANTHROPIC_API_KEY\` | Anthropic API key
   |
 
 \`GITHUB_TOKEN\` (used to open the docs PR) is provided automatically by GitHub — no setup needed.
@@ -13147,14 +15037,14 @@ See CONTRIBUTING.md for details. ```
 
 ### Documentation
 
-- Add CONTRIBUTING.md and rename Local Agent Studio to ADK
+- Add CONTRIBUTING.md and rename the project to ADK
   ([#7](https://github.com/polyai/adk/pull/7),
   [`0ed7729`](https://github.com/polyai/adk/commit/0ed7729936c22aded9b3680436fd1269521e7225))
 
 ## Summary
 
 Add a dedicated CONTRIBUTING.md with dev setup and contribution guidelines extracted from the
-  README. Rename all references from "Local Agent Studio" / "local_agent_studio" to "ADK" across the
+  README. Rename all references from the old project name to "ADK" across the
   codebase.
 
 ## Motivation
@@ -13167,7 +15057,7 @@ The README was getting long with dev setup details mixed in, and the old project
 - Created `CONTRIBUTING.md` with dev setup, project structure, code style, commit conventions, and
   tooling sections - Replaced README dev setup and contributing sections with a link to
   `CONTRIBUTING.md` - Replaced broken dynamic Python version badge with a static `Python 3.14` badge
-  - Updated all `local_agent_studio` GitHub URLs to `adk` - Renamed "Local Agent Studio" to "ADK" in
+  - Updated all GitHub URLs to `adk` - Renamed the old project name to "ADK" in
   docstrings, comments, error messages, and docs across 9 files
 
 ## Test strategy

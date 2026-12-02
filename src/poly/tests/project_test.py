@@ -5,6 +5,7 @@ Uses test project in tests/test_project
 Copyright PolyAI Limited
 """
 
+import base64
 import dataclasses
 import json
 import os
@@ -12,15 +13,18 @@ import shutil
 import tempfile
 import unittest
 from copy import deepcopy
+from datetime import datetime
 from typing import Optional
 from unittest.mock import MagicMock, patch
 
+from google.protobuf.json_format import MessageToDict
+
 import poly.resources.resource_utils as resource_utils
-from poly.call.session import DEFAULT_CALL_MODE
 from poly.handlers.interface import AgentStudioInterface
+from poly.handlers.platform_api import PlatformAPIError
 from poly.handlers.protobuf.commands_pb2 import Command
 from poly.handlers.sdk import SourcererAPIError
-from poly.project import AgentStudioProject, DeploymentMode
+from poly.project import STATUS_FILE, AgentStudioProject, DeploymentMode
 from poly.resources import (
     AsrSettings,
     AttributeKind,
@@ -37,6 +41,8 @@ from poly.resources import (
     Handoff,
     KeyphraseBoosting,
     MCPServer,
+    OutboundCampaign,
+    OutboundCampaignNode,
     Pronunciation,
     Resource,
     ResourceMapping,
@@ -57,7 +63,9 @@ from poly.resources import (
     VoiceDisclaimerMessage,
     VoiceGreeting,
     VoiceStylePrompt,
+    VoiceVadConfig,
 )
+from poly.resources.api_integration import HAND_WRITTEN_SCHEMA_SOURCE
 from poly.resources.flows import (
     ASRBiasing,
     Condition,
@@ -66,8 +74,16 @@ from poly.resources.flows import (
     StepType,
 )
 from poly.resources.function import FunctionParameters, FunctionType
+from poly.resources.outbound_campaign import NODE_FIELDS
 from poly.resources.resource import MultiResourceYamlResource, _parse_multi_resource_path
-from poly.tests.testing_utils import mock_read_from_file
+from poly.resources.test_suite import TestCaseAgentMemory, TestCaseApiOperationMock
+from poly.tests.testing_utils import (
+    campaign_entity,
+    campaign_function,
+    campaign_projection,
+    campaigns_projection,
+    mock_read_from_file,
+)
 from poly.utils import merge_strings
 
 DIR = os.path.dirname(os.path.abspath(__file__))
@@ -1714,6 +1730,44 @@ class CleanResourcesBeforePushTest(unittest.TestCase):
         self.assertIn(FlowStep, post_deleted)
         self.assertIn("flow-new-func-start_entry_func_start_step_temp", post_deleted[FlowStep])
 
+    def _new_flow_dummy_start_step(self, flow_name: str, other_steps: list[FlowStep]) -> FlowStep:
+        """Push a new flow starting on a function step and return its temporary step."""
+        flow_config = FlowConfig(
+            resource_id="flow-new",
+            name=flow_name,
+            description="Flow with function step as start",
+            start_step="entry_func",
+        )
+        function_start_step = FunctionStep(
+            resource_id="flow-new_entry_func",
+            step_id="entry_func",
+            name="entry",
+            flow_id="flow-new",
+            flow_name=flow_name,
+            code="def entry(conv, flow): pass",
+            function_id="FUNC-entry",
+        )
+        new_resources = {
+            FlowConfig: {"flow-new": flow_config},
+            FunctionStep: {function_start_step.resource_id: function_start_step},
+        }
+        if other_steps:
+            new_resources[FlowStep] = {step.resource_id: step for step in other_steps}
+
+        push_changes = self.project._clean_resources_before_push({}, new_resources, {}, {})
+
+        created_flow = push_changes.main.new[FlowConfig]["flow-new"]
+        dummy_step = next(s for s in created_flow.steps if s.step_id == created_flow.start_step)
+        self.assertIn(dummy_step.resource_id, push_changes.post.deleted[FlowStep])
+        return dummy_step
+
+    def test_clean_resources_before_push_dummy_start_step_is_named_after_the_function_step(self):
+        """The temporary step's name comes from the function step, so it is a valid step name
+        whatever characters the flow name holds."""
+        dummy_step = self._new_flow_dummy_start_step("Billing (v2): refunds", other_steps=[])
+
+        self.assertEqual(dummy_step.name, "entry-temp")
+
     def test_clean_resources_before_push_orphaned_variable_delete_and_recreate(self):
         """When all functions referencing a variable are deleted, variable is delete+recreated."""
         var_id = "VAR-orphan"
@@ -2179,8 +2233,43 @@ class PushProjectTest(unittest.TestCase):
 
         success, message, commands = project.push_project(force=True)
 
-        self.assertFalse(success)
+        self.assertTrue(success)
         self.assertEqual(message, "No changes detected")
+        self.mock_api_handler.queue_resources.assert_not_called()
+
+    def test_push_project_function_with_blank_lines_after_docstring_has_no_changes(self):
+        """A function written to disk and read back unchanged is not pushed as an update."""
+        root = _copy_test_project(self)
+        project_data = deepcopy(PROJECT_DATA)
+        function_data = project_data["resources"]["functions"]["FUNCTION-test_function"]
+        function_data["code"] = '"""Global helpers."""\n\n\n' + function_data["code"]
+        project = AgentStudioProject.from_dict(project_data, root)
+        function = project.resources[Function]["FUNCTION-test_function"]
+        function.save(
+            root,
+            resource_name=function.name,
+            resource_mappings=project._make_resource_mappings(project.resources),
+        )
+
+        success, message, _ = project.push_project(force=True)
+
+        self.assertTrue(success)
+        self.assertEqual(message, "No changes detected")
+        self.mock_api_handler.queue_resources.assert_not_called()
+
+    def test_push_project_duplicate_entry_names_are_rejected(self):
+        """Two entries sharing a name fail validation and queue nothing."""
+        root = _copy_test_project(self)
+        _append_yaml_entries(
+            root, ENTITIES_FILE, "entities", [_entity_entry("city"), _entity_entry("city")]
+        )
+        project = AgentStudioProject.from_dict(PROJECT_DATA, root)
+
+        success, message, commands = project.push_project(force=True)
+
+        self.assertFalse(success)
+        self.assertIn("Duplicate name 'city'.", message)
+        self.assertEqual(commands, [])
         self.mock_api_handler.queue_resources.assert_not_called()
 
     def test_push_project_merge_conflict(self):
@@ -2208,6 +2297,20 @@ class PushProjectTest(unittest.TestCase):
         # New resources get random IDs, so check by name
         topic_names = [r.name for r in new_resources[Topic].values()]
         self.assertIn("Topic 1", topic_names)
+
+    def test_push_project_rejected_by_the_platform_returns_its_reason(self):
+        """A rejected push returns the platform's reason, not a list of resources."""
+        self.mock_api_handler.send_queued_commands.side_effect = PlatformAPIError(
+            "API error: Topic name is not unique"
+        )
+        project_data = deepcopy(PROJECT_DATA)
+        project_data["resources"]["topics"].pop("TOPIC-Topic 1")
+        project = AgentStudioProject.from_dict(project_data, TEST_DIR)
+
+        success, message, _ = project.push_project(force=True)
+
+        self.assertFalse(success)
+        self.assertEqual(message, "API error: Topic name is not unique\nNothing was pushed.")
 
     def test_push_project_new_resource_flow(self):
         project_data = deepcopy(PROJECT_DATA)
@@ -2294,9 +2397,13 @@ class PushProjectTest(unittest.TestCase):
         updated = kwargs["updated_resources"][TestCase]
         self.assertEqual(list(updated), ["TEST-greeting_flow"])
         self.assertEqual(updated["TEST-greeting_flow"].name, "Greeting flow test")
-        # Only the name changed, so no sub-resource commands are sent.
+        # Only the name changed, so no sub-resource commands are sent, and the
+        # api_mocks and `agent_memory: {}` stay on the same Studio test case.
         self.assertNotIn(TestCaseAssertion, kwargs["updated_resources"])
         self.assertNotIn(TestCaseTags, kwargs["updated_resources"])
+        self.assertNotIn(TestCaseApiOperationMock, kwargs["updated_resources"])
+        self.assertNotIn(TestCaseAgentMemory, kwargs["updated_resources"])
+        self.assertEqual(updated["TEST-greeting_flow"].agent_memory.memory, {})
         self.assertEqual(
             set(project.resources[TestCase]), {"TEST-greeting_flow", "TEST-webchat_smoke"}
         )
@@ -2315,6 +2422,31 @@ class PushProjectTest(unittest.TestCase):
         kwargs = self.mock_api_handler.queue_resources.call_args.kwargs
         self.assertEqual(list(kwargs["updated_resources"][TestCaseTags]), ["TEST-greeting_flow"])
         self.assertNotIn(TestCaseAssertion, kwargs["updated_resources"])
+
+    def test_push_project_rewrites_a_legacy_mock_body_once(self):
+        """A mock body pulled in the old object form is pushed again as text, though the
+        YAML file is unchanged, and the next push finds nothing to do."""
+        project_data = deepcopy(PROJECT_DATA)
+        saved = project_data["resources"]["test_cases"]["TEST-greeting_flow"]
+        saved["api_mocks"]["mocks"]["customer_api"]["get_confirmation_status"][0]["respond"][
+            "legacy_body"
+        ] = True
+        project = AgentStudioProject.from_dict(project_data, TEST_DIR)
+
+        success, _, _ = project.push_project(force=True)
+
+        self.assertTrue(success)
+        updated = self.mock_api_handler.queue_resources.call_args.kwargs["updated_resources"]
+        mock_updates = list(updated[TestCaseApiOperationMock].values())
+        self.assertEqual(len(mock_updates), 1)
+        self.assertEqual(
+            mock_updates[0].rules[0].respond.to_proto().body.string_value, '{"confirmed": true}'
+        )
+
+        success, message, _ = project.push_project(force=True)
+
+        self.assertTrue(success)
+        self.assertEqual(message, "No changes detected")
 
     def test_push_project_ambiguous_rename_stays_delete_and_create(self):
         """Two saved cases share the local file's scenario: no pairing is guessed."""
@@ -2335,6 +2467,18 @@ class PushProjectTest(unittest.TestCase):
         self.assertEqual(
             set(kwargs["deleted_resources"][TestCase]),
             {"TEST-greeting_flow", "TEST-greeting_twin"},
+        )
+        # The recreated case starts with agentMemory null, so `{}` and the mocks are re-sent.
+        [new_id] = kwargs["new_resources"][TestCase]
+        memories = list(kwargs["updated_resources"][TestCaseAgentMemory].values())
+        self.assertEqual([m.resource_id for m in memories], [new_id])
+        self.assertTrue(memories[0].build_update_proto().HasField("agent_memory"))
+        self.assertEqual(
+            [
+                m.test_case_id
+                for m in kwargs["updated_resources"][TestCaseApiOperationMock].values()
+            ],
+            [new_id],
         )
 
     def test_push_project_force_does_not_delete_remote_only_resources(self):
@@ -2609,8 +2753,9 @@ class PushProjectTest(unittest.TestCase):
         self.assertIn("TRANSCRIPT_CORRECTIONS-extra", deleted_resources[TranscriptCorrection])
 
     def test_push_project_modified_asr_settings(self):
+        """Only the changed section is pushed, through its own voice channel command."""
         project_data = deepcopy(PROJECT_DATA)
-        project_data["resources"]["asr_settings"]["asr_settings"]["barge_in"] = True
+        project_data["resources"]["asr_settings"]["asr_settings"]["barge_in"]["enabled"] = True
         project = AgentStudioProject.from_dict(project_data, TEST_DIR)
 
         success, message, commands = project.push_project(force=True)
@@ -2619,21 +2764,50 @@ class PushProjectTest(unittest.TestCase):
         self.mock_api_handler.queue_resources.assert_called_once()
         call_args = self.mock_api_handler.queue_resources.call_args
         updated_resources = call_args.kwargs["updated_resources"]
-        self.assertIn(AsrSettings, updated_resources)
-        self.assertIn("asr_settings", updated_resources[AsrSettings])
-        # The fixture file has barge_in: false, so barge-in is switched off
-        self.assertFalse(updated_resources[VoiceBargeInConfig]["asr_settings"].enabled)
+        # The file has no command of its own; each section is pushed separately.
+        self.assertNotIn(AsrSettings, updated_resources)
+        self.assertNotIn(VoiceVadConfig, updated_resources)
+        # The fixture file has barge_in.enabled: false, so barge-in is switched off
+        self.assertFalse(updated_resources[VoiceBargeInConfig]["asr_settings"].barge_in.enabled)
+
+    def test_push_project_removed_asr_settings_section_is_reset(self):
+        """A section in the last pulled state but not in the file is reset."""
+        project = AgentStudioProject.from_dict(deepcopy(PROJECT_DATA), TEST_DIR)
+        local_settings = project.resources[AsrSettings]["asr_settings"].to_yaml_dict()
+        local_settings.pop("speech_end_delay_ms")
+
+        with patch.object(AsrSettings, "_read_yaml_dict", return_value=local_settings):
+            success, message, commands = project.push_project(force=True)
+
+        self.assertTrue(success)
+        call_args = self.mock_api_handler.queue_resources.call_args
+        deleted_resources = call_args.kwargs["deleted_resources"]
+        self.assertIn(VoiceVadConfig, deleted_resources)
+        self.assertNotIn(AsrSettings, call_args.kwargs["updated_resources"])
+
+    def test_push_project_removed_barge_in_is_refused(self):
+        """Removing barge_in queues a reset that can't be built, so the push fails."""
+        project = AgentStudioProject.from_dict(deepcopy(PROJECT_DATA), TEST_DIR)
+        local_settings = project.resources[AsrSettings]["asr_settings"].to_yaml_dict()
+        local_settings.pop("barge_in")
+
+        with patch.object(AsrSettings, "_read_yaml_dict", return_value=local_settings):
+            project.push_project(force=True)
+
+        deleted_resources = self.mock_api_handler.queue_resources.call_args.kwargs[
+            "deleted_resources"
+        ]
+        removed_barge_in = deleted_resources[VoiceBargeInConfig]["asr_settings"]
+        with self.assertRaises(NotImplementedError) as cm:
+            removed_barge_in.build_delete_proto()
+        self.assertIn("barge_in can't be removed", str(cm.exception))
 
     def test_push_project_validation_error(self):
         project_data = deepcopy(PROJECT_DATA)
-        # Create invalid resource (empty description)
-        project_data["resources"]["flow_config"]["FLOW_CONFIG-test_flow"]["description"] = (
-            "description"
-        )
         project = AgentStudioProject.from_dict(project_data, TEST_DIR)
-        # Modify the local file to match
+        # Point the local flow at a start step that doesn't exist
         flow_config_path = os.path.join(TEST_DIR, "flows", "test_flow", "flow_config.yaml")
-        invalid_content = "name: test_flow\ndescription:\nstart_step: start_step\n"
+        invalid_content = "name: test_flow\ndescription: desc\nstart_step: missing_step\n"
 
         with mock_read_from_file({flow_config_path: invalid_content}):
             success, message, commands = project.push_project(force=True, skip_validation=False)
@@ -2643,14 +2817,10 @@ class PushProjectTest(unittest.TestCase):
 
     def test_push_project_validation_error_skip(self):
         project_data = deepcopy(PROJECT_DATA)
-        # Create invalid resource (empty description)
-        project_data["resources"]["flow_config"]["FLOW_CONFIG-test_flow"]["description"] = (
-            "description"
-        )
         project = AgentStudioProject.from_dict(project_data, TEST_DIR)
-        # Modify the local file to match
+        # Point the local flow at a start step that doesn't exist
         flow_config_path = os.path.join(TEST_DIR, "flows", "test_flow", "flow_config.yaml")
-        invalid_content = "name: test_flow\ndescription:\nstart_step: start_step\n"
+        invalid_content = "name: test_flow\ndescription: desc\nstart_step: missing_step\n"
 
         with mock_read_from_file({flow_config_path: invalid_content}):
             success, message, commands = project.push_project(force=True, skip_validation=True)
@@ -2671,6 +2841,129 @@ class PushProjectTest(unittest.TestCase):
         self.mock_api_handler.clear_command_queue.assert_called_once()
 
 
+class StatusFileWritesTest(unittest.TestCase):
+    """When reading the api_handler property and pushing write the status file."""
+
+    def setUp(self):
+        self.addCleanup(patch.stopall)
+        MultiResourceYamlResource._file_cache.clear()
+        self.addCleanup(MultiResourceYamlResource._file_cache.clear)
+        self.root = _copy_test_project(self)
+        self.project = AgentStudioProject.from_dict(deepcopy(PROJECT_DATA), self.root)
+        self.api_handler = MagicMock(branch_id=self.project.branch_id)
+        self.api_handler.queue_resources.return_value = []
+        self.project._api_handler = self.api_handler
+        self.status_file = os.path.join(self.root, STATUS_FILE)
+
+    def _status_file_state(self) -> tuple[int, bytes]:
+        with open(self.status_file, "rb") as f:
+            return os.stat(self.status_file).st_mtime_ns, f.read()
+
+    def test_dry_run_push_leaves_the_status_file_untouched(self):
+        self.project.save_config()
+        before = self._status_file_state()
+        topic_file = os.path.join(self.root, "topics", "topic_1.yaml")
+        with open(topic_file, encoding="utf-8") as f:
+            contents = f.read()
+        with open(topic_file, "w", encoding="utf-8") as f:
+            f.write(contents.replace("uses global functions.", "edited locally.", 1))
+
+        success, message, _ = self.project.push_project(dry_run=True, parent_projection_json={})
+
+        self.assertTrue(success, message)
+        self.api_handler.queue_resources.assert_called_once()
+        self.assertEqual(self._status_file_state(), before)
+
+    def test_api_handler_saves_only_when_the_branch_changes(self):
+        save_config = patch.object(AgentStudioProject, "save_config").start()
+
+        self.project.api_handler
+        save_config.assert_not_called()
+
+        self.api_handler.branch_id = "BRANCH-new"
+        self.project.api_handler
+        self.project.api_handler
+
+        self.assertEqual(self.project.branch_id, "BRANCH-new")
+        save_config.assert_called_once()
+
+
+class SavedFileHashesTest(unittest.TestCase):
+    """Loading a project reuses the file hashes saved in the status file when they're valid."""
+
+    def setUp(self):
+        MultiResourceYamlResource._file_cache.clear()
+        self.addCleanup(MultiResourceYamlResource._file_cache.clear)
+        self.root = _copy_test_project(self)
+        project = AgentStudioProject.from_dict(deepcopy(PROJECT_DATA), self.root)
+        project.save_config(write_project_yaml=True)
+        self.expected = AgentStudioProject.compute_file_structure_info(project.resources)
+        self.status_file = os.path.join(self.root, STATUS_FILE)
+
+    def _edit_status(self, edit) -> None:
+        with open(self.status_file, "rb") as f:
+            status = json.loads(base64.b64decode(f.read()))
+        edit(status)
+        with open(self.status_file, "wb") as f:
+            f.write(base64.b64encode(json.dumps(status).encode("utf-8")))
+
+    def test_saved_hashes_are_reused(self):
+        with patch.object(AgentStudioProject, "compute_file_structure_info") as compute:
+            project = AgentStudioProject.from_file_path(self.root)
+
+        compute.assert_not_called()
+        self.assertEqual(project.file_structure_info, self.expected)
+
+    def test_hashes_from_another_adk_version_are_not_reused(self):
+        """Another version may format resources differently, so its hashes can't be trusted."""
+        self._edit_status(lambda status: status.update(adk_version="0.0.1"))
+
+        project = AgentStudioProject.from_file_path(self.root)
+
+        self.assertEqual(project.file_structure_info, {})
+
+    def test_hashes_are_not_reused_when_a_migration_ran(self):
+        self._edit_status(lambda status: status.update(migration_flags=[]))
+
+        project = AgentStudioProject.from_file_path(self.root)
+
+        self.assertEqual(project.file_structure_info, {})
+
+    def test_hashes_missing_a_resource_are_not_reused(self):
+        def drop_one(status):
+            status["file_structure_info"].pop(next(iter(status["file_structure_info"])))
+
+        self._edit_status(drop_one)
+
+        project = AgentStudioProject.from_file_path(self.root)
+
+        self.assertEqual(project.file_structure_info, {})
+
+    def test_hashes_saved_with_another_path_separator_are_not_reused(self):
+        """A status file committed on Windows and loaded on macOS or Linux, or the other way."""
+        other_separator = "/" if os.sep == "\\" else "\\"
+
+        def swap_separators(status):
+            status["file_structure_info"] = {
+                path.replace(os.sep, other_separator): info
+                for path, info in status["file_structure_info"].items()
+            }
+
+        self._edit_status(swap_separators)
+
+        project = AgentStudioProject.from_file_path(self.root)
+
+        self.assertEqual(project.file_structure_info, {})
+
+    def test_from_dict_computes_hashes_it_cannot_reuse(self):
+        data = deepcopy(PROJECT_DATA)
+        data["adk_version"] = "0.0.1"
+
+        project = AgentStudioProject.from_dict(data, self.root)
+
+        self.assertEqual(project.file_structure_info, self.expected)
+
+
 class StageSetDefaultCommandsTest(unittest.TestCase):
     """Tests for the set-default commands _stage_commands emits for handoffs and variants."""
 
@@ -2686,7 +2979,7 @@ class StageSetDefaultCommandsTest(unittest.TestCase):
         self.queued_commands = []
         self.api_handler.sync_client.queue_command.side_effect = self.queued_commands.append
 
-        # Reading the api_handler property saves the project config as a side effect,
+        # Reading the api_handler property saves the project config when the branch changes,
         # which would write _gen/.agent_studio_config into the fixture project
         patch.object(AgentStudioProject, "save_config").start()
         self.project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
@@ -2822,12 +3115,12 @@ class ValidateProjectTest(unittest.TestCase):
             {
                 os.path.join(
                     TEST_DIR, "flows", "test_flow", "flow_config.yaml"
-                ): "name: test_flow\ndescription: \nstart_step: start_step\n"
+                ): "name: test_flow\ndescription: \nstart_step: missing_step\n"
             }
         ):
             errors = project.validate_project()
         self.assertEqual(len(errors), 1)
-        self.assertIn("Description cannot be empty.", errors[0])
+        self.assertIn("Start step 'missing_step' not found.", errors[0])
 
     def test_validate_project_invalid_multiple(self):
         project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
@@ -2848,6 +3141,56 @@ class ValidateProjectTest(unittest.TestCase):
             "Invalid references: ['global_functions: FUNCTION-missing_function']", error_texts
         )
         self.assertIn("Start step 'missing_step' not found.", error_texts)
+
+    def test_validate_project_reports_duplicate_entry_names(self):
+        """Entries sharing a name are reported, whether new or already on the platform."""
+        for names in (["city", "city"], ["customer_name"]):
+            with self.subTest(names=names):
+                root = _copy_test_project(self)
+                _append_yaml_entries(
+                    root, ENTITIES_FILE, "entities", [_entity_entry(name) for name in names]
+                )
+                project = AgentStudioProject.from_dict(PROJECT_DATA, root)
+
+                errors = project.validate_project()
+
+                self.assertIn(f"Duplicate name {names[0]!r}.", errors[0])
+
+    def test_validate_project_reports_names_with_the_same_clean_name(self):
+        """Names that differ only in punctuation or spacing count as the same name."""
+        root = _copy_test_project(self)
+        _append_yaml_entries(
+            root,
+            ENTITIES_FILE,
+            "entities",
+            [_entity_entry("My Entity"), _entity_entry("My_Entity")],
+        )
+        project = AgentStudioProject.from_dict(PROJECT_DATA, root)
+
+        errors = project.validate_project()
+
+        self.assertIn("Duplicate name 'My Entity'.", errors[0])
+
+
+ENTITIES_FILE = os.path.join("config", "entities.yaml")
+VARIANTS_FILE = os.path.join("config", "variant_attributes.yaml")
+
+
+def _entity_entry(name: str) -> dict:
+    """Return a valid entities.yaml entry with the given name."""
+    return {"name": name, "description": "A city", "entity_type": "free_text", "config": {}}
+
+
+def _append_yaml_entries(
+    root: str, relative_path: str, top_level_name: str, entries: list[dict]
+) -> None:
+    """Append entries to a top-level list of a multi-resource YAML file under root."""
+    file_path = os.path.join(root, relative_path)
+    with open(file_path, encoding="utf-8") as f:
+        data = resource_utils.load_yaml(f.read())
+    data[top_level_name] = [*data[top_level_name], *entries]
+    with open(file_path, "w", encoding="utf-8") as f:
+        f.write(resource_utils.dump_yaml(data))
 
 
 class PullProjectTest(unittest.TestCase):
@@ -3942,6 +4285,20 @@ class GetRemoteResourcesByNameLocalTest(unittest.TestCase):
     def tearDown(self):
         patch.stopall()
 
+    def test_diff_against_a_name_that_matches_nothing_raises(self):
+        """A name that resolves to no resources is an error, not an empty diff."""
+        project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+
+        with patch.object(
+            AgentStudioProject,
+            "get_remote_resources_by_name",
+            side_effect=[({}, []), (project.resources, [])],
+        ):
+            with self.assertRaises(ValueError) as ctx:
+                project.diff_remote_named_versions(before_name="typo", after_name="local")
+
+        self.assertIn("named 'typo' was found", str(ctx.exception))
+
     def test_local_returns_local_resources(self):
         """'local' should resolve to the current local filesystem state."""
         project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
@@ -4286,6 +4643,103 @@ class FetchProjectTest(unittest.TestCase):
         self.assertEqual(project.branch_id, "staging-id")
 
 
+class SwitchBranchTest(unittest.TestCase):
+    """Tests for switch_branch, including keeping local files and creating missing branches."""
+
+    BRANCHES = {
+        "main": {"branchId": "main", "parentBranchId": None},
+        "feature-a": {"branchId": "id-a", "parentBranchId": "main"},
+    }
+
+    def setUp(self):
+        self.mock_api = patch.object(
+            AgentStudioProject, "api_handler", new_callable=MagicMock
+        ).start()
+        patch.object(AgentStudioProject, "save_config").start()
+        self.mock_get_diffs = patch.object(
+            AgentStudioProject, "get_diffs", return_value={"topics/a.yaml": "changed"}
+        ).start()
+        self.mock_pull = patch.object(
+            AgentStudioProject, "pull_project", return_value=([], {"pulled": True})
+        ).start()
+
+        self.project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+        self.project.branch_id = "main"
+        self.project._deployment_mode = DeploymentMode.RELEASES_BRANCHES
+        self.mock_api.get_branches.return_value = deepcopy(self.BRANCHES)
+        self.mock_api.switch_branch.return_value = True
+        self.mock_api.create_branch.return_value = "id-new"
+        self.mock_api.pull_resources.return_value = (
+            deepcopy(self.project.resources),
+            [],
+            {"fetched": True},
+        )
+
+    def tearDown(self):
+        patch.stopall()
+
+    def test_switch_with_local_changes_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "uncommitted changes"):
+            self.project.switch_branch("feature-a")
+
+        self.mock_api.switch_branch.assert_not_called()
+
+    def test_keep_files_switches_with_local_changes_and_does_not_pull(self):
+        self.mock_api.branch_id = "id-a"
+
+        ok, projection = self.project.switch_branch("feature-a", keep_files=True)
+
+        self.assertTrue(ok)
+        self.assertEqual(projection, {"fetched": True})
+        self.assertEqual(self.project.branch_id, "id-a")
+        self.mock_api.switch_branch.assert_called_once_with("id-a")
+        self.mock_pull.assert_not_called()
+
+    def test_missing_branch_without_create_raises(self):
+        with self.assertRaisesRegex(ValueError, "does not exist"):
+            self.project.switch_branch("feature-b", keep_files=True)
+
+        self.mock_api.create_branch.assert_not_called()
+
+    def test_create_makes_missing_branch_from_current_branch(self):
+        self.mock_api.branch_id = "id-new"
+
+        ok, _ = self.project.switch_branch("feature-b", create=True, keep_files=True)
+
+        self.assertTrue(ok)
+        self.mock_api.create_branch.assert_called_once_with("feature-b", "main")
+        self.mock_api.switch_branch.assert_not_called()
+        self.assertEqual(self.project.branch_id, "id-new")
+        self.mock_pull.assert_not_called()
+
+    def test_create_from_source_branch(self):
+        self.mock_api.branch_id = "id-new"
+
+        self.project.switch_branch(
+            "feature-b", create=True, keep_files=True, source_branch_name="feature-a"
+        )
+
+        self.mock_api.create_branch.assert_called_once_with("feature-b", "id-a")
+
+    def test_create_switches_to_existing_branch_without_creating(self):
+        self.mock_get_diffs.return_value = {}
+
+        ok, projection = self.project.switch_branch("feature-a", create=True)
+
+        self.assertTrue(ok)
+        self.assertEqual(projection, {"pulled": True})
+        self.mock_api.create_branch.assert_not_called()
+        self.mock_api.switch_branch.assert_called_once_with("id-a")
+
+    def test_keep_files_cannot_be_combined_with_force(self):
+        with self.assertRaisesRegex(ValueError, "--keep-files cannot be combined"):
+            self.project.switch_branch("feature-a", keep_files=True, force=True)
+
+    def test_from_requires_create(self):
+        with self.assertRaisesRegex(ValueError, "--from requires --create"):
+            self.project.switch_branch("feature-a", source_branch_name="main")
+
+
 class UpdatePulledResourcesDeleteAbsentTypesTest(unittest.TestCase):
     """Tests that _update_pulled_resources and _update_multi_resource_yaml_resources
     delete local resources when their entire resource type is absent from incoming."""
@@ -4557,14 +5011,230 @@ class MultiResourcePullMergeTest(unittest.TestCase):
         self.assertEqual(self._sms_merge_calls(), [])
 
     def test_locally_deleted_file_stays_deleted_when_remote_is_unchanged(self):
-        """With no local entries to normalise, the raw file text (empty) is merged instead."""
         os.remove(self.sms_file)
 
         conflicts = self._pull(self._incoming())
 
         self.assertEqual(conflicts, [])
         self.assertFalse(os.path.exists(self.sms_file))
-        self.assertEqual(len(self._sms_merge_calls()), 1)
+        self.assertEqual(self._sms_merge_calls(), [])
+
+    def test_unchanged_projection_leaves_local_edits_untouched(self):
+        self._edit_local(self.TEMPLATE_1_TEXT, "Edited locally")
+        tree = _read_tree(self.root)
+
+        conflicts = self._pull(self._incoming())
+
+        self.assertEqual(conflicts, [])
+        self.assertEqual(_read_tree(self.root), tree)
+        self.merge_spy.assert_not_called()
+
+    def test_unchanged_projection_without_empty_types_is_not_merged(self):
+        """A projection leaves out types with no resources; the status file loads them empty."""
+        project_data = deepcopy(PROJECT_DATA)
+        del project_data["resources"]["variant_attributes"]
+        self.project = AgentStudioProject.from_dict(project_data, self.root)
+        self.assertIn(VariantAttribute, self.project._not_loaded_resources)
+        incoming = {
+            resource_type: resources
+            for resource_type, resources in self._incoming().items()
+            if resources
+        }
+        tree = _read_tree(self.root)
+
+        conflicts = self._pull(incoming)
+
+        self.assertEqual(conflicts, [])
+        self.assertEqual(_read_tree(self.root), tree)
+        self.merge_spy.assert_not_called()
+
+
+class PushReconcileTest(unittest.TestCase):
+    """A plain push merges the latest projection into a real copy of the test project first."""
+
+    def setUp(self):
+        self.mock_api_handler = patch.object(
+            AgentStudioProject, "api_handler", new_callable=MagicMock
+        ).start()
+        self.mock_api_handler.queue_resources = MagicMock(return_value=[])
+        self.mock_api_handler.send_queued_commands = MagicMock(return_value=True)
+        patch.object(AgentStudioProject, "save_config").start()
+        patch.object(AgentStudioProject, "_fetch_parent_resources", return_value={}).start()
+        patch("poly.utils.save_imports").start()
+        patch("poly.utils.export_decorators").start()
+        self.addCleanup(patch.stopall)
+        MultiResourceYamlResource._file_cache.clear()
+        self.addCleanup(MultiResourceYamlResource._file_cache.clear)
+
+        self.root = _copy_test_project(self)
+        self._edit_local("topics/topic_1.yaml", "uses global functions.", "edited locally.")
+        self._edit_local("config/sms_templates.yaml", "a test template", "edited locally")
+
+    def _edit_local(self, rel_path: str, old: str, new: str) -> None:
+        path = os.path.join(self.root, rel_path)
+        with open(path, encoding="utf-8") as f:
+            contents = f.read()
+        self.assertIn(old, contents)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(contents.replace(old, new, 1))
+
+    def _push(self, incoming: dict, force: bool = False) -> dict:
+        """Push with Agent Studio serving incoming, and return what was queued."""
+        self.mock_api_handler.pull_resources.return_value = (incoming, [], {})
+        self.mock_api_handler.queue_resources.reset_mock()
+        project = AgentStudioProject.from_dict(deepcopy(PROJECT_DATA), self.root)
+        success, message, _ = project.push_project(force=force)
+        self.assertTrue(success, message)
+        return self.mock_api_handler.queue_resources.call_args.kwargs
+
+    def test_unchanged_projection_queues_the_same_batch_as_no_merge(self):
+        incoming = AgentStudioProject.from_dict(deepcopy(PROJECT_DATA), self.root).resources
+        tree = _read_tree(self.root)
+
+        merged = self._push(deepcopy(incoming))
+
+        self.assertEqual(_read_tree(self.root), tree)
+        self.assertEqual(merged, self._push(deepcopy(incoming), force=True))
+        self.assertEqual(set(merged["updated_resources"][Topic]), {"TOPIC-Topic 1"})
+        self.assertEqual(set(merged["updated_resources"][SMSTemplate]), {"SMS_TEMPLATE-123"})
+
+    def test_single_remote_change_is_merged_before_pushing(self):
+        incoming = AgentStudioProject.from_dict(deepcopy(PROJECT_DATA), self.root).resources
+        incoming[Topic]["TOPIC-Topic 2"].content = "Edited remotely"
+
+        queued = self._push(incoming)
+
+        with open(os.path.join(self.root, "topics", "topic_2.yaml"), encoding="utf-8") as f:
+            self.assertIn("content: Edited remotely", f.read())
+        self.assertEqual(set(queued["updated_resources"][Topic]), {"TOPIC-Topic 1"})
+        self.assertEqual(set(queued["updated_resources"][SMSTemplate]), {"SMS_TEMPLATE-123"})
+
+
+class PronunciationAlignmentTest(unittest.TestCase):
+    """Pushing pronunciation rules matches them to pulled rules by content, not by index."""
+
+    PATH = os.path.join("voice", "response_control", "pronunciations.yaml")
+    DR = {"regex": "\\bDr\\.", "replacement": "Doctor", "case_sensitive": True}
+    MR = {"regex": "\\bMr\\.", "replacement": "Mister", "case_sensitive": True}
+    MS = {"regex": "\\bMs\\.", "replacement": "Miz", "case_sensitive": True}
+
+    def setUp(self):
+        self.mock_api_handler = patch.object(
+            AgentStudioProject, "api_handler", new_callable=MagicMock
+        ).start()
+        self.mock_api_handler.queue_resources = MagicMock(return_value=[])
+        self.mock_api_handler.send_queued_commands = MagicMock(return_value=True)
+        patch.object(AgentStudioProject, "save_config").start()
+        self.fetch_parent = patch.object(
+            AgentStudioProject, "_fetch_parent_resources", return_value={}
+        ).start()
+        patch("poly.utils.save_imports").start()
+        patch("poly.utils.export_decorators").start()
+        self.addCleanup(patch.stopall)
+        MultiResourceYamlResource._file_cache.clear()
+        self.addCleanup(MultiResourceYamlResource._file_cache.clear)
+        self.root = _copy_test_project(self)
+
+    def _write_rules(self, *rules: dict) -> None:
+        with open(os.path.join(self.root, self.PATH), "w", encoding="utf-8") as f:
+            f.write(resource_utils.dump_yaml({"pronunciations": list(rules)}))
+
+    def _rule_path(self, index: int) -> str:
+        return os.path.join(self.PATH, "pronunciations", str(index))
+
+    def _project(self) -> AgentStudioProject:
+        return AgentStudioProject.from_dict(deepcopy(PROJECT_DATA), self.root)
+
+    def _push(self) -> dict[str, dict[str, Pronunciation]]:
+        """Push and return the queued pronunciation changes by kind."""
+        project = self._project()
+        self.mock_api_handler.pull_resources.return_value = (deepcopy(project.resources), [], {})
+        success, message, _ = project.push_project(force=True)
+        self.assertTrue(success, message)
+        queued = self.mock_api_handler.queue_resources.call_args.kwargs
+        return {
+            kind: queued[f"{kind}_resources"].get(Pronunciation, {})
+            for kind in ("new", "updated", "deleted")
+        }
+
+    def _status_paths(self) -> tuple[list[str], list[str], list[str]]:
+        _, *changes = self._project().project_status()
+        modified, new, deleted = (
+            sorted(os.path.relpath(path, self.root) for path in paths) for paths in changes
+        )
+        return modified, new, deleted
+
+    def test_insert_creates_one_rule_and_moves_the_next(self):
+        self._write_rules(self.DR, self.MS, self.MR)
+
+        queued = self._push()
+
+        (new_rule,) = queued["new"].values()
+        self.assertEqual((new_rule.regex, new_rule.position), ("\\bMs\\.", 1))
+        self.assertEqual(list(queued["updated"]), ["PRONUNCIATION-mr_abbreviation"])
+        moved = queued["updated"]["PRONUNCIATION-mr_abbreviation"]
+        self.assertEqual((moved.replacement, moved.position), ("Mister", 2))
+        self.assertEqual(queued["deleted"], {})
+
+    def test_deleting_the_first_rule_deletes_it_by_id(self):
+        self._write_rules(self.MR)
+
+        queued = self._push()
+
+        self.assertEqual(queued["new"], {})
+        self.assertEqual(list(queued["deleted"]), ["PRONUNCIATION-dr_abbreviation"])
+        moved = queued["updated"]["PRONUNCIATION-mr_abbreviation"]
+        self.assertEqual((moved.replacement, moved.position), ("Mister", 0))
+
+    def test_swapping_rules_only_moves_them(self):
+        self._write_rules(self.MR, self.DR)
+
+        queued = self._push()
+
+        self.assertEqual(queued["new"], {})
+        self.assertEqual(queued["deleted"], {})
+        positions = {rule_id: rule.position for rule_id, rule in queued["updated"].items()}
+        self.assertEqual(
+            positions,
+            {"PRONUNCIATION-mr_abbreviation": 0, "PRONUNCIATION-dr_abbreviation": 1},
+        )
+
+    def test_status_reports_the_insert_and_the_moved_rule(self):
+        self._write_rules(self.DR, self.MS, self.MR)
+
+        self.assertEqual(self._status_paths(), ([self._rule_path(2)], [self._rule_path(1)], []))
+
+    def test_unchanged_rules_push_nothing(self):
+        self._write_rules(self.DR, self.MR)
+
+        self.assertEqual(self._status_paths(), ([], [], []))
+
+    def test_rule_the_parent_added_is_created_with_the_parents_id(self):
+        """Merging the branch then sees the same rule on both sides instead of two copies."""
+        parent_rules = deepcopy(self._project().resources[Pronunciation])
+        parent_rules["PRONUNCIATION-ms_on_main"] = Pronunciation(
+            resource_id="PRONUNCIATION-ms_on_main", **self.MS, position=1
+        )
+        parent_rules["PRONUNCIATION-mr_abbreviation"].position = 2
+        self.fetch_parent.return_value = {Pronunciation: parent_rules}
+        self._write_rules(self.DR, self.MS, self.MR)
+
+        queued = self._push()
+
+        self.assertEqual(list(queued["new"]), ["PRONUNCIATION-ms_on_main"])
+        self.assertEqual(queued["new"]["PRONUNCIATION-ms_on_main"].position, 1)
+
+    def test_rule_already_on_the_branch_is_not_reused_from_the_parent(self):
+        """A copy of a rule the branch already has gets a fresh id, not the existing one."""
+        self.fetch_parent.return_value = {
+            Pronunciation: deepcopy(self._project().resources[Pronunciation])
+        }
+        self._write_rules(self.DR, self.MR, self.DR)
+
+        queued = self._push()
+
+        (new_id,) = queued["new"]
+        self.assertNotIn(new_id, self._project().resources[Pronunciation])
 
 
 class TopicTagsSyncTest(unittest.TestCase):
@@ -4628,7 +5298,7 @@ class TopicTagsSyncTest(unittest.TestCase):
         success, message, _ = project.push_project(force=True)
 
         self.assertEqual(project.resources[Topic]["TOPIC-Topic 2"].tags, ["email", "validation"])
-        self.assertFalse(success)
+        self.assertTrue(success)
         self.assertEqual(message, "No changes detected")
 
     def test_force_push_clears_tags_when_file_has_no_tags_key(self):
@@ -4647,7 +5317,7 @@ class TopicTagsSyncTest(unittest.TestCase):
 
         success, message, _ = project.push_project()
 
-        self.assertFalse(success)
+        self.assertTrue(success)
         self.assertEqual(message, "No changes detected")
         self.assertIn("enabled: true\ntags:\n- billing\nactions:", self._read_topic_file())
 
@@ -4802,6 +5472,29 @@ class MigrateFlowStepResourceIdsTest(unittest.TestCase):
 
         flow_steps = status_dict["resources"]["flow_steps"]
         self.assertIn("FLOW-abc_step-1", flow_steps)
+        self.assertEqual(flow_steps["FLOW-abc_step-1"]["resource_id"], "FLOW-abc_step-1")
+
+    def test_null_file_structure_info_still_rekeys(self):
+        """Status files written by older versions can store file_structure_info as null."""
+        from poly.migration_utils import migrate_flow_step_resource_ids
+
+        status_dict = {
+            "resources": {
+                "flow_steps": {
+                    "SMS Flow_step-1": {
+                        "resource_id": "SMS Flow_step-1",
+                        "flow_name": "SMS Flow",
+                        "flow_id": "FLOW-abc",
+                    },
+                },
+            },
+            "file_structure_info": None,
+        }
+
+        migrate_flow_step_resource_ids(status_dict)
+
+        flow_steps = status_dict["resources"]["flow_steps"]
+        self.assertEqual(list(flow_steps), ["FLOW-abc_step-1"])
         self.assertEqual(flow_steps["FLOW-abc_step-1"]["resource_id"], "FLOW-abc_step-1")
 
 
@@ -6269,7 +6962,7 @@ class MergeBranchTest(unittest.TestCase):
 
         self.assertEqual(result, (True, [], []))
         self.mock_api.merge_branch.assert_called_once_with(
-            message="ship it", conflict_resolutions=None
+            message="ship it", conflict_resolutions=None, acknowledge_active_experiment=False
         )
         self.mock_switch_branch.assert_called_once_with("main", force=True)
 
@@ -6333,6 +7026,50 @@ class MergeBranchTest(unittest.TestCase):
         self.assertEqual(returned_conflicts, conflicts)
         self.assertEqual(returned_errors, errors)
         self.mock_switch_branch.assert_not_called()
+
+    def _merge_blocked_by_experiment(self, acknowledge: bool) -> list[dict]:
+        """Merge feature-a into main while the platform reports a running experiment."""
+        self._set_current_branch("branch-feature-a")
+        self.mock_api.get_branches.return_value = {
+            "main": {"branchId": "main", "name": "main"},
+            "feature-a": {
+                "branchId": "branch-feature-a",
+                "name": "feature-a",
+                "parentBranchId": "main",
+            },
+        }
+        blocked = {
+            "path": [],
+            "message": "API Error 409: {'error_code': 'AB_TEST_ACTIVE', 'error': 'End it'}",
+        }
+        self.mock_api.merge_branch.return_value = (False, [], [blocked])
+
+        success, _, errors = self.project.merge_branch(
+            "ship it", acknowledge_active_experiment=acknowledge
+        )
+
+        self.assertFalse(success)
+        self.assertIs(
+            self.mock_api.merge_branch.call_args.kwargs["acknowledge_active_experiment"],
+            acknowledge,
+        )
+        self.assertEqual(len(errors), 1)
+        self.assertEqual(errors[0]["path"], [])
+        return errors
+
+    def test_experiment_block_explains_how_to_acknowledge(self):
+        """Without the acknowledgement, the error says how to give it."""
+        errors = self._merge_blocked_by_experiment(acknowledge=False)
+
+        self.assertIn("--acknowledge-experiment", errors[0]["message"])
+        self.assertIn("acknowledge_active_experiment=True", errors[0]["message"])
+
+    def test_experiment_block_after_acknowledging_says_to_end_it(self):
+        """When the project doesn't allow it even acknowledged, the error says to end it."""
+        errors = self._merge_blocked_by_experiment(acknowledge=True)
+
+        self.assertIn("End the experiment", errors[0]["message"])
+        self.assertNotIn("--acknowledge-experiment", errors[0]["message"])
 
     def test_merging_from_main_is_rejected(self):
         """Main has nothing to merge into, so merging from it is refused."""
@@ -7681,6 +8418,415 @@ class TestProjectFixtureIntegrityTest(unittest.TestCase):
         self.assertEqual(differing, [])
 
 
+class ProjectQueryMetricTest(unittest.TestCase):
+    """Tests for AgentStudioProject.query_metric: validation and request building."""
+
+    def setUp(self):
+        self.project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+        self.mock_api = patch("poly.project.AgentStudioInterface.query_metric").start()
+        self.mock_api.return_value = {"columns": [], "rows": []}
+        self.addCleanup(patch.stopall)
+
+    def _body(self) -> dict:
+        return self.mock_api.call_args.kwargs["body"]
+
+    def test_scopes_the_request_to_the_project(self):
+        """The project id and region come from the loaded project."""
+        self.project.query_metric("poly_score")
+
+        self.assertEqual(self.mock_api.call_args.args[0], "us-1")
+        self.assertEqual(
+            self._body(),
+            {
+                "project_id": "test_project",
+                "metric": "poly_score",
+                "aggs": ["avg", "conversation_count"],
+                "limit": 20,
+                "offset": 0,
+            },
+        )
+
+    def test_date_bounds_are_normalised(self):
+        """A bare --to date rolls to the next midnight; Z becomes an offset."""
+        self.project.query_metric("poly_score", from_dt="2026-09-01T09:30:00Z", to_dt="2026-09-30")
+
+        self.assertEqual(self._body()["from_datetime"], "2026-09-01T09:30:00+00:00")
+        self.assertEqual(self._body()["to_datetime"], "2026-10-01T00:00:00")
+
+    def test_having_values_become_numbers_and_sort_order_is_lowercased(self):
+        """Thresholds are sent as floats and the sort order normalised."""
+        self.project.query_metric(
+            "CSAT",
+            ["avg"],
+            having=[{"field": "avg", "op": "GTE", "value": "4"}],
+            sort={"field": "avg", "order": "DESC"},
+        )
+
+        self.assertEqual(self._body()["having"], [{"field": "avg", "op": "gte", "value": 4.0}])
+        self.assertEqual(self._body()["sort"], {"field": "avg", "order": "desc"})
+
+    def test_rejects_what_the_data_api_would_reject(self):
+        """Every enum and bound is checked locally with a clear message."""
+        cases = [
+            ({"metric": ""}, "metric name"),
+            ({"metric": "x", "aggs": ["median"]}, "Aggregation"),
+            ({"metric": "x", "interval": "yearly"}, "Interval"),
+            ({"metric": "x", "group_by": ["caller"]}, "Group-by"),
+            ({"metric": "x", "channel": ["FAX"]}, "Channel"),
+            ({"metric": "x", "client_env": ["prod"]}, "Environment"),
+            ({"metric": "x", "limit": 0}, "Limit"),
+            ({"metric": "x", "limit": 101}, "Limit"),
+            ({"metric": "x", "offset": 1001}, "Offset"),
+            ({"metric": "x", "from_dt": "yesterday"}, "YYYY-MM-DD"),
+            ({"metric": "x", "filters": [{"metric": "a", "op": "like", "value": "b"}]}, "like"),
+            ({"metric": "x", "filters": [{"metric": "a", "op": "in", "value": "b"}]}, "list"),
+            ({"metric": "x", "having": [{"field": "median", "op": "gte", "value": 1}]}, "Having"),
+            ({"metric": "x", "having": [{"field": "avg", "op": "in", "value": 1}]}, "Having"),
+            ({"metric": "x", "having": [{"field": "avg", "op": "gte", "value": "high"}]}, "number"),
+            ({"metric": "x", "sort": {"field": "avg", "order": "sideways"}}, "Sort"),
+        ]
+        for kwargs, fragment in cases:
+            with self.subTest(kwargs=kwargs):
+                with self.assertRaises(ValueError) as ctx:
+                    self.project.query_metric(**kwargs)
+                self.assertIn(fragment, str(ctx.exception))
+        self.mock_api.assert_not_called()
+
+
+class ProjectGetPolyScoreTest(unittest.TestCase):
+    """Tests for AgentStudioProject.get_poly_score."""
+
+    def setUp(self):
+        self.project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+        self.mock_api = patch("poly.project.AgentStudioInterface.query_metric").start()
+        self.addCleanup(patch.stopall)
+
+    def test_summary_is_fetched_separately_from_the_table(self):
+        """The overall figure comes from an unbucketed query over the same window."""
+        self.mock_api.side_effect = [
+            {"columns": ["avg", "conversation_count"], "rows": [[4.456, 40]]},
+            {"columns": ["bucket", "avg", "conversation_count"], "rows": [["b", 4.0, 10]]},
+        ]
+
+        result = self.project.get_poly_score(from_dt="2026-09-01", to_dt="2026-09-30", limit=5)
+
+        overall, table = (c.kwargs["body"] for c in self.mock_api.call_args_list)
+        self.assertNotIn("interval", overall)
+        self.assertEqual(overall["limit"], 1)
+        self.assertEqual(table["interval"], "daily")
+        self.assertEqual(table["limit"], 5)
+        self.assertEqual(overall["from_datetime"], table["from_datetime"])
+        self.assertEqual(
+            result["summary"],
+            {
+                "version": "v2",
+                "scale": "1-5",
+                "average": 4.46,
+                "conversations": 40,
+                "from_datetime": "2026-09-01T00:00:00",
+                "to_datetime": "2026-10-01T00:00:00",
+            },
+        )
+        self.assertEqual(result["rows"], [["b", 4.0, 10]])
+        self.assertEqual({overall["metric"], table["metric"]}, {"poly_score_v2"})
+
+    def test_v1_reads_the_earlier_score(self):
+        """``version="v1"`` queries the 0-10 score and says so in the summary."""
+        self.mock_api.return_value = {"columns": [], "rows": []}
+
+        result = self.project.get_poly_score(version="v1")
+
+        self.assertEqual(
+            {c.kwargs["body"]["metric"] for c in self.mock_api.call_args_list}, {"poly_score"}
+        )
+        self.assertEqual(result["summary"]["version"], "v1")
+        self.assertEqual(result["summary"]["scale"], "0-10")
+
+    def test_unknown_version_is_refused(self):
+        """Only v1 and v2 exist."""
+        with self.assertRaisesRegex(ValueError, "v2, v1"):
+            self.project.get_poly_score(version="v3")
+
+        self.mock_api.assert_not_called()
+
+    def test_bare_dates_are_read_in_the_timezone_by_both_queries(self):
+        """The summary query has no interval, so the offset has to travel with the dates."""
+        self.mock_api.return_value = {"columns": [], "rows": []}
+
+        self.project.get_poly_score(
+            from_dt="2026-11-01", to_dt="2026-11-03", timezone="America/New_York"
+        )
+
+        overall, table = (c.kwargs["body"] for c in self.mock_api.call_args_list)
+        self.assertEqual(overall["from_datetime"], "2026-11-01T00:00:00-04:00")
+        self.assertEqual(overall["to_datetime"], "2026-11-04T00:00:00-05:00")
+        self.assertEqual(
+            (table["from_datetime"], table["to_datetime"]),
+            (overall["from_datetime"], overall["to_datetime"]),
+        )
+
+    def test_defaults_to_the_last_seven_days(self):
+        """With no bounds the window is the last seven days, applied to both queries."""
+        self.mock_api.return_value = {"columns": [], "rows": []}
+
+        result = self.project.get_poly_score()
+
+        overall = self.mock_api.call_args_list[0].kwargs["body"]
+        start = datetime.fromisoformat(overall["from_datetime"])
+        end = datetime.fromisoformat(overall["to_datetime"])
+        self.assertEqual((end - start).days, 7)
+        self.assertEqual(result["summary"]["average"], None)
+        self.assertEqual(result["summary"]["conversations"], 0)
+
+
+class ProjectSearchConversationsTest(unittest.TestCase):
+    """Tests for AgentStudioProject.search_conversations validation and request building."""
+
+    def setUp(self):
+        self.project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+        self.mock_api = patch("poly.project.AgentStudioInterface.search_conversations").start()
+        self.mock_api.return_value = {"conversations": [], "total": 0}
+        self.addCleanup(patch.stopall)
+
+    def test_scopes_to_the_project_and_normalises_the_window(self):
+        """The project id is always sent and a bare --to date includes the whole day."""
+        self.project.search_conversations(
+            from_dt="2026-09-01",
+            to_dt="2026-09-30",
+            filters=[{"metric": "call_summary", "op": "CONTAINS", "value": "refund"}],
+            sort={"field": "duration", "order": "DESC"},
+        )
+
+        self.assertEqual(self.mock_api.call_args.args[0], "us-1")
+        self.assertEqual(
+            self.mock_api.call_args.kwargs["body"],
+            {
+                "project_id": "test_project",
+                "limit": 20,
+                "offset": 0,
+                "from": "2026-09-01T00:00:00",
+                "to": "2026-10-01T00:00:00",
+                "filters": [{"metric": "call_summary", "op": "contains", "value": "refund"}],
+                "sort": {"field": "duration", "order": "desc"},
+            },
+        )
+
+    def test_rejects_what_the_data_api_would_reject(self):
+        """Operators, sort fields, cohorts and paging are checked locally."""
+        cases = [
+            ({"filters": [{"metric": "a", "op": "like", "value": "b"}]}, "like"),
+            ({"filters": [{"metric": "a", "op": "in", "value": "b"}]}, "list"),
+            ({"sort": {"field": "poly_score", "order": "asc"}}, "started_at"),
+            ({"sort": {"field": "duration", "order": "sideways"}}, "Sort order"),
+            ({"channel": ["FAX"]}, "Channel"),
+            ({"client_env": ["prod"]}, "Environment"),
+            ({"limit": 101}, "Limit"),
+            ({"offset": -1}, "Offset"),
+            ({"from_dt": "last week"}, "YYYY-MM-DD"),
+        ]
+        for kwargs, fragment in cases:
+            with self.subTest(kwargs=kwargs):
+                with self.assertRaises(ValueError) as ctx:
+                    self.project.search_conversations(**kwargs)
+                self.assertIn(fragment, str(ctx.exception))
+        self.mock_api.assert_not_called()
+
+
+class ProjectSearchTranscriptsTest(unittest.TestCase):
+    """Tests for AgentStudioProject.search_transcripts and get_transcript."""
+
+    def setUp(self):
+        self.project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+        self.mock_search = patch("poly.project.AgentStudioInterface.search_transcripts").start()
+        self.mock_get = patch("poly.project.AgentStudioInterface.get_transcript").start()
+        self.addCleanup(patch.stopall)
+
+    def test_search_params_always_carry_the_project(self):
+        """The phrase is trimmed and the project id sent, as PATs require it."""
+        self.project.search_transcripts("  cancel my booking ", to_dt="2026-09-30", context_turns=2)
+
+        self.assertEqual(
+            self.mock_search.call_args.kwargs["params"],
+            {
+                "q": "cancel my booking",
+                "project_id": "test_project",
+                "context_turns": 2,
+                "limit": 20,
+                "offset": 0,
+                "to": "2026-10-01T00:00:00",
+            },
+        )
+
+    def test_search_rejects_bad_phrase_context_and_paging(self):
+        """Length, context and paging bounds are checked before any request."""
+        cases = [
+            ({"query": "hi"}, "3 to 300"),
+            ({"query": "x" * 301}, "3 to 300"),
+            ({"query": "refund", "context_turns": 4}, "Context"),
+            ({"query": "refund", "limit": 0}, "Limit"),
+        ]
+        for kwargs, fragment in cases:
+            with self.subTest(kwargs=kwargs):
+                with self.assertRaises(ValueError) as ctx:
+                    self.project.search_transcripts(**kwargs)
+                self.assertIn(fragment, str(ctx.exception))
+        self.mock_search.assert_not_called()
+
+    def test_get_transcript_passes_ids(self):
+        """Transcript fetches carry the conversation and project ids."""
+        self.project.get_transcript(" conv-1 ")
+
+        self.mock_get.assert_called_once_with(
+            "us-1", conversation_id="conv-1", project_id="test_project"
+        )
+        with self.assertRaises(ValueError):
+            self.project.get_transcript("  ")
+
+
+class ProjectMetricBucketWindowTest(unittest.TestCase):
+    """Weekly and monthly windows are widened to whole buckets.
+
+    The Data API keeps a weekly or monthly bucket only when the bucket starts
+    inside the window, so a window from Thursday 1 October would lose the week
+    of Monday 28 September while an unbucketed total still counted it.
+    """
+
+    def setUp(self):
+        self.project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+        self.mock_api = patch("poly.project.AgentStudioInterface.query_metric").start()
+        self.mock_api.return_value = {"columns": [], "rows": []}
+        self.addCleanup(patch.stopall)
+
+    def _body(self, call: int = -1) -> dict:
+        return self.mock_api.call_args_list[call].kwargs["body"]
+
+    def test_weekly_start_moves_back_to_monday(self):
+        """A mid-week start is sent as that week's Monday and reported in ``window``."""
+        result = self.project.query_metric("poly_score", from_dt="2026-10-01", interval="weekly")
+
+        self.assertEqual(self._body()["from_datetime"], "2026-09-28T00:00:00")
+        self.assertNotIn("to_datetime", self._body())
+        self.assertEqual(
+            result["window"], {"from_datetime": "2026-09-28T00:00:00", "to_datetime": None}
+        )
+
+    def test_past_end_moves_forward_to_the_next_bucket(self):
+        """An end inside a past bucket is sent as the start of the next bucket."""
+        self.project.query_metric(
+            "poly_score", from_dt="2026-09-28", to_dt="2026-10-06", interval="weekly"
+        )
+        self.assertEqual(self._body()["to_datetime"], "2026-10-12T00:00:00")
+
+        result = self.project.query_metric(
+            "poly_score", from_dt="2026-09-15", to_dt="2026-10-06", interval="monthly"
+        )
+        self.assertEqual(
+            result["window"],
+            {"from_datetime": "2026-09-01T00:00:00", "to_datetime": "2026-11-01T00:00:00"},
+        )
+
+    def test_end_in_the_future_is_left_alone(self):
+        """Nothing lies beyond an end that has not happened, so it is sent as given."""
+        result = self.project.query_metric(
+            "poly_score", from_dt="2026-09-28", to_dt="2999-01-02T10:00:00", interval="weekly"
+        )
+
+        self.assertEqual(self._body()["to_datetime"], "2999-01-02T10:00:00")
+        self.assertNotIn("window", result)
+
+    def test_weekly_and_monthly_bounds_stay_utc_with_a_timezone(self):
+        """Weekly and monthly buckets are UTC, so a timezone must not move their bounds.
+
+        Read in the zone, 19 Oct 00:00 New York is 04:00 UTC, past the Monday
+        boundary, and 5 Oct 00:00 Tokyo is Sunday 4 Oct in UTC: either adds a
+        whole extra week.
+        """
+        for timezone in (None, "America/New_York", "Asia/Tokyo"):
+            with self.subTest(timezone=timezone):
+                result = self.project.query_metric(
+                    "poly_score",
+                    from_dt="2026-10-05",
+                    to_dt="2026-10-18",
+                    interval="weekly",
+                    timezone=timezone,
+                )
+                self.assertEqual(self._body()["from_datetime"], "2026-10-05T00:00:00")
+                self.assertEqual(self._body()["to_datetime"], "2026-10-19T00:00:00")
+                self.assertNotIn("window", result)
+
+        result = self.project.query_metric(
+            "poly_score",
+            from_dt="2026-09-01",
+            to_dt="2026-09-30",
+            interval="monthly",
+            timezone="Asia/Tokyo",
+        )
+        self.assertEqual(self._body()["from_datetime"], "2026-09-01T00:00:00")
+        self.assertEqual(self._body()["to_datetime"], "2026-10-01T00:00:00")
+        self.assertNotIn("window", result)
+
+    def test_weekly_score_with_a_timezone_keeps_both_queries_in_utc(self):
+        """The unbucketed headline query uses the same UTC window as the weekly table."""
+        self.project.get_poly_score(
+            from_dt="2026-10-05", to_dt="2026-10-18", interval="weekly", timezone="Asia/Tokyo"
+        )
+
+        overall, table = (c.kwargs["body"] for c in self.mock_api.call_args_list[-2:])
+        for body in (overall, table):
+            self.assertEqual(body["from_datetime"], "2026-10-05T00:00:00")
+            self.assertEqual(body["to_datetime"], "2026-10-19T00:00:00")
+
+    def test_aligned_and_finer_windows_are_untouched(self):
+        """Windows on bucket boundaries, and hourly, daily or unbucketed ones, stay as given."""
+        for interval, start, end in (
+            ("weekly", "2026-09-28", "2026-10-04"),
+            ("monthly", "2026-09-01", "2026-09-30"),
+            ("daily", "2026-10-01", "2026-10-06"),
+            ("hourly", "2026-10-01T09:30:00", None),
+            (None, "2026-10-01", None),
+        ):
+            with self.subTest(interval=interval):
+                result = self.project.query_metric(
+                    "poly_score", from_dt=start, to_dt=end, interval=interval
+                )
+                self.assertTrue(self._body()["from_datetime"].startswith(start))
+                self.assertNotIn("window", result)
+
+    def test_score_summary_and_table_share_the_widened_window(self):
+        """The unbucketed summary query uses the same widened window as the weekly table."""
+        self.mock_api.side_effect = [
+            {"columns": ["avg", "conversation_count"], "rows": [[2.12, 57]]},
+            {
+                "columns": ["bucket", "avg", "conversation_count"],
+                "rows": [["2026-09-28T00:00:00+00:00", 1.4, 45], ["2026-10-05", 4.83, 12]],
+            },
+        ]
+
+        result = self.project.get_poly_score(from_dt="2026-10-01", interval="weekly")
+
+        overall, table = self._body(0), self._body(1)
+        self.assertNotIn("interval", overall)
+        self.assertEqual(overall["from_datetime"], "2026-09-28T00:00:00")
+        self.assertEqual(table["from_datetime"], "2026-09-28T00:00:00")
+        self.assertEqual(result["summary"]["from_datetime"], "2026-09-28T00:00:00")
+        self.assertEqual(result["summary"]["conversations"], 57)
+        self.assertEqual(
+            result["window"], {"from_datetime": "2026-09-28T00:00:00", "to_datetime": None}
+        )
+
+    def test_default_score_window_keeps_ending_now(self):
+        """With no bounds a weekly score starts on a Monday and still ends now."""
+        self.project.get_poly_score(interval="weekly")
+
+        overall, table = self._body(0), self._body(1)
+        start = datetime.fromisoformat(overall["from_datetime"])
+        self.assertEqual((start.weekday(), start.hour, start.minute), (0, 0, 0))
+        self.assertEqual(overall["from_datetime"], table["from_datetime"])
+        self.assertEqual(overall["to_datetime"], table["to_datetime"])
+        end = datetime.fromisoformat(overall["to_datetime"])
+        self.assertLess(abs((datetime.now(end.tzinfo) - end).total_seconds()), 60)
+
+
 class ProjectCreateCustomMetricTest(unittest.TestCase):
     """Tests for AgentStudioProject.create_custom_metric validation and orchestration."""
 
@@ -7849,7 +8995,6 @@ class CreateCallSessionTest(unittest.TestCase):
             "artifactVersion": "artifact-v1",
             "lambdaDeploymentVersion": "lambda-v1",
             "authToken": "studio-token",
-            "gatewayWsUrl": "wss://webrtc-gateway.test.polyai.app",
         }
 
     def test_draft_returns_call_session(self):
@@ -7859,14 +9004,9 @@ class CreateCallSessionTest(unittest.TestCase):
         session = self.project.create_call_session("draft", variant="VARIANT-x")
 
         self.mock_api_handler.get_branch_call_info.assert_called_once_with(self.project.branch_id)
-        self.assertEqual(session.account_id, self.project.account_id)
-        self.assertEqual(session.project_id, self.project.project_id)
         self.assertEqual(session.variant_id, "VARIANT-x")
-        self.assertEqual(session.artifact_version, "artifact-v1")
-        self.assertEqual(session.lambda_deployment_version, "lambda-v1")
         self.assertEqual(session.auth_token, "studio-token")
-        self.assertEqual(session.gateway_ws_url, "wss://webrtc-gateway.test.polyai.app")
-        self.assertEqual(session.mode, DEFAULT_CALL_MODE)
+        self.assertEqual(session.region, self.project.region)
 
     def test_draft_defaults_empty_variant(self):
         """A missing variant is normalised to an empty string."""
@@ -7883,30 +9023,2636 @@ class CreateCallSessionTest(unittest.TestCase):
 
         self.mock_api_handler.get_branch_call_info.assert_not_called()
 
-    def test_incomplete_response_raises_value_error(self):
-        """A response missing any required field is rejected, naming the field."""
-        for missing in (
-            "artifactVersion",
-            "lambdaDeploymentVersion",
-            "authToken",
-            "gatewayWsUrl",
-        ):
+    def test_response_without_a_token_raises_value_error(self):
+        """A response with no studio token is rejected, naming the field."""
+        for token in ("", None):
             info = self._valid_call_info()
-            info[missing] = ""
+            info["authToken"] = token
             self.mock_api_handler.get_branch_call_info.return_value = info
             with self.assertRaises(ValueError) as ctx:
                 self.project.create_call_session("draft")
-            self.assertIn(missing, str(ctx.exception))
+            self.assertIn("authToken", str(ctx.exception))
 
-    def test_incomplete_response_does_not_leak_auth_token(self):
-        """The validation error must never echo the authToken credential."""
-        info = self._valid_call_info()
-        info["authToken"] = "super-secret-token"
-        info["gatewayWsUrl"] = ""  # trigger the error with the token still present
-        self.mock_api_handler.get_branch_call_info.return_value = info
-        with self.assertRaises(ValueError) as ctx:
-            self.project.create_call_session("draft")
-        self.assertNotIn("super-secret-token", str(ctx.exception))
+
+class PullRemoteRenameTest(unittest.TestCase):
+    """Pulling a single-file resource that was renamed in Agent Studio."""
+
+    @staticmethod
+    def _topic_projection(name: str, content: str = "Opening hours") -> dict:
+        return {
+            "knowledgeBase": {
+                "topics": {
+                    "ids": ["TOPIC-1"],
+                    "entities": {
+                        "TOPIC-1": {
+                            "id": "TOPIC-1",
+                            "name": name,
+                            "actions": "",
+                            "content": content,
+                        }
+                    },
+                },
+                "uninstantiatedTopics": {"ids": [], "entities": {}},
+            }
+        }
+
+    def setUp(self):
+        patch.object(AgentStudioProject, "save_config").start()
+        self.addCleanup(patch.stopall)
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        self.project = AgentStudioProject(
+            region="us-1",
+            account_id="account",
+            project_id="project",
+            root_path=self.root,
+            resources={},
+            last_updated=datetime.now(),
+            branch_id="main",
+            file_structure_info={},
+        )
+        self.project.pull_project(projection_json=self._topic_projection("Hours"))
+
+    def test_remote_rename_moves_the_file(self):
+        """The file moves to the new name and nothing is left to push."""
+        conflicts, _ = self.project.pull_project(
+            projection_json=self._topic_projection("Opening hours")
+        )
+
+        self.assertEqual(conflicts, [])
+        self.assertEqual(os.listdir(os.path.join(self.root, "topics")), ["opening_hours.yaml"])
+        self.assertEqual(self.project.project_status(), ([], [], [], []))
+
+    def test_remote_rename_keeps_a_local_edit(self):
+        """A local edit moves with the file instead of being lost, which would delete it on push."""
+        path = os.path.join(self.root, "topics", "hours.yaml")
+        with open(path, encoding="utf-8") as file:
+            contents = file.read()
+        with open(path, "w", encoding="utf-8") as file:
+            file.write(contents.replace("Opening hours", "Open 9 to 5"))
+
+        self.project.pull_project(projection_json=self._topic_projection("Opening hours"))
+
+        with open(
+            os.path.join(self.root, "topics", "opening_hours.yaml"), encoding="utf-8"
+        ) as file:
+            self.assertIn("Open 9 to 5", file.read())
+        self.assertFalse(os.path.exists(path))
+
+
+class OutboundCampaignSyncTest(unittest.TestCase):
+    """Pull, push and diff of a campaign in a real temp project."""
+
+    TRIGGER_CODE = "def map_contacts(contacts, outbound_campaign):\n    return {}\n"
+
+    def setUp(self):
+        patch.object(AgentStudioProject, "save_config").start()
+        self.addCleanup(patch.stopall)
+        self._pull_into_new_project(campaign_projection())
+
+    def _pull_into_new_project(self, projection: dict) -> None:
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        self.project = AgentStudioProject(
+            region="us-1",
+            account_id="account",
+            project_id="project",
+            root_path=self.root,
+            resources={},
+            last_updated=datetime.now(),
+            branch_id="main",
+            file_structure_info={},
+        )
+        conflicts, _ = self.project.pull_project(projection_json=projection)
+        self.assertEqual(conflicts, [])
+        self.folder = os.path.join(self.root, "outbound_campaigns", "reminders")
+
+    def _yaml(self, folder: Optional[str] = None) -> dict:
+        path = os.path.join(folder or self.folder, "campaign.yaml")
+        with open(path, encoding="utf-8") as file:
+            return resource_utils.load_yaml(file.read())
+
+    def _node(self, data: dict, name: str) -> dict:
+        return next(node for node in data["nodes"] if node["name"] == name)
+
+    def _write_yaml(self, data: dict, folder: Optional[str] = None) -> None:
+        path = os.path.join(folder or self.folder, "campaign.yaml")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as file:
+            file.write(resource_utils.dump_yaml(data))
+
+    def _write_function(self, stem: str, code: str, folder: Optional[str] = None) -> None:
+        path = os.path.join(folder or self.folder, "functions", f"{stem}.py")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as file:
+            file.write(code)
+
+    def _push(self) -> list[tuple[str, dict]]:
+        """A dry-run push, replayed against Agent Studio's checks on the saved nodes."""
+        saved_nodes = {
+            (node.campaign_id, node.node_id): (
+                node.platform_name,
+                node.data.get("type"),
+            )
+            for node in self.project.resources.get(OutboundCampaignNode, {}).values()
+        }
+        success, message, commands = self.project.push_project(dry_run=True)
+        self.assertTrue(success, message)
+        commands = [
+            (command.type, MessageToDict(getattr(command, command.type))) for command in commands
+        ]
+        self._assert_platform_accepts(commands, saved_nodes)
+        return commands
+
+    def _assert_platform_accepts(
+        self,
+        commands: list[tuple[str, dict]],
+        nodes: dict[tuple[str, str], tuple[str, str]],
+    ) -> None:
+        """Replay the node commands against five of Agent Studio's node checks.
+
+        Only these are modelled: a label is non-blank and unique once trimmed, a campaign's
+        last trigger isn't deleted, no second trigger is created, and no update changes a
+        node's type.
+        """
+        nodes = dict(nodes)
+
+        def node_type(data: dict) -> str:
+            return next(key for key in NODE_FIELDS if key in data)
+
+        def triggers(campaign_id: str) -> int:
+            return sum(
+                1
+                for (campaign, _), (_, kind) in nodes.items()
+                if campaign == campaign_id and kind == "trigger"
+            )
+
+        def check_label(campaign_id: str, node_id: str, label: str) -> str:
+            label = label.strip()
+            self.assertTrue(label, f"{node_id}: blank label")
+            held = [
+                other
+                for (campaign, other), (value, _) in nodes.items()
+                if campaign == campaign_id and other != node_id and value == label
+            ]
+            self.assertEqual(held, [], f"{node_id}: '{label}' is still held by {held}")
+            return label
+
+        for command_type, payload in commands:
+            if command_type == "outbound_campaign_delete":
+                nodes = {key: value for key, value in nodes.items() if key[0] != payload["id"]}
+                continue
+            if not command_type.endswith("_node"):
+                continue
+            campaign_id = payload["outboundCampaignId"]
+            if command_type == "outbound_campaign_delete_node":
+                key = (campaign_id, payload["nodeId"])
+                if nodes[key][1] == "trigger":
+                    self.assertGreater(triggers(campaign_id), 1, f"{key}: last trigger deleted")
+                nodes.pop(key)
+            elif command_type == "outbound_campaign_create_node":
+                node = payload["node"]
+                kind = node_type(node)
+                if kind == "trigger":
+                    self.assertEqual(triggers(campaign_id), 0, "second trigger created")
+                label = check_label(campaign_id, node["id"], node["label"])
+                nodes[(campaign_id, node["id"])] = (label, kind)
+            elif command_type == "outbound_campaign_update_node":
+                key = (campaign_id, payload["nodeId"])
+                kind = node_type(payload["data"])
+                self.assertEqual(kind, nodes[key][1], f"{key}: type changed")
+                nodes[key] = (check_label(campaign_id, key[1], payload["label"]), kind)
+
+    @staticmethod
+    def _summary(commands: list[tuple[str, dict]]) -> list[tuple[str, str]]:
+        return [
+            (
+                command_type,
+                payload.get("nodeId") or payload.get("node", {}).get("id") or payload["id"],
+            )
+            for command_type, payload in commands
+        ]
+
+    def _push_for_real(self) -> tuple[bool, str]:
+        """Push without a dry run, with Agent Studio accepting every command."""
+        self._handler_patch = patch.object(
+            AgentStudioProject, "api_handler", new_callable=MagicMock
+        )
+        handler = self._handler_patch.start()
+        handler.queue_resources = MagicMock(return_value=[])
+        handler.send_queued_commands = MagicMock(return_value=True)
+        handler.pull_resources.return_value = (deepcopy(self.project.resources), [], {})
+        success, message, _ = self.project.push_project(force=True)
+        return success, message
+
+    def _move_folder(self, name: str) -> None:
+        renamed = os.path.join(self.root, "outbound_campaigns", name)
+        shutil.move(self.folder, renamed)
+        self.folder = renamed
+
+    def _rename_campaign(self, name: str, folder: str) -> dict:
+        self._move_folder(folder)
+        data = self._yaml()
+        data["name"] = name
+        self._write_yaml(data)
+        return data
+
+    def test_pull_writes_named_nodes_and_their_function_files(self):
+        files = sorted(
+            os.path.relpath(os.path.join(directory, name), self.root)
+            for directory, _, names in os.walk(os.path.join(self.root, "outbound_campaigns"))
+            for name in names
+        )
+        data = self._yaml()
+
+        self.assertEqual(
+            files,
+            [
+                os.path.join("outbound_campaigns", "reminders", "campaign.yaml"),
+                os.path.join("outbound_campaigns", "reminders", "functions", "trigger.py"),
+            ],
+        )
+        self.assertEqual(list(data), ["name", "settings", "nodes"])
+        self.assertEqual([node["name"] for node in data["nodes"]], ["Trigger", "First call", "End"])
+        self.assertEqual(self._node(data, "Trigger")["routes"], [{"next": "First call"}])
+        self.assertEqual(self._node(data, "First call")["default_route"], "End")
+        for node in data["nodes"]:
+            self.assertFalse({"id", "position", "label", "data"} & set(node))
+        self.assertNotIn("routes", self._node(data, "First call"))
+
+    def test_pull_then_push_round_trips_with_no_changes(self):
+        self.assertEqual(self.project.project_status(), ([], [], [], []))
+        self.assertEqual(self.project.get_diffs(), {})
+
+        success, message, commands = self.project.push_project(dry_run=True)
+
+        self.assertTrue(success)
+        self.assertEqual(message, "No changes detected")
+        self.assertEqual(commands, [])
+
+    def test_pull_of_a_studio_project_leaves_only_renamed_nodes_changed(self):
+        unset_limits = {"maxConcurrent": None, "perHour": None, "perDay": None}
+        unset = {
+            "startDate": None,
+            "endDate": None,
+            "fromNumber": None,
+            "smsFromNumber": None,
+            "sipTrunkId": None,
+            "defaultVariantId": None,
+            "country": None,
+            "useCase": None,
+            "dailyContactLimit": 3,
+            "voiceDispatchLimits": unset_limits,
+            "smsDispatchLimits": unset_limits,
+            "defaultTimezone": None,
+            "contactWindow": None,
+        }
+        wait = {"type": "wait", "amount": 1, "unit": "days"}
+        nodes = [
+            {
+                "id": "trigger-1",
+                "position": {"x": 0, "y": 0},
+                "label": "Trigger",
+                "data": {
+                    "type": "trigger",
+                    "function": campaign_function("map_contacts", self.TRIGGER_CODE),
+                    "routes": [{"targetNodeId": "wait-1"}],
+                    "sourceType": "csv",
+                    "ingestInterval": "daily",
+                },
+            },
+            {
+                "id": "wait-1",
+                "position": {"x": 0, "y": 200},
+                "label": "Wait",
+                "data": {**wait, "targetNodeId": "wait-2"},
+            },
+            {
+                "id": "wait-2",
+                "position": {"x": 0, "y": 400},
+                "label": "Wait",
+                "data": {**wait, "targetNodeId": "end-1"},
+            },
+            {
+                "id": "end-1",
+                "position": {"x": 0, "y": 600},
+                "label": None,
+                "data": {"type": "end", "exitReason": "done", "writebackEnabled": False},
+            },
+        ]
+        self._pull_into_new_project(
+            campaigns_projection(
+                campaign_entity("CMPGN-EMPTY", "Appointment Management", nodes=[], settings=unset),
+                campaign_entity(
+                    "CMPGN-DISPATCH",
+                    "Test Dispatch",
+                    nodes=nodes,
+                    settings={**unset, "country": "GB", "useCase": "transactional"},
+                ),
+            )
+        )
+
+        empty = self._yaml(os.path.join(self.root, "outbound_campaigns", "appointment_management"))
+        self.assertEqual(
+            empty,
+            {"name": "Appointment Management", "settings": {"daily_contact_limit": 3}},
+        )
+        dispatch_folder = os.path.join(self.root, "outbound_campaigns", "test_dispatch")
+        dispatch = self._yaml(dispatch_folder)
+        self.assertEqual(
+            dispatch["settings"],
+            {"country": "GB", "use_case": "transactional", "daily_contact_limit": 3},
+        )
+        self.assertEqual(
+            [node["name"] for node in dispatch["nodes"]], ["Trigger", "Wait", "Wait 2", "End"]
+        )
+
+        conflicts, modified, new, deleted = self.project.project_status()
+
+        self.assertEqual((conflicts, new, deleted), ([], [], []))
+        campaign_file = os.path.join(dispatch_folder, "campaign.yaml")
+        self.assertEqual(
+            sorted(modified),
+            sorted(
+                [
+                    os.path.join(campaign_file, "nodes", "End"),
+                    os.path.join(campaign_file, "nodes", "Wait_2"),
+                ]
+            ),
+        )
+
+    def test_reordering_nodes_is_not_a_change(self):
+        data = self._yaml()
+        data["nodes"].reverse()
+        self._write_yaml(data)
+
+        success, message, _ = self.project.push_project(dry_run=True)
+
+        self.assertTrue(success)
+        self.assertEqual(message, "No changes detected")
+
+    def test_pull_keeps_the_local_order_and_edits_and_takes_remote_code(self):
+        data = self._yaml()
+        data["nodes"].reverse()
+        self._node(data, "First call")["greeting"] = "Hello there"
+        self._write_yaml(data)
+
+        conflicts, _ = self.project.pull_project(
+            projection_json=campaign_projection(trigger_code="def map_contacts():\n    pass\n")
+        )
+
+        pulled = self._yaml()
+        self.assertEqual(conflicts, [])
+        self.assertEqual(
+            [node["name"] for node in pulled["nodes"]], ["End", "First call", "Trigger"]
+        )
+        self.assertEqual(self._node(pulled, "First call")["greeting"], "Hello there")
+        with open(os.path.join(self.folder, "functions", "trigger.py"), encoding="utf-8") as file:
+            self.assertEqual(file.read(), "def map_contacts():\n    pass\n")
+
+    def test_data_change_updates_only_that_node(self):
+        data = self._yaml()
+        self._node(data, "Trigger")["source_type"] = "api"
+        self._write_yaml(data)
+        self._write_function(
+            "trigger", "def map_contacts(outbound_campaign, sync):\n    return {}\n"
+        )
+
+        [(command_type, payload)] = self._push()
+
+        self.assertEqual(command_type, "outbound_campaign_update_node")
+        self.assertEqual(payload["nodeId"], "trigger-1")
+        self.assertEqual(payload["label"], "Trigger")
+        self.assertEqual(payload["position"], {})
+        trigger = payload["data"]["trigger"]
+        self.assertEqual(trigger["sourceType"], "api")
+        self.assertEqual(trigger["routes"], [{"targetNodeId": "call-1"}])
+
+    def test_function_file_change_updates_its_node(self):
+        self._write_function("trigger", "def map_contacts(contacts, outbound_campaign):\n    1\n")
+
+        [(command_type, payload)] = self._push()
+
+        self.assertEqual(command_type, "outbound_campaign_update_node")
+        self.assertEqual(payload["nodeId"], "trigger-1")
+        self.assertEqual(
+            payload["data"]["trigger"]["campaignFunction"]["code"],
+            "def map_contacts(contacts, outbound_campaign):\n    1\n",
+        )
+
+    def test_new_function_file_adds_code_to_its_node(self):
+        code = "def call_args(outbound_contact, outbound_campaign):\n    return {}\n"
+        self._write_function("first_call", code)
+
+        [(command_type, payload)] = self._push()
+
+        self.assertEqual(command_type, "outbound_campaign_update_node")
+        self.assertEqual(payload["nodeId"], "call-1")
+        self.assertEqual(payload["data"]["call"]["campaignFunction"]["code"], code)
+
+    def test_removed_or_emptied_function_file_clears_the_code(self):
+        for change in ("remove", "empty"):
+            with self.subTest(change=change):
+                path = os.path.join(self.folder, "functions", "trigger.py")
+                if change == "remove":
+                    os.remove(path)
+                else:
+                    self._write_function("trigger", "")
+
+                [(command_type, payload)] = self._push()
+
+                self.assertEqual(command_type, "outbound_campaign_update_node")
+                self.assertNotIn("code", payload["data"]["trigger"]["campaignFunction"])
+                self._write_function("trigger", self.TRIGGER_CODE)
+
+    def test_nodes_are_deleted_then_created_then_updated(self):
+        """A replacement can reuse a name or type, so the old node goes first."""
+        data = self._yaml()
+        self._node(data, "First call")["default_route"] = "Wait"
+        data["nodes"] = [node for node in data["nodes"] if node["name"] != "End"]
+        data["nodes"].append(
+            {"name": "Wait", "type": "wait", "amount": 1, "unit": "days", "next": "First call"}
+        )
+        self._write_yaml(data)
+
+        commands = self._push()
+
+        summary = self._summary(commands)
+        self.assertEqual(
+            [command_type for command_type, _ in summary],
+            [
+                "outbound_campaign_delete_node",
+                "outbound_campaign_create_node",
+                "outbound_campaign_update_node",
+            ],
+        )
+        self.assertEqual(summary[0][1], "end-1")
+        new_id = summary[1][1]
+        self.assertRegex(new_id, r"^wait-[0-9a-f-]{36}$")
+        self.assertEqual(commands[1][1]["node"]["wait"]["targetNodeId"], "call-1")
+        self.assertEqual(commands[2][1]["data"]["call"]["defaultRoute"], new_id)
+
+    def _rename_trigger(self, name: str) -> None:
+        data = self._yaml()
+        self._node(data, "Trigger")["name"] = name
+        self._write_yaml(data)
+        shutil.move(
+            os.path.join(self.folder, "functions", "trigger.py"),
+            os.path.join(self.folder, "functions", f"{resource_utils.clean_name(name)}.py"),
+        )
+
+    def test_renaming_the_trigger_updates_it_under_its_old_id(self):
+        """Agent Studio refuses to delete a campaign's only trigger."""
+        self._rename_trigger("Start")
+
+        [(command_type, payload)] = self._push()
+
+        self.assertEqual(command_type, "outbound_campaign_update_node")
+        self.assertEqual(payload["nodeId"], "trigger-1")
+        self.assertEqual(payload["label"], "Start")
+        self.assertEqual(payload["position"], {})
+        self.assertEqual(payload["data"]["trigger"]["routes"], [{"targetNodeId": "call-1"}])
+        self.assertEqual(payload["data"]["trigger"]["campaignFunction"]["code"], self.TRIGGER_CODE)
+
+    def test_deleting_the_trigger_of_a_saved_campaign_fails_validation(self):
+        data = self._yaml()
+        data["nodes"] = [node for node in data["nodes"] if node["type"] != "trigger"]
+        self._write_yaml(data)
+        os.remove(os.path.join(self.folder, "functions", "trigger.py"))
+
+        success, message, commands = self.project.push_project(dry_run=True)
+
+        self.assertFalse(success)
+        self.assertEqual(commands, [])
+        self.assertIn("rename or replace the trigger rather than delete it", message)
+
+    def test_empty_campaign_passes_validation_before_and_after_its_push(self):
+        """Only a campaign that had a trigger when last synced must keep one."""
+        self._write_yaml(
+            {"name": "Follow up", "settings": {}, "nodes": []},
+            os.path.join(self.root, "outbound_campaigns", "follow_up"),
+        )
+        self.assertEqual(self.project.validate_project(), [])
+
+        success, message = self._push_for_real()
+
+        self.assertTrue(success, message)
+        self.assertEqual(self.project.validate_project(), [])
+
+    def test_empty_campaign_pulled_from_agent_studio_passes_validation(self):
+        projection = campaign_projection()
+        campaign = projection["outboundCampaigns"]["outboundCampaigns"]["entities"]["CMPGN-ONE"]
+        campaign["nodes"] = {"ids": [], "entities": {}}
+        self._pull_into_new_project(projection)
+
+        self.assertEqual(self.project.validate_project(), [])
+
+    def _projection_with(self, *extra_nodes: dict, end_label: str = "End") -> dict:
+        projection = campaign_projection(end_label=end_label)
+        campaign = projection["outboundCampaigns"]["outboundCampaigns"]["entities"]["CMPGN-ONE"]
+        for node in extra_nodes:
+            campaign["nodes"]["ids"].append(node["id"])
+            campaign["nodes"]["entities"][node["id"]] = node
+        return projection
+
+    def _pull_with_extra_end(self, *labels: str, end_label: str = "End") -> None:
+        ends = [
+            {
+                "id": f"end-{number}",
+                "position": {"x": 0, "y": 200 * (number + 1)},
+                "label": label,
+                "data": {"type": "end", "exitReason": "other", "writebackEnabled": False},
+            }
+            for number, label in enumerate(labels, 2)
+        ]
+        self._pull_into_new_project(self._projection_with(*ends, end_label=end_label))
+
+    def test_label_freed_by_a_pull_rename_is_free_before_a_create_takes_it(self):
+        self._pull_with_extra_end("end")
+        data = self._yaml()
+        self.assertEqual([node["name"] for node in data["nodes"]][-1], "end 2")
+        data["nodes"] = [node for node in data["nodes"] if node["name"] != "End"]
+        data["nodes"].append(
+            {"name": "end", "type": "end", "exit_reason": "done", "writeback_enabled": False}
+        )
+        self._node(data, "First call")["default_route"] = "end"
+        self._write_yaml(data)
+
+        commands = self._push()
+
+        self.assertEqual(
+            self._summary(commands)[:3],
+            [
+                ("outbound_campaign_delete_node", "end-1"),
+                ("outbound_campaign_update_node", "end-2"),
+                ("outbound_campaign_create_node", self._summary(commands)[2][1]),
+            ],
+        )
+        self.assertEqual(commands[1][1]["label"], "end 2")
+
+    def _respell_follow_up(self, keep_the_other: bool) -> list[tuple[str, dict]]:
+        self._pull_with_extra_end("Follow-up", end_label="Follow up")
+        data = self._yaml()
+        self.assertEqual(
+            [node["name"] for node in data["nodes"]][-2:], ["Follow up", "Follow-up 2"]
+        )
+        if not keep_the_other:
+            data["nodes"] = [node for node in data["nodes"] if node["name"] != "Follow-up 2"]
+        self._node(data, "Follow up")["name"] = "Follow-up"
+        self._node(data, "First call")["default_route"] = "Follow-up"
+        self._write_yaml(data)
+        commands = self._push()
+        return commands
+
+    def test_relabel_taking_a_deleted_node_label_goes_after_the_delete(self):
+        commands = self._respell_follow_up(keep_the_other=False)
+
+        self.assertEqual(
+            self._summary(commands),
+            [
+                ("outbound_campaign_delete_node", "end-2"),
+                ("outbound_campaign_update_node", "end-1"),
+            ],
+        )
+
+    def test_node_giving_up_a_label_is_relabelled_before_the_node_taking_it(self):
+        commands = self._respell_follow_up(keep_the_other=True)
+
+        self.assertEqual(
+            [
+                (kind, node_id, payload["label"])
+                for (kind, node_id), (_, payload) in zip(self._summary(commands), commands)
+            ],
+            [
+                ("outbound_campaign_update_node", "end-2", "Follow-up 2"),
+                ("outbound_campaign_update_node", "end-1", "Follow-up"),
+            ],
+        )
+
+    def test_nodes_giving_up_the_same_label_are_both_relabelled_first(self):
+        self._pull_with_extra_end("Follow-up", "Follow-up", end_label="Follow up")
+        data = self._yaml()
+        self.assertEqual(
+            [node["name"] for node in data["nodes"]][-3:],
+            ["Follow up", "Follow-up 2", "Follow-up 3"],
+        )
+        self._node(data, "Follow up")["name"] = "Follow-up"
+        self._node(data, "First call")["default_route"] = "Follow-up"
+        self._write_yaml(data)
+
+        summary = self._summary(self._push())
+
+        self.assertEqual(summary[-1], ("outbound_campaign_update_node", "end-1"))
+        self.assertCountEqual(
+            summary,
+            [("outbound_campaign_update_node", node_id) for node_id in ("end-1", "end-2", "end-3")],
+        )
+
+    def test_retyping_one_of_two_nodes_sharing_a_label_frees_it_first(self):
+        self._pull_with_extra_end("End")
+        data = self._yaml()
+        index = data["nodes"].index(self._node(data, "End"))
+        data["nodes"][index] = {
+            "name": "End",
+            "type": "wait",
+            "amount": 1,
+            "unit": "days",
+            "next": "End 2",
+        }
+        self._write_yaml(data)
+
+        commands = self._push()
+
+        self.assertEqual(
+            self._summary(commands)[:2],
+            [
+                ("outbound_campaign_delete_node", "end-1"),
+                ("outbound_campaign_update_node", "end-2"),
+            ],
+        )
+        self.assertEqual(commands[1][1]["label"], "End 2")
+
+    def test_changing_a_node_type_replaces_it_under_a_new_id(self):
+        """Agent Studio refuses to change a node's type, so the node is replaced."""
+        data = self._yaml()
+        index = data["nodes"].index(self._node(data, "First call"))
+        data["nodes"][index] = {
+            "name": "First call",
+            "type": "sms",
+            "function": {"name": "sms_args", "description": ""},
+            "message_template": "Hi",
+            "default_route": "End",
+        }
+        self._write_yaml(data)
+
+        commands = self._push()
+
+        summary = self._summary(commands)
+        self.assertEqual(
+            [command_type for command_type, _ in summary],
+            [
+                "outbound_campaign_delete_node",
+                "outbound_campaign_create_node",
+                "outbound_campaign_update_node",
+            ],
+        )
+        self.assertEqual(summary[0][1], "call-1")
+        new_id = summary[1][1]
+        self.assertRegex(new_id, r"^sms-[0-9a-f-]{36}$")
+        created = commands[1][1]["node"]
+        self.assertEqual(created["label"], "First call")
+        self.assertEqual(created["position"], {"y": 200.0})
+        self.assertEqual(created["sms"]["defaultRoute"], "end-1")
+        self.assertEqual(summary[2][1], "trigger-1")
+        self.assertEqual(commands[2][1]["data"]["trigger"]["routes"], [{"targetNodeId": new_id}])
+
+    def test_trigger_type_change_fails_validation(self):
+        data = self._yaml()
+        data["nodes"] = [
+            {"name": "Trigger", "type": "end", "exit_reason": "done", "writeback_enabled": False}
+            if node["name"] == "Trigger"
+            else node
+            for node in data["nodes"]
+        ]
+        self._write_yaml(data)
+        os.remove(os.path.join(self.folder, "functions", "trigger.py"))
+
+        success, error, commands = self.project.push_project(dry_run=True)
+
+        self.assertFalse(success)
+        self.assertEqual(commands, [])
+        self.assertIn("The trigger can't change type", error)
+
+    def test_folder_and_trigger_renamed_together_keep_every_id(self):
+        data = self._rename_campaign("Monthly reminders", "monthly_reminders")
+        self._node(data, "Trigger")["name"] = "Start"
+        self._write_yaml(data)
+        shutil.move(
+            os.path.join(self.folder, "functions", "trigger.py"),
+            os.path.join(self.folder, "functions", "start.py"),
+        )
+
+        commands = self._push()
+
+        self.assertEqual(
+            self._summary(commands),
+            [
+                ("outbound_campaign_update", "CMPGN-ONE"),
+                ("outbound_campaign_update_node", "trigger-1"),
+            ],
+        )
+        self.assertEqual(commands[1][1]["label"], "Start")
+
+    def test_pulled_branches_have_no_ids_in_the_file_and_status_stays_clean(self):
+        condition = {
+            "id": "condition-1",
+            "label": "Check reply",
+            "position": {"x": 0, "y": 600},
+            "data": {
+                "type": "conditional",
+                "branches": [{"id": "b-1", "variable": "confirmed", "targetNodeId": "end-1"}],
+                "defaultTargetNodeId": "end-1",
+            },
+        }
+        self._pull_into_new_project(self._projection_with(condition))
+
+        node = self._node(self._yaml(), "Check reply")
+
+        self.assertEqual(node["branches"], [{"variable": "confirmed", "next": "End"}])
+        self.assertEqual(node["default_next"], "End")
+        self.assertEqual(self.project.project_status(), ([], [], [], []))
+
+        data = self._yaml()
+        self._node(data, "Check reply")["branches"].append({"variable": "declined", "next": "End"})
+        self._write_yaml(data)
+
+        self.assertEqual(
+            self.project.project_status()[1],
+            [os.path.join(self.folder, "campaign.yaml", "nodes", "Check_reply")],
+        )
+
+    def test_pushed_branches_keep_their_ids_and_a_new_branch_gets_one(self):
+        condition = {
+            "id": "condition-1",
+            "label": "Check reply",
+            "position": {"x": 0, "y": 600},
+            "data": {
+                "type": "conditional",
+                "function": {"name": "check_reply", "description": "", "code": ""},
+                "branches": [{"id": "b-1", "variable": "confirmed", "targetNodeId": "end-1"}],
+                "defaultTargetNodeId": "end-1",
+            },
+        }
+        self._pull_into_new_project(self._projection_with(condition))
+        data = self._yaml()
+        self._node(data, "Check reply")["branches"].insert(
+            0, {"variable": "declined", "next": "End"}
+        )
+        self._write_yaml(data)
+
+        commands = self._push()
+
+        self.assertEqual(
+            self._summary(commands), [("outbound_campaign_update_node", "condition-1")]
+        )
+        declined, confirmed = commands[0][1]["data"]["conditional"]["branches"]
+        self.assertEqual(confirmed["id"], "b-1")
+        self.assertRegex(declined["id"], r"^b-[0-9a-f-]{36}$")
+
+        success, message = self._push_for_real()
+
+        self.assertTrue(success, message)
+        saved = self.project.resources[OutboundCampaignNode]["CMPGN-ONE:condition-1"]
+        pushed_ids = [branch["id"] for branch in saved.data["branches"]]
+        self.assertEqual(pushed_ids[1], "b-1")
+        self.assertEqual(self.project.project_status(), ([], [], [], []))
+        reread = OutboundCampaignNode.read_local_resource(
+            os.path.join(self.folder, "campaign.yaml", "nodes", "Check_reply"),
+            resource_id=saved.resource_id,
+            resource_name=saved.name,
+            known_data=saved.data,
+        )
+        self.assertEqual([branch["id"] for branch in reread.data["branches"]], pushed_ids)
+
+    def test_diff_shows_the_label_a_pull_replaced(self):
+        self._pull_into_new_project(campaign_projection(end_label=None))
+
+        diff = "\n".join(self.project.get_diffs().values())
+
+        self.assertIn("-name: ''", diff)
+        self.assertIn("+name: End", diff)
+
+    def test_unlabelled_node_from_pull_is_named_by_the_next_push(self):
+        """Agent Studio reports a node without a label until the name pull gave it is pushed."""
+        self._pull_into_new_project(campaign_projection(end_label=None))
+        self.assertEqual(self._node(self._yaml(), "End")["type"], "end")
+        self.project = AgentStudioProject.from_dict(self.project.to_dict(), self.root)
+
+        [(command_type, payload)] = self._push()
+
+        self.assertEqual(command_type, "outbound_campaign_update_node")
+        self.assertEqual(payload["nodeId"], "end-1")
+        self.assertEqual(payload["label"], "End")
+
+        success, message = self._push_for_real()
+
+        self.assertTrue(success, message)
+        success, message, commands = self.project.push_project(dry_run=True)
+        self.assertTrue(success)
+        self.assertEqual(message, "No changes detected")
+        self.assertEqual(commands, [])
+
+    def test_campaign_removed_remotely_with_a_local_node_fails_validation(self):
+        """A local node keeps the campaign's file, which then has nodes but no campaign."""
+        data = self._yaml()
+        self._node(data, "First call")["default_route"] = "Wait"
+        data["nodes"].append(
+            {"name": "Wait", "type": "wait", "amount": 1, "unit": "days", "next": "End"}
+        )
+        self._write_yaml(data)
+
+        conflicts, _ = self.project.pull_project(
+            projection_json={
+                "outboundCampaigns": {"outboundCampaigns": {"ids": [], "entities": {}}}
+            }
+        )
+
+        self.assertEqual(conflicts, [])
+        self.assertEqual([node["name"] for node in self._yaml()["nodes"]], ["Wait"])
+        errors = "\n".join(self.project.validate_project())
+        self.assertIn(os.path.join("outbound_campaigns", "reminders", "campaign.yaml"), errors)
+        self.assertIn("If the campaign was deleted or archived in Agent Studio", errors)
+        success, message, commands = self.project.push_project(dry_run=True)
+        self.assertFalse(success)
+        self.assertEqual(commands, [])
+        self.assertIn("Name is required.", message)
+
+    def test_new_node_is_placed_next_to_the_node_routing_to_it(self):
+        data = self._yaml()
+        self._node(data, "First call")["default_route"] = "Wait"
+        data["nodes"].append(
+            {"name": "Wait", "type": "wait", "amount": 1, "unit": "days", "next": "End"}
+        )
+        self._write_yaml(data)
+
+        create = next(payload for kind, payload in self._push() if kind.endswith("create_node"))
+
+        self.assertEqual(create["node"]["position"], {"x": 400.0, "y": 200.0})
+        self.assertEqual(create["node"]["label"], "Wait")
+
+    def test_settings_change_sends_only_the_settings(self):
+        data = self._yaml()
+        data["settings"]["daily_contact_limit"] = 5
+        self._write_yaml(data)
+
+        [(command_type, payload)] = self._push()
+
+        self.assertEqual(command_type, "outbound_campaign_update_settings")
+        self.assertEqual(payload["settings"]["dailyContactLimit"], 5)
+
+    def test_description_change_updates_the_campaign_only(self):
+        data = self._yaml()
+        data["description"] = "Monthly reminders"
+        self._write_yaml(data)
+
+        self.assertEqual(
+            self._push(),
+            [
+                (
+                    "outbound_campaign_update",
+                    {"id": "CMPGN-ONE", "name": "Reminders", "description": "Monthly reminders"},
+                )
+            ],
+        )
+
+    def test_new_campaign_is_created_then_given_settings_then_nodes(self):
+        folder = os.path.join(self.root, "outbound_campaigns", "follow_up")
+        self._write_yaml(
+            {
+                "name": "Follow up",
+                "settings": {"country": "GB"},
+                "nodes": [
+                    {
+                        "name": "Start",
+                        "type": "trigger",
+                        "function": {"name": "f", "description": ""},
+                        "routes": [{"next": "Stop"}],
+                    },
+                    {
+                        "name": "Stop",
+                        "type": "end",
+                        "exit_reason": "done",
+                        "writeback_enabled": False,
+                    },
+                ],
+            },
+            folder=folder,
+        )
+        self._write_function("start", "def f(contacts, outbound_campaign):\n    pass\n", folder)
+
+        commands = self._push()
+
+        self.assertEqual(
+            [command_type for command_type, _ in commands],
+            [
+                "outbound_campaign_create",
+                "outbound_campaign_update_settings",
+                "outbound_campaign_create_node",
+                "outbound_campaign_create_node",
+            ],
+        )
+        campaign_id = commands[0][1]["id"]
+        self.assertRegex(campaign_id, r"^CMPGN-[0-9A-F]{8}$")
+        self.assertEqual(commands[1][1]["settings"], {"country": "GB", "dailyContactLimit": 3})
+        start, stop = commands[2][1]["node"], commands[3][1]["node"]
+        self.assertEqual(start["trigger"]["routes"], [{"targetNodeId": stop["id"]}])
+        self.assertEqual(
+            start["trigger"]["campaignFunction"]["code"],
+            "def f(contacts, outbound_campaign):\n    pass\n",
+        )
+        self.assertTrue(
+            all(
+                payload.get("outboundCampaignId", campaign_id) == campaign_id
+                for _, payload in commands
+            )
+        )
+
+    def test_renamed_campaign_keeps_its_id_and_its_nodes_ids(self):
+        self._rename_campaign("Monthly reminders", "monthly_reminders")
+
+        self.assertEqual(
+            self._push(),
+            [
+                (
+                    "outbound_campaign_update",
+                    {"id": "CMPGN-ONE", "name": "Monthly reminders", "clearDescription": True},
+                )
+            ],
+        )
+
+    def test_rename_with_a_node_edit_updates_the_same_node(self):
+        data = self._rename_campaign("Monthly reminders", "monthly_reminders")
+        self._node(data, "First call")["greeting"] = "Hello"
+        self._write_yaml(data)
+
+        self.assertEqual(
+            self._summary(self._push()),
+            [
+                ("outbound_campaign_update", "CMPGN-ONE"),
+                ("outbound_campaign_update_node", "call-1"),
+            ],
+        )
+
+    def _assert_push_refused(self, message: str) -> None:
+        success, error, commands = self.project.push_project(dry_run=True)
+
+        self.assertFalse(success)
+        self.assertEqual(commands, [])
+        self.assertIn(message, error)
+        self.assertIn(message, "\n".join(self.project.validate_project()))
+
+    def test_rename_with_different_nodes_passes_validation(self):
+        """A folder rename that doesn't pair is a plain delete and create, as for flows."""
+        data = self._rename_campaign("Monthly reminders", "monthly_reminders")
+        self._node(data, "End")["name"] = "Finish"
+        self._node(data, "First call")["default_route"] = "Finish"
+        self._write_yaml(data)
+
+        self.assertEqual(self.project.validate_project(), [])
+        commands = self._push()
+        self.assertIn(("outbound_campaign_delete", {"id": "CMPGN-ONE"}), commands)
+        self.assertIn("outbound_campaign_create", [name for name, _ in commands])
+
+    def test_two_copies_of_a_removed_campaign_pass_validation(self):
+        original = self._yaml()
+        for name in ("copy_a", "copy_b"):
+            self._write_yaml(
+                {**original, "name": name}, os.path.join(self.root, "outbound_campaigns", name)
+            )
+        shutil.rmtree(self.folder)
+
+        self.assertEqual(self.project.validate_project(), [])
+
+    def test_new_campaign_beside_a_kept_one_is_created(self):
+        self._write_yaml(
+            {**self._yaml(), "name": "Other"},
+            os.path.join(self.root, "outbound_campaigns", "other"),
+        )
+
+        command_types = [command_type for command_type, _ in self._push()]
+
+        self.assertEqual(command_types.count("outbound_campaign_create"), 1)
+        self.assertNotIn("outbound_campaign_delete", command_types)
+
+    def test_settings_the_adk_does_not_know_are_kept_and_pass_validation(self):
+        projection = campaign_projection()
+        self._entity(projection)["settings"]["quietHours"] = {"start": "21:00"}
+        self._pull_into_new_project(projection)
+        data = self._yaml()
+        data["description"] = "Edited"
+        self._write_yaml(data)
+
+        self.assertEqual(self._yaml()["settings"]["quiet_hours"], {"start": "21:00"})
+        self.assertEqual(self.project.validate_project(), [])
+        self.assertEqual(
+            [command_type for command_type, _ in self._push()], ["outbound_campaign_update"]
+        )
+
+    def _pull_with_unknown_setting(self) -> dict:
+        projection = campaign_projection()
+        self._entity(projection)["settings"]["quietHours"] = {"start": "21:00"}
+        self._pull_into_new_project(projection)
+        return self._yaml()
+
+    def test_settings_change_with_settings_the_adk_does_not_know_is_refused(self):
+        for key, value in (("quietHours", {"start": "22:00"}), ("country", "GB")):
+            with self.subTest(key=key):
+                data = self._pull_with_unknown_setting()
+                data["settings"][key] = value
+                self._write_yaml(data)
+
+                self._assert_push_refused(
+                    "Settings quiet_hours can't be sent from the ADK, and a settings change "
+                    "replaces them all."
+                )
+
+    def test_settings_change_on_a_campaign_pulled_with_a_sip_trunk_passes(self):
+        projection = campaign_projection()
+        self._entity(projection)["settings"]["sipTrunkId"] = None
+        self._pull_into_new_project(projection)
+        data = self._yaml()
+        data["settings"]["country"] = "GB"
+        self._write_yaml(data)
+
+        self.assertEqual(self.project.validate_project(), [])
+
+    def test_new_campaign_with_settings_the_adk_does_not_know_is_refused(self):
+        data = self._pull_with_unknown_setting()
+        self._write_yaml(
+            {**data, "name": "Renewals"}, os.path.join(self.root, "outbound_campaigns", "renewals")
+        )
+
+        self._assert_push_refused("Settings quiet_hours can't be sent from the ADK")
+
+    def test_renamed_folder_with_settings_the_adk_does_not_know_pushes(self):
+        self._pull_with_unknown_setting()
+        self._rename_campaign("Monthly", "monthly")
+
+        self.assertEqual(self.project.validate_project(), [])
+        self.assertEqual(
+            [command_type for command_type, _ in self._push()], ["outbound_campaign_update"]
+        )
+
+    def _pull_published(self) -> None:
+        projection = campaign_projection()
+        self._entity(projection)["status"] = "active"
+        self._pull_into_new_project(projection)
+
+    def test_published_campaign_folder_removed_is_refused(self):
+        self._pull_published()
+        shutil.rmtree(self.folder)
+
+        self._assert_push_refused(
+            "'Reminders' has been published, so it can't be deleted. To retire it, run "
+            "`poly campaign pause` then `poly campaign archive`"
+        )
+
+    def test_published_campaign_folder_removed_after_a_push_is_refused(self):
+        self._pull_published()
+        data = self._yaml()
+        data["description"] = "Edited"
+        self._write_yaml(data)
+        success, message = self._push_for_real()
+        self.assertTrue(success, message)
+        self._handler_patch.stop()
+        shutil.rmtree(self.folder)
+
+        self._assert_push_refused("'Reminders' has been published, so it can't be deleted.")
+
+    def test_published_campaign_keeps_its_status_across_a_pushed_folder_rename(self):
+        self._pull_published()
+        self._rename_campaign("Monthly", "monthly")
+        success, message = self._push_for_real()
+        self.assertTrue(success, message)
+        self._handler_patch.stop()
+
+        self.assertEqual(self.project.resources[OutboundCampaign]["CMPGN-ONE"].status, "active")
+        data = self._yaml()
+        self._node(data, "Trigger")["source_type"] = "api"
+        self._write_yaml(data)
+        self._assert_push_refused(
+            "The contact source stays 'csv' once the campaign has been published."
+        )
+        shutil.rmtree(self.folder)
+        self._assert_push_refused("'Monthly' has been published, so it can't be deleted.")
+
+    def test_published_campaign_keeps_its_status_out_of_the_file(self):
+        self._pull_published()
+
+        self.assertNotIn("status", self._yaml())
+        self.assertEqual(self.project.project_status(), ([], [], [], []))
+
+    def test_published_trigger_source_type_change_is_refused(self):
+        self._pull_published()
+        data = self._yaml()
+        self._node(data, "Trigger")["source_type"] = "api"
+        self._write_yaml(data)
+
+        self._assert_push_refused(
+            "The contact source stays 'csv' once the campaign has been published."
+        )
+
+    def test_published_trigger_source_type_change_with_a_folder_rename_is_refused(self):
+        self._pull_published()
+        data = self._rename_campaign("Monthly", "monthly")
+        self._node(data, "Trigger")["source_type"] = "api"
+        self._write_yaml(data)
+        self._write_function(
+            "trigger", "def map_contacts(outbound_campaign, sync):\n    return {}\n"
+        )
+
+        self._assert_push_refused(
+            "The contact source stays 'csv' once the campaign has been published."
+        )
+
+    def test_removed_campaign_folder_deletes_just_the_campaign(self):
+        """Deleting a campaign deletes its nodes, so no node deletes are sent."""
+        shutil.rmtree(self.folder)
+
+        self.assertEqual(self._push(), [("outbound_campaign_delete", {"id": "CMPGN-ONE"})])
+
+    def _retype_first_call_to_sms(self) -> None:
+        data = self._yaml()
+        index = data["nodes"].index(self._node(data, "First call"))
+        data["nodes"][index] = {
+            "name": "First call",
+            "type": "sms",
+            "function": {"name": "sms_args", "description": ""},
+            "message_template": "Hi",
+            "default_route": "End",
+        }
+        self._write_yaml(data)
+        self._write_function(
+            "first_call", "def sms_args(outbound_contact, outbound_campaign):\n    return {}\n"
+        )
+
+    def _retype_end_to_wait(self) -> None:
+        data = self._yaml()
+        index = data["nodes"].index(self._node(data, "End"))
+        data["nodes"][index] = {
+            "name": "End",
+            "type": "wait",
+            "amount": 1,
+            "unit": "days",
+            "next": "First call",
+        }
+        self._write_yaml(data)
+
+    def _add_campaign_and_node(self) -> None:
+        data = self._yaml()
+        self._node(data, "First call")["default_route"] = "Wait"
+        data["nodes"].append(
+            {"name": "Wait", "type": "wait", "amount": 1, "unit": "days", "next": "End"}
+        )
+        self._write_yaml(data)
+        self._write_yaml(
+            {**data, "name": "Renewals"}, os.path.join(self.root, "outbound_campaigns", "renewals")
+        )
+
+    def _rename_first_call_case_only(self) -> None:
+        data = self._yaml()
+        self._node(data, "First call")["name"] = "First Call"
+        self._node(data, "Trigger")["routes"] = [{"next": "First Call"}]
+        self._write_yaml(data)
+        self._write_function(
+            "first_call", "def call_args(outbound_contact, outbound_campaign):\n    return {}\n"
+        )
+
+    def test_pushed_change_leaves_nothing_to_push(self):
+        def node_ids() -> list[str]:
+            return sorted(self.project.resources[OutboundCampaignNode])
+
+        cases = {
+            "trigger rename": (
+                lambda: self._rename_trigger("Start"),
+                lambda: self.assertEqual(
+                    self.project.resources[OutboundCampaignNode]["CMPGN-ONE:trigger-1"].name,
+                    "Start",
+                ),
+            ),
+            "type change": (
+                self._retype_end_to_wait,
+                lambda: self.assertNotIn("CMPGN-ONE:end-1", node_ids()),
+            ),
+            "folder rename": (
+                lambda: self._rename_campaign("Monthly reminders", "monthly_reminders"),
+                lambda: (
+                    self.assertEqual(list(self.project.resources[OutboundCampaign]), ["CMPGN-ONE"]),
+                    self.assertEqual(
+                        node_ids(),
+                        ["CMPGN-ONE:call-1", "CMPGN-ONE:end-1", "CMPGN-ONE:trigger-1"],
+                    ),
+                ),
+            ),
+            "new campaign and node": (
+                self._add_campaign_and_node,
+                lambda: self.assertEqual(len(self.project.resources[OutboundCampaign]), 2),
+            ),
+        }
+        for case, (change, check) in cases.items():
+            with self.subTest(case=case):
+                self.setUp()
+                change()
+
+                success, message = self._push_for_real()
+
+                self.assertTrue(success, message)
+                check()
+                self.assertEqual(self.project.project_status(), ([], [], [], []))
+
+    def test_every_node_type_round_trips_through_a_push_and_a_pull(self):
+        folder = os.path.join(self.root, "outbound_campaigns", "appointment_reminders")
+        shutil.copytree(
+            os.path.join(TEST_DIR, "outbound_campaigns", "appointment_reminders"), folder
+        )
+        data = self._yaml(folder)
+        del data["settings"]["default_variant"]
+        self._node(data, "Wait a day")["next"] = "Save rows"
+        data["nodes"].insert(
+            -1,
+            {
+                "name": "Save rows",
+                "type": "writeback",
+                "target": "csv",
+                "function": {"name": "export_rows", "description": ""},
+                "next": "Done",
+            },
+        )
+        self._write_yaml(data, folder)
+        self._write_function(
+            "save_rows",
+            "def export_rows(outbound_contacts, outbound_campaign):\n    return {}\n",
+            folder,
+        )
+        code = {
+            name: self._read("appointment_reminders", "functions", name)
+            for name in os.listdir(os.path.join(folder, "functions"))
+        }
+
+        created = {
+            next(key for key in NODE_FIELDS if key in payload["node"])
+            for command_type, payload in self._push()
+            if command_type == "outbound_campaign_create_node"
+        }
+        self.assertEqual(created, set(NODE_FIELDS))
+
+        success, message = self._push_for_real()
+        self.assertTrue(success, message)
+        self._handler_patch.stop()
+        conflicts, _ = self.project.pull_project(projection_json=self._projection_from_state())
+
+        self.assertEqual(conflicts, [])
+        self.assertEqual(self._yaml(folder), data)
+        self.assertEqual(
+            {name: self._read("appointment_reminders", "functions", name) for name in code}, code
+        )
+        self.assertEqual(self.project.project_status(), ([], [], [], []))
+        self.assertEqual(self.project.push_project(dry_run=True)[1], "No changes detected")
+
+    def test_diff_shows_yaml_and_code_changes(self):
+        data = self._yaml()
+        self._node(data, "First call")["greeting"] = "Hello"
+        self._write_yaml(data)
+        self._write_function("trigger", "def map_contacts():\n    pass\n")
+
+        diffs = "\n".join(self.project.get_diffs().values())
+
+        self.assertIn("-greeting: Hi", diffs)
+        self.assertIn("+greeting: Hello", diffs)
+        self.assertIn("+    pass", diffs)
+
+    @staticmethod
+    def _entity(projection: dict) -> dict:
+        return projection["outboundCampaigns"]["outboundCampaigns"]["entities"]["CMPGN-ONE"]
+
+    def _read(self, *parts: str) -> str:
+        with open(os.path.join(self.root, "outbound_campaigns", *parts), encoding="utf-8") as file:
+            return file.read()
+
+    def _projection_from_state(
+        self, labels: Optional[dict[str, str]] = None, names: Optional[dict[str, str]] = None
+    ) -> dict:
+        """The saved state as Agent Studio would serve it, with nodes and campaigns renamed."""
+        labels, names = labels or {}, names or {}
+        entities = {}
+        for campaign_id, campaign in self.project.resources[OutboundCampaign].items():
+            nodes = [
+                node
+                for node in self.project.resources[OutboundCampaignNode].values()
+                if node.campaign_id == campaign_id
+            ]
+            entities[campaign_id] = {
+                "id": campaign_id,
+                "name": names.get(campaign_id, campaign.name),
+                "description": campaign.description,
+                "settings": campaign.settings,
+                "nodes": {
+                    "ids": [node.node_id for node in nodes],
+                    "entities": {
+                        node.node_id: {
+                            "id": node.node_id,
+                            "label": labels.get(node.node_id, node.platform_name),
+                            "position": node.position or {"x": 0, "y": 0},
+                            "data": {
+                                **node.data,
+                                **(
+                                    {"function": {**node.data["function"], "code": node.code}}
+                                    if node.data.get("function")
+                                    else {}
+                                ),
+                            },
+                        }
+                        for node in nodes
+                    },
+                },
+                "archived": False,
+            }
+        return {
+            "outboundCampaigns": {
+                "outboundCampaigns": {"ids": list(entities), "entities": entities}
+            }
+        }
+
+    def _assert_pushed_code_survives_a_remote_rename(
+        self, folder: str, node_name: str, new_label: str
+    ) -> None:
+        """After a push, a local code edit merges into the file of a node renamed remotely."""
+        success, message = self._push_for_real()
+        self.assertTrue(success, message)
+        self._handler_patch.stop()
+        node = next(
+            node
+            for node in self.project.resources[OutboundCampaignNode].values()
+            if node.name == node_name
+        )
+        stem = resource_utils.clean_name(node_name)
+        old_path = os.path.join(self.root, "outbound_campaigns", folder, "functions", f"{stem}.py")
+        with open(old_path, encoding="utf-8") as file:
+            self.assertEqual(file.read(), node.code)
+        edited = node.code + "\n\ndef local_helper():\n    pass\n"
+        with open(old_path, "w", encoding="utf-8") as file:
+            file.write(edited)
+
+        conflicts, _ = self.project.pull_project(
+            projection_json=self._projection_from_state({node.node_id: new_label})
+        )
+
+        new_stem = resource_utils.clean_name(new_label)
+        self.assertEqual(conflicts, [])
+        self.assertFalse(os.path.exists(old_path))
+        self.assertEqual(self._read(folder, "functions", f"{new_stem}.py"), edited)
+        renamed = self.project.resources[OutboundCampaignNode][node.resource_id]
+        self.assertEqual(renamed.name, new_label)
+        self.assertEqual(renamed.code, node.code)
+        _, modified, new, deleted = self.project.project_status()
+        self.assertEqual(
+            modified,
+            [os.path.join(self.root, "outbound_campaigns", folder, "functions", f"{new_stem}.py")],
+        )
+        self.assertEqual((new, deleted), ([], []))
+
+    def test_code_follows_a_remote_rename_after_a_push(self):
+        cases = {
+            "campaign rename": (
+                lambda: self._rename_campaign("Monthly reminders", "monthly_reminders"),
+                ("monthly_reminders", "Trigger", "Begin"),
+            ),
+            "trigger rename": (
+                lambda: self._rename_trigger("Start"),
+                ("reminders", "Start", "Begin"),
+            ),
+            "retype": (self._retype_first_call_to_sms, ("reminders", "First call", "Text")),
+            "case-only rename": (
+                self._rename_first_call_case_only,
+                ("reminders", "First Call", "Second"),
+            ),
+        }
+        for case, (change, args) in cases.items():
+            with self.subTest(case=case):
+                self.setUp()
+                change()
+                self._assert_pushed_code_survives_a_remote_rename(*args)
+
+    def test_retyped_node_with_a_legacy_def_line_fails_validation(self):
+        """A retype is pushed as a create, and Agent Studio checks the def line on create."""
+        projection = campaign_projection()
+        self._entity(projection)["nodes"]["entities"]["call-1"]["data"]["function"]["code"] = (
+            "def call_args(contact):\n    return {}\n"
+        )
+        self._pull_into_new_project(projection)
+        data = self._yaml()
+        index = data["nodes"].index(self._node(data, "First call"))
+        data["nodes"][index] = {
+            "name": "First call",
+            "type": "sms",
+            "function": {"name": "call_args", "description": ""},
+            "message_template": "Hi",
+            "default_route": "End",
+        }
+        self._write_yaml(data)
+
+        success, message, commands = self.project.push_project(dry_run=True)
+
+        self.assertFalse(success)
+        self.assertEqual(commands, [])
+        self.assertIn("call_args must take exactly", message)
+
+    CALL_CODE = "def call_args(outbound_contact, outbound_campaign):\n    return {}\n"
+
+    def _pull_with_call_code(self) -> None:
+        projection = campaign_projection()
+        self._entity(projection)["nodes"]["entities"]["call-1"]["data"]["function"]["code"] = (
+            self.CALL_CODE
+        )
+        self._pull_into_new_project(projection)
+
+    def test_node_recreated_remotely_under_the_same_name_takes_its_code(self):
+        for code in (self.CALL_CODE,):
+            with self.subTest(code=code):
+                self._pull_with_call_code()
+                projection = self._projection_from_state()
+                nodes = self._entity(projection)["nodes"]
+                call = nodes["entities"].pop("call-1")
+                call["id"] = "call-2"
+                call["data"]["function"]["code"] = code
+                nodes["entities"]["call-2"] = call
+                nodes["ids"] = [
+                    node_id if node_id != "call-1" else "call-2" for node_id in nodes["ids"]
+                ]
+                nodes["entities"]["trigger-1"]["data"]["routes"] = [{"targetNodeId": "call-2"}]
+
+                conflicts, _ = self.project.pull_project(projection_json=projection)
+
+                self.assertEqual(conflicts, [])
+                self.assertEqual(self._read("reminders", "functions", "first_call.py"), code)
+                self.assertEqual(self.project.project_status(), ([], [], [], []))
+
+    def test_code_conflict_from_a_pull_is_listed_and_stops_the_push(self):
+        self._write_function("trigger", self.TRIGGER_CODE + "    # local\n")
+
+        conflicts, _ = self.project.pull_project(
+            projection_json=campaign_projection(trigger_code=self.TRIGGER_CODE + "    # remote\n")
+        )
+
+        trigger_file = os.path.join(self.folder, "functions", "trigger.py")
+        self.assertEqual(conflicts, [trigger_file])
+        self.assertEqual(self.project.project_status()[0], [trigger_file])
+        with self.assertRaises(resource_utils.MergeConflictError):
+            self.project.push_project(dry_run=True)
+
+    def test_force_pull_removes_function_files_no_node_owns(self):
+        data = self._yaml()
+        data["nodes"].append(
+            {
+                "name": "Spare",
+                "type": "end",
+                "exit_reason": "spare",
+                "writeback_enabled": False,
+                "function": {"name": "spare", "description": ""},
+            }
+        )
+        self._write_yaml(data)
+        self._write_function("spare", "def spare(outbound_contact, outbound_campaign):\n    pass\n")
+        self._write_function("stray", "x = 1\n")
+
+        self.project.pull_project(projection_json=campaign_projection(), force=True)
+
+        self.assertEqual(os.listdir(os.path.join(self.folder, "functions")), ["trigger.py"])
+        self.assertEqual(self.project.validate_project(), [])
+
+    def test_revert_by_entry_or_by_code_file_reverts_only_that(self):
+        data = self._yaml()
+        self._node(data, "Trigger")["source_type"] = "api"
+        self._write_yaml(data)
+        self._write_function("trigger", "def map_contacts(outbound_campaign, sync):\n    pass\n")
+        trigger_file = os.path.join(self.folder, "functions", "trigger.py")
+        trigger_entry = os.path.join(self.folder, "campaign.yaml", "nodes", "Trigger")
+
+        self.project.revert_changes([trigger_entry])
+
+        self.assertEqual(self._node(self._yaml(), "Trigger")["source_type"], "csv")
+        self.assertIn("sync", self._read("reminders", "functions", "trigger.py"))
+
+        self.project.revert_changes([trigger_file])
+
+        self.assertEqual(self._read("reminders", "functions", "trigger.py"), self.TRIGGER_CODE)
+        self.assertEqual(self.project.project_status(), ([], [], [], []))
+
+    def test_revert_of_everything_keeps_locally_added_nodes_and_their_code(self):
+        data = self._yaml()
+        self._node(data, "Trigger")["ingest_interval"] = "hourly"
+        data["nodes"].append(
+            {
+                "name": "Spare",
+                "type": "end",
+                "exit_reason": "spare",
+                "writeback_enabled": False,
+                "function": {"name": "spare", "description": ""},
+            }
+        )
+        self._write_yaml(data)
+        spare_code = "def spare(outbound_contact, outbound_campaign):\n    pass\n"
+        self._write_function("spare", spare_code)
+        self._write_function("trigger", self.TRIGGER_CODE + "    # local\n")
+
+        self.project.revert_changes()
+
+        self.assertNotEqual(self._node(self._yaml(), "Trigger").get("ingest_interval"), "hourly")
+        self.assertEqual(self._node(self._yaml(), "Spare")["exit_reason"], "spare")
+        self.assertEqual(self._read("reminders", "functions", "spare.py"), spare_code)
+        self.assertEqual(self._read("reminders", "functions", "trigger.py"), self.TRIGGER_CODE)
+        spare_entry = os.path.join(self.folder, "campaign.yaml", "nodes", "Spare")
+        self.assertIn(spare_entry, self.project.project_status()[2])
+
+    def test_stray_function_file_shows_as_new_and_fails_validation(self):
+        self._write_function("stray", "x = 1\n")
+        stray = os.path.join(self.folder, "functions", "stray.py")
+
+        self.assertEqual(self.project.project_status(), ([], [], [stray], []))
+        self.assertIn("+x = 1", self.project.get_diffs()[os.path.relpath(stray, self.root)])
+        self.assertIn(
+            "functions/stray.py has no node of that name",
+            "\n".join(self.project.validate_project()),
+        )
+
+    def test_format_includes_campaign_function_files(self):
+        self._write_function(
+            "trigger", "def map_contacts(contacts,outbound_campaign):\n  return {}\n"
+        )
+        trigger_file = os.path.join(self.folder, "functions", "trigger.py")
+
+        affected, errors = self.project.format_files([trigger_file])
+
+        self.assertEqual((affected, errors), ([trigger_file], []))
+        self.assertEqual(self._read("reminders", "functions", "trigger.py"), self.TRIGGER_CODE)
+
+    def _rename_locally(self, old: str, new: str) -> dict:
+        data = self._yaml()
+        self._node(data, old)["name"] = new
+        for node in data["nodes"]:
+            for key in ("default_route",):
+                if node.get(key) == old:
+                    node[key] = new
+            for route in node.get("routes") or []:
+                if route.get("next") == old:
+                    route["next"] = new
+        self._write_yaml(data)
+        old_path = os.path.join(self.folder, "functions", f"{resource_utils.clean_name(old)}.py")
+        if os.path.exists(old_path):
+            shutil.move(
+                old_path,
+                os.path.join(self.folder, "functions", f"{resource_utils.clean_name(new)}.py"),
+            )
+        return data
+
+    def test_node_renamed_alike_on_both_sides_keeps_its_code(self):
+        self._pull_with_call_code()
+        self._rename_locally("First call", "Dial")
+
+        conflicts, _ = self.project.pull_project(
+            projection_json=self._projection_from_state({"call-1": "Dial"})
+        )
+
+        self.assertEqual(conflicts, [])
+        self.assertEqual(self._read("reminders", "functions", "dial.py"), self.CALL_CODE)
+        success, message, _ = self.project.push_project(dry_run=True)
+        self.assertEqual((success, message), (True, "No changes detected"))
+
+    def test_node_renamed_alike_with_different_code_on_both_sides_conflicts(self):
+        self._pull_with_call_code()
+        self._rename_locally("First call", "Dial")
+        self._write_function("dial", self.CALL_CODE + "    # local\n")
+        projection = self._projection_from_state({"call-1": "Dial"})
+        self._entity(projection)["nodes"]["entities"]["call-1"]["data"]["function"]["code"] = (
+            self.CALL_CODE + "    # remote\n"
+        )
+
+        conflicts, _ = self.project.pull_project(projection_json=projection)
+
+        dial = os.path.join(self.folder, "functions", "dial.py")
+        self.assertIn(dial, conflicts)
+        self.assertIn("# local", self._read("reminders", "functions", "dial.py"))
+        self.assertIn("# remote", self._read("reminders", "functions", "dial.py"))
+
+    def test_node_added_on_both_sides_under_one_name_conflicts_on_its_code(self):
+        spare = {
+            "name": "Spare",
+            "type": "end",
+            "exit_reason": "spare",
+            "writeback_enabled": False,
+            "function": {"name": "spare", "description": ""},
+        }
+        data = self._yaml()
+        data["nodes"].append(spare)
+        self._write_yaml(data)
+        self._write_function("spare", "def spare(outbound_contact, outbound_campaign):\n    1\n")
+        projection = self._projection_with(
+            {
+                "id": "end-2",
+                "label": "Spare",
+                "position": {"x": 0, "y": 600},
+                "data": {
+                    "type": "end",
+                    "exitReason": "spare",
+                    "writebackEnabled": False,
+                    "function": {
+                        "name": "spare",
+                        "description": "",
+                        "code": "def spare(outbound_contact, outbound_campaign):\n    2\n",
+                    },
+                },
+            }
+        )
+
+        conflicts, _ = self.project.pull_project(projection_json=projection)
+
+        spare_file = os.path.join(self.folder, "functions", "spare.py")
+        self.assertIn(spare_file, conflicts)
+        code = self._read("reminders", "functions", "spare.py")
+        self.assertIn("    1", code)
+        self.assertIn("    2", code)
+
+    def test_format_pull_removes_the_unedited_file_of_a_removed_node(self):
+        unformatted = "def call_args(outbound_contact,outbound_campaign):\n  return {}\n"
+        projection = campaign_projection()
+        self._entity(projection)["nodes"]["entities"]["call-1"]["data"]["function"]["code"] = (
+            unformatted
+        )
+        self._pull_into_new_project(projection)
+        self._write_function("first_call", self.CALL_CODE)
+        removed = self._projection_from_state()
+        nodes = self._entity(removed)["nodes"]
+        nodes["ids"].remove("call-1")
+        nodes["entities"].pop("call-1")
+        nodes["entities"]["trigger-1"]["data"]["routes"] = []
+
+        self.project.pull_project(projection_json=removed, format=True)
+
+        self.assertEqual(os.listdir(os.path.join(self.folder, "functions")), ["trigger.py"])
+
+    def test_environment_pull_removes_function_files_no_node_owns(self):
+        self._write_function("stray", "x = 1\n")
+        incoming = deepcopy(self.project.resources)
+        with (
+            patch.object(
+                AgentStudioProject, "get_remote_resources_by_name", return_value=(incoming, [])
+            ),
+            patch.object(AgentStudioProject, "api_handler", new_callable=MagicMock),
+        ):
+            self.project.pull_project_from_env("sandbox")
+
+        self.assertEqual(os.listdir(os.path.join(self.folder, "functions")), ["trigger.py"])
+
+    def test_code_merge_by_saved_local_and_remote_code(self):
+        """Each row: saved code, local code (None: no file), remote code, then the outcome."""
+        a = "def call_args(outbound_contact, outbound_campaign):\n    return 'a'\n"
+        b = a.replace("'a'", "'b'")
+        c = a.replace("'a'", "'c'")
+        rows = [
+            (a, a, a, a, False),
+            (a, b, a, b, False),
+            (a, a, b, b, False),
+            (a, b, b, b, False),
+            (a, b, c, None, True),
+            (a, None, a, None, False),
+            (a, None, b, None, False),
+            ("", b, "", b, False),
+            ("", "", b, b, False),
+        ]
+        for saved, local, remote, expected, conflict in rows:
+            with self.subTest(saved=saved, local=local, remote=remote):
+                projection = campaign_projection()
+                call = self._entity(projection)["nodes"]["entities"]["call-1"]
+                call["data"]["function"]["code"] = saved
+                self._pull_into_new_project(projection)
+                path = os.path.join(self.folder, "functions", "first_call.py")
+                if local is None:
+                    if os.path.exists(path):
+                        os.remove(path)
+                else:
+                    self._write_function("first_call", local)
+                incoming = self._projection_from_state()
+                self._entity(incoming)["nodes"]["entities"]["call-1"]["data"]["function"][
+                    "code"
+                ] = remote
+                self._entity(incoming)["name"] = "Reminders"
+                self._entity(incoming)["description"] = "pulled"
+
+                conflicts, _ = self.project.pull_project(projection_json=incoming)
+
+                self.assertEqual(path in conflicts, conflict)
+                if expected is not None:
+                    self.assertEqual(
+                        self._read("reminders", "functions", "first_call.py"), expected
+                    )
+                elif not conflict:
+                    self.assertFalse(os.path.exists(path))
+
+    def test_force_pull_after_a_local_trigger_rename_restores_the_trigger_code(self):
+        for format in (False, True):
+            with self.subTest(format=format):
+                self._pull_into_new_project(campaign_projection())
+                self._rename_locally("Trigger", "Start")
+
+                self.project.pull_project(
+                    projection_json=campaign_projection(), force=True, format=format
+                )
+
+                self.assertEqual(os.listdir(os.path.join(self.folder, "functions")), ["trigger.py"])
+                self.assertEqual(
+                    self._read("reminders", "functions", "trigger.py"), self.TRIGGER_CODE
+                )
+                self.assertEqual(self.project.project_status(), ([], [], [], []))
+
+    def _conflict_a_topic(self) -> None:
+        topics = os.path.join(self.root, "topics")
+        os.makedirs(topics, exist_ok=True)
+        with open(os.path.join(topics, "faq.yaml"), "w", encoding="utf-8") as file:
+            file.write("<<<<<<< local\nname: a\n=======\nname: b\n>>>>>>> remote\n")
+
+    def test_revert_of_a_campaign_file_works_beside_an_unrelated_conflict(self):
+        self._conflict_a_topic()
+        self._write_function("trigger", self.TRIGGER_CODE + "    # local\n")
+        trigger_file = os.path.join(self.folder, "functions", "trigger.py")
+
+        self.project.revert_changes([trigger_file])
+
+        self.assertEqual(self._read("reminders", "functions", "trigger.py"), self.TRIGGER_CODE)
+
+    def test_revert_of_a_conflicted_function_file_restores_it(self):
+        self._write_function("trigger", "<<<<<<<\na\n=======\nb\n>>>>>>>\n")
+        trigger_file = os.path.join(self.folder, "functions", "trigger.py")
+
+        self.project.revert_changes([trigger_file])
+
+        self.assertEqual(self._read("reminders", "functions", "trigger.py"), self.TRIGGER_CODE)
+        self.assertEqual(self.project.project_status(), ([], [], [], []))
+
+    def test_remote_node_rename_carries_a_local_code_edit_to_the_new_file(self):
+        edited = self.TRIGGER_CODE + "\n\ndef helper():\n    pass\n"
+        self._write_function("trigger", edited)
+        projection = campaign_projection()
+        self._entity(projection)["nodes"]["entities"]["trigger-1"]["label"] = "Start"
+
+        conflicts, _ = self.project.pull_project(projection_json=projection)
+
+        self.assertEqual(conflicts, [])
+        self.assertEqual(self._read("reminders", "functions", "start.py"), edited)
+        self.assertFalse(os.path.exists(os.path.join(self.folder, "functions", "trigger.py")))
+
+    def test_remote_campaign_rename_carries_local_code_and_yaml_edits(self):
+        edited = self.TRIGGER_CODE + "\n\ndef helper():\n    pass\n"
+        self._write_function("trigger", edited)
+        data = self._yaml()
+        self._node(data, "First call")["greeting"] = "Hello there"
+        self._write_yaml(data)
+
+        conflicts, _ = self.project.pull_project(
+            projection_json=campaign_projection(name="Monthly")
+        )
+
+        self.assertEqual(conflicts, [])
+        self.assertFalse(os.path.exists(self.folder))
+        self.folder = os.path.join(self.root, "outbound_campaigns", "monthly")
+        self.assertEqual(self._read("monthly", "functions", "trigger.py"), edited)
+        pulled = self._yaml()
+        self.assertEqual(pulled["name"], "Monthly")
+        self.assertEqual(self._node(pulled, "First call")["greeting"], "Hello there")
+        self.assertEqual(
+            [kind for kind, _ in self._push()],
+            ["outbound_campaign_update_node", "outbound_campaign_update_node"],
+        )
+
+    def test_status_lists_a_campaign_file_left_in_conflict_by_a_pull(self):
+        data = self._yaml()
+        self._node(data, "First call")["greeting"] = "Hello there"
+        self._write_yaml(data)
+        projection = campaign_projection()
+        self._entity(projection)["nodes"]["entities"]["call-1"]["data"]["greeting"] = "Howdy"
+
+        conflicts, _ = self.project.pull_project(projection_json=projection)
+
+        campaign_file = os.path.join(self.folder, "campaign.yaml")
+        self.assertEqual(conflicts, [campaign_file])
+        self.assertIn(campaign_file, self.project.project_status()[0])
+
+    def test_function_file_edit_shows_in_status_only_as_the_file(self):
+        self._write_function("trigger", self.TRIGGER_CODE + "    # edited\n")
+
+        _, modified, new, deleted = self.project.project_status()
+
+        self.assertEqual(modified, [os.path.join(self.folder, "functions", "trigger.py")])
+        self.assertEqual((new, deleted), ([], []))
+
+    def _pull_with_a_draft_problem(self, change) -> None:
+        projection = campaign_projection()
+        change(self._entity(projection)["nodes"]["entities"])
+        other = campaign_projection(campaign_id="CMPGN-TWO", name="Renewals")
+        campaigns = projection["outboundCampaigns"]["outboundCampaigns"]
+        campaigns["ids"].append("CMPGN-TWO")
+        campaigns["entities"]["CMPGN-TWO"] = other["outboundCampaigns"]["outboundCampaigns"][
+            "entities"
+        ]["CMPGN-TWO"]
+        self._pull_into_new_project(projection)
+
+    def _edit_other_campaign_pushes(self) -> None:
+        folder = os.path.join(self.root, "outbound_campaigns", "renewals")
+        data = self._yaml(folder)
+        self._node(data, "First call")["greeting"] = "Hello"
+        self._write_yaml(data, folder)
+
+        self.assertEqual(self._summary(self._push()), [("outbound_campaign_update_node", "call-1")])
+        self._node(data, "First call")["greeting"] = "Hi"
+        self._write_yaml(data, folder)
+
+    def test_pulled_dangling_route_only_fails_when_its_routes_change(self):
+        """Agent Studio leaves routes dangling when a node is deleted."""
+
+        def dangle(nodes: dict) -> None:
+            nodes["trigger-1"]["data"]["routes"].append({"targetNodeId": "gone-1"})
+
+        self._pull_with_a_draft_problem(dangle)
+        self._edit_other_campaign_pushes()
+
+        data = self._yaml()
+        self._node(data, "Trigger")["routes"] = [{"next": "gone-1"}]
+        self._write_yaml(data)
+        success, message, _ = self.project.push_project(dry_run=True)
+
+        self.assertFalse(success)
+        self.assertIn("'gone-1' is not a node in this campaign.", message)
+
+    def test_pulled_legacy_def_line_only_fails_when_its_code_changes(self):
+        """Agent Studio checks the def line only when the code or its contract changes."""
+        legacy = "def map_contacts(rows):\n    return {}\n"
+
+        def legacy_code(nodes: dict) -> None:
+            nodes["trigger-1"]["data"]["function"]["code"] = legacy
+
+        self._pull_with_a_draft_problem(legacy_code)
+        self._edit_other_campaign_pushes()
+
+        self._write_function("trigger", legacy + "\n# edited\n")
+        success, message, _ = self.project.push_project(dry_run=True)
+
+        self.assertFalse(success)
+        self.assertIn("map_contacts must take exactly", message)
+
+    def test_remote_rename_moves_the_folder(self):
+        self.project.pull_project(projection_json=campaign_projection(name="Monthly"))
+
+        self.assertFalse(os.path.exists(self.folder))
+        moved = os.path.join(self.root, "outbound_campaigns", "monthly")
+        self.assertTrue(os.path.isfile(os.path.join(moved, "campaign.yaml")))
+        self.assertTrue(os.path.isfile(os.path.join(moved, "functions", "trigger.py")))
+        self.assertEqual(self.project.project_status(), ([], [], [], []))
+
+    def test_folder_renamed_alike_on_both_sides_merges_a_local_edit_without_a_conflict(self):
+        data = self._yaml()
+        data["name"] = "Monthly"
+        self._node(data, "First call")["greeting"] = "Hello there"
+        moved = os.path.join(self.root, "outbound_campaigns", "monthly")
+        shutil.move(self.folder, moved)
+        self._write_yaml(data, folder=moved)
+
+        conflicts, _ = self.project.pull_project(
+            projection_json=campaign_projection(name="Monthly")
+        )
+
+        self.assertEqual(conflicts, [])
+        self.assertEqual(self._node(self._yaml(moved), "First call")["greeting"], "Hello there")
+        self.assertFalse(os.path.exists(self.folder))
+
+    def test_remote_delete_removes_the_folder(self):
+        self.project.pull_project(
+            projection_json={
+                "outboundCampaigns": {"outboundCampaigns": {"ids": [], "entities": {}}}
+            }
+        )
+
+        self.assertFalse(os.path.exists(self.folder))
+        self.assertEqual(self.project.project_status(), ([], [], [], []))
+
+    def test_campaigns_with_the_same_name_are_both_pulled_and_the_rename_pushed(self):
+        """Agent Studio allows duplicate names; one must not stop the pull for the project."""
+        other = campaign_projection(campaign_id="CMPGN-TWO")["outboundCampaigns"][
+            "outboundCampaigns"
+        ]
+        projection = campaign_projection(extra_campaigns=(other["entities"]["CMPGN-TWO"],))
+
+        conflicts, _ = self.project.pull_project(projection_json=projection)
+
+        renamed = os.path.join(self.root, "outbound_campaigns", "reminders_1", "campaign.yaml")
+        self.assertEqual(conflicts, [])
+        self.assertTrue(os.path.isfile(renamed))
+        self.assertEqual(self.project.project_status()[1], [os.path.join(renamed, "campaign")])
+        update = [payload for kind, payload in self._push() if kind == "outbound_campaign_update"]
+        self.assertEqual(
+            update, [{"id": "CMPGN-TWO", "name": "Reminders (1)", "clearDescription": True}]
+        )
+        success, message = self._push_for_real()
+        self.assertTrue(success, message)
+        self.assertEqual(self.project.project_status(), ([], [], [], []))
+
+    def test_campaign_yaml_that_is_not_yaml_stops_the_push(self):
+        with open(os.path.join(self.folder, "campaign.yaml"), "w", encoding="utf-8") as file:
+            file.write("name: [unclosed\n")
+
+        with self.assertRaises(ValueError) as error:
+            self.project.push_project(dry_run=True)
+
+        self.assertIn("campaign.yaml", str(error.exception))
+
+    def test_invalid_node_list_fails_validation_before_anything_is_sent(self):
+        data = self._yaml()
+        self._write_yaml({**data, "nodes": ["Trigger", *data["nodes"][1:]]})
+
+        success, error, commands = self.project.push_project(dry_run=True)
+
+        self.assertFalse(success)
+        self.assertEqual(commands, [])
+        self.assertIn("Node 1 must be a mapping.", error)
+        self.assertIn("Node 1 must be a mapping.", "\n".join(self.project.validate_project()))
+        self.project.project_status()
+
+    def test_duplicate_node_name_is_reported_once(self):
+        data = self._yaml()
+        for duplicate in ("End", "end!"):
+            with self.subTest(duplicate=duplicate):
+                self._write_yaml(
+                    {
+                        **deepcopy(data),
+                        "nodes": [*data["nodes"], {**data["nodes"][2], "name": duplicate}],
+                    }
+                )
+
+                errors = [
+                    error
+                    for error in self.project.validate_project()
+                    if "more than once" in error or "Duplicate name" in error
+                ]
+
+                self.assertEqual(
+                    errors,
+                    [
+                        "Validation error in "
+                        f"{os.path.join('outbound_campaigns', 'reminders', 'campaign.yaml', 'campaign')}: "
+                        f"Node name '{duplicate}' is used more than once."
+                    ],
+                )
+
+    def test_function_file_left_behind_by_a_node_rename_fails_validation(self):
+        data = self._yaml()
+        self._node(data, "Trigger")["name"] = "Start"
+        self._write_yaml(data)
+
+        success, message, commands = self.project.push_project(dry_run=True)
+
+        self.assertFalse(success)
+        self.assertEqual(commands, [])
+        self.assertIn("functions/trigger.py has no node of that name", message)
+
+
+_STATUS_QUERY = {"type": "object", "properties": {"include_history": {"type": "boolean"}}}
+_BOOKING_BODY = {
+    "type": "object",
+    "required": ["customer_id"],
+    "properties": {
+        "customer_id": {"type": "string"},
+        "notes": {"type": "string", "maxLength": 500},
+    },
+    "additionalProperties": False,
+}
+_BOOKING_CREATED = {"type": "object", "properties": {"booking_id": {"type": "string"}}}
+_BOOKING_ERROR = {"type": "object", "properties": {"error": {"type": "string"}}}
+
+
+def _api_integration_projection() -> dict:
+    """One integration with two operations, shaped as the platform serves the projection.
+
+    Schemas travel as JSON text, and a request schema that is unset has no key at all.
+    """
+    return {
+        "apiIntegrations": {
+            "apiIntegrations": {
+                "ids": ["INT-1"],
+                "entities": {
+                    "INT-1": {
+                        "id": "INT-1",
+                        "name": "customer_api",
+                        "description": "Bookings",
+                        "environments": {
+                            "sandbox": {"baseUrl": "https://dev-customer.com", "authType": "basic"},
+                            "preRelease": {
+                                "baseUrl": "https://dev-customer.com",
+                                "authType": "basic",
+                            },
+                            "live": {"baseUrl": "https://customer.com", "authType": "apiKey"},
+                        },
+                        "operations": {
+                            "OP-GET": {
+                                "id": "OP-GET",
+                                "name": "get_confirmation_status",
+                                "method": "GET",
+                                "resource": "/bookings/{booking_id}/confirmation-status",
+                                "description": "Confirmation status of a booking",
+                                "headers": {"Accept": "application/json"},
+                                "requestQuerySchema": json.dumps(_STATUS_QUERY),
+                                "responseSchemas": {},
+                                "schemaSource": "observed",
+                            },
+                            "OP-POST": {
+                                "id": "OP-POST",
+                                "name": "create_booking",
+                                "method": "POST",
+                                "resource": "/bookings",
+                                "description": "",
+                                "headers": {},
+                                "requestBodySchema": json.dumps(_BOOKING_BODY),
+                                "responseSchemas": {
+                                    "201": json.dumps(_BOOKING_CREATED),
+                                    "default": json.dumps(_BOOKING_ERROR),
+                                },
+                                "schemaSource": "openapi",
+                            },
+                            "OP-DELETE": {
+                                "id": "OP-DELETE",
+                                "name": "cancel_booking",
+                                "method": "DELETE",
+                                "resource": "/bookings/{booking_id}",
+                                "description": "",
+                                "headers": {},
+                                "responseSchemas": {"204": "{}"},
+                                "schemaSource": "manual",
+                            },
+                        },
+                    }
+                },
+            }
+        }
+    }
+
+
+class ApiIntegrationSyncTest(unittest.TestCase):
+    """Pull, push and diff of an API integration's operations in a real temp project."""
+
+    def setUp(self):
+        patch.object(AgentStudioProject, "save_config").start()
+        self.addCleanup(patch.stopall)
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        self.project = AgentStudioProject(
+            region="us-1",
+            account_id="account",
+            project_id="project",
+            root_path=self.root,
+            resources={},
+            last_updated=datetime.now(),
+            branch_id="main",
+            file_structure_info={},
+        )
+        conflicts, _ = self.project.pull_project(projection_json=_api_integration_projection())
+        self.assertEqual(conflicts, [])
+        self.path = os.path.join(self.root, "config", "api_integrations.yaml")
+
+    def _yaml(self) -> dict:
+        with open(self.path, encoding="utf-8") as file:
+            return resource_utils.load_yaml(file.read())
+
+    def _write_yaml(self, data: dict) -> None:
+        with open(self.path, "w", encoding="utf-8") as file:
+            file.write(resource_utils.dump_yaml(data))
+
+    def _edit_operations(self, edit) -> None:
+        """Apply `edit(operation_dict)` to every operation in the pulled file and write it back."""
+        data = self._yaml()
+        for operation in data["api_integrations"][0]["operations"]:
+            edit(operation)
+        self._write_yaml(data)
+
+    def _operations(self) -> dict[str, dict]:
+        return {op["name"]: op for op in self._yaml()["api_integrations"][0]["operations"]}
+
+    def _push(self) -> dict[str, list]:
+        """A dry-run push, as {command type: [payload protos]}."""
+        success, message, commands = self.project.push_project(dry_run=True)
+        self.assertTrue(success, message)
+        grouped: dict[str, list] = {}
+        for command in commands:
+            grouped.setdefault(command.type, []).append(getattr(command, command.type))
+        return grouped
+
+    def test_pull_writes_description_and_headers_only_where_set(self):
+        """The pulled file carries both fields on the operation that has them and neither elsewhere."""
+        ops = self._operations()
+        self.assertEqual(
+            ops["get_confirmation_status"]["description"], "Confirmation status of a booking"
+        )
+        self.assertEqual(ops["get_confirmation_status"]["headers"], {"Accept": "application/json"})
+        self.assertNotIn("description", ops["create_booking"])
+        self.assertNotIn("headers", ops["create_booking"])
+        self.assertEqual(list(ops["get_confirmation_status"])[:2], ["name", "description"])
+
+    def test_pull_then_push_round_trips_with_no_changes(self):
+        """Pushing straight after a pull finds nothing to send."""
+        self.assertEqual(self.project.project_status(), ([], [], [], []))
+        self.assertEqual(self.project.get_diffs(), {})
+
+        success, message, commands = self.project.push_project(dry_run=True)
+
+        self.assertTrue(success)
+        self.assertEqual(message, "No changes detected")
+        self.assertEqual(commands, [])
+
+    def test_header_edit_sends_the_operation_with_all_its_headers(self):
+        """Adding a header sends one operation update carrying the whole header map."""
+
+        def add_version(op):
+            if op["name"] == "get_confirmation_status":
+                op["headers"]["X-Api-Version"] = "2024-01-01"
+
+        self._edit_operations(add_version)
+
+        [update] = self._push()["update_api_integration_operation"]
+        self.assertEqual(update.id, "OP-GET")
+        self.assertEqual(
+            dict(update.headers.entries),
+            {"Accept": "application/json", "X-Api-Version": "2024-01-01"},
+        )
+        self.assertEqual(update.description, "Confirmation status of a booking")
+
+    def test_removing_description_and_headers_sends_a_clearing_update(self):
+        """Deleting both keys sends an empty headers wrapper and an empty description."""
+
+        def drop_both(op):
+            op.pop("description", None)
+            op.pop("headers", None)
+
+        self._edit_operations(drop_both)
+
+        [update] = self._push()["update_api_integration_operation"]
+        self.assertEqual(update.id, "OP-GET")
+        self.assertTrue(update.HasField("headers"))
+        self.assertEqual(len(update.headers.entries), 0)
+        self.assertTrue(update.HasField("description"))
+        self.assertEqual(update.description, "")
+
+    def test_reserved_header_fails_push_validation(self):
+        """A header the platform would refuse stops the push locally."""
+
+        def add_authorization(op):
+            op.setdefault("headers", {})["Authorization"] = "Bearer token"
+
+        self._edit_operations(add_authorization)
+
+        success, message, commands = self.project.push_project(dry_run=True)
+
+        self.assertFalse(success)
+        self.assertIn("header 'Authorization' is set from the environment config", message)
+        self.assertEqual(commands, [])
+
+    def test_unquoted_header_value_fails_push_validation(self):
+        """`1.10` would reach the platform as "1.1", so it stops the push until quoted."""
+        with open(self.path, encoding="utf-8") as file:
+            text = file.read()
+        self.assertEqual(text.count("Accept: application/json\n"), 1)
+        with open(self.path, "w", encoding="utf-8") as file:
+            file.write(
+                text.replace(
+                    "Accept: application/json\n",
+                    "Accept: application/json\n      X-Version: 1.10\n",
+                )
+            )
+
+        success, message, commands = self.project.push_project(dry_run=True)
+
+        self.assertFalse(success)
+        self.assertIn("header 'X-Version' value must be text; quote it in YAML", message)
+        self.assertEqual(commands, [])
+
+    def test_pull_writes_schemas_as_nested_yaml_with_quoted_status_keys(self):
+        """Schemas land as mappings, status keys quoted, and only where the platform has them."""
+        ops = self._operations()
+        self.assertEqual(ops["create_booking"]["request_body_schema"], _BOOKING_BODY)
+        self.assertEqual(
+            ops["create_booking"]["response_schemas"],
+            {"201": _BOOKING_CREATED, "default": _BOOKING_ERROR},
+        )
+        self.assertEqual(ops["create_booking"]["schema_source"], "openapi")
+        self.assertNotIn("request_query_schema", ops["create_booking"])
+        self.assertEqual(ops["get_confirmation_status"]["request_query_schema"], _STATUS_QUERY)
+        self.assertEqual(ops["get_confirmation_status"]["schema_source"], "observed")
+        self.assertNotIn("request_body_schema", ops["get_confirmation_status"])
+        self.assertNotIn("response_schemas", ops["get_confirmation_status"])
+        # `manual` is the default, so the file doesn't spell it out.
+        self.assertEqual(ops["cancel_booking"]["response_schemas"], {"204": {}})
+        self.assertNotIn("schema_source", ops["cancel_booking"])
+
+        with open(self.path, encoding="utf-8") as file:
+            text = file.read()
+        self.assertIn("'201':", text)
+        self.assertNotIn('"{', text)
+
+    def test_schema_edit_sends_the_new_schema_with_its_source(self):
+        """Changing one keyword sends the operation with its full schema state and source."""
+
+        def tighten_notes(op):
+            if op["name"] == "create_booking":
+                op["request_body_schema"]["properties"]["notes"]["maxLength"] = 200
+
+        self._edit_operations(tighten_notes)
+
+        [update] = self._push()["update_api_integration_operation"]
+        self.assertEqual(update.id, "OP-POST")
+        body = json.loads(update.request_body_schema)
+        self.assertEqual(body["properties"]["notes"]["maxLength"], 200)
+        self.assertEqual(json.loads(update.response_schemas.entries["201"]), _BOOKING_CREATED)
+        self.assertEqual(update.request_query_schema, "")
+        # The label is sent as the file has it, so a writer updating its own schema keeps it.
+        self.assertEqual(update.schema_source, "openapi")
+
+    def test_removing_all_schemas_sends_a_clearing_update_without_a_source(self):
+        """Deleting every schema key sends empty values and leaves the stored source alone."""
+
+        def drop_schemas(op):
+            if op["name"] == "create_booking":
+                for key in ("request_body_schema", "response_schemas", "schema_source"):
+                    op.pop(key, None)
+
+        self._edit_operations(drop_schemas)
+
+        [update] = self._push()["update_api_integration_operation"]
+        self.assertEqual(update.id, "OP-POST")
+        self.assertEqual(update.request_body_schema, "")
+        self.assertTrue(update.HasField("response_schemas"))
+        self.assertEqual(len(update.response_schemas.entries), 0)
+        self.assertFalse(update.HasField("schema_source"))
+
+    def test_new_operation_with_a_schema_and_no_source_creates_with_the_default(self):
+        """A schema written without schema_source is created labelled as a hand edit."""
+        data = self._yaml()
+        data["api_integrations"][0]["operations"].append(
+            {
+                "name": "list_bookings",
+                "method": "GET",
+                "resource": "/bookings",
+                "response_schemas": {"200": {}},
+            }
+        )
+        self._write_yaml(data)
+
+        [create] = self._push()["create_api_integration_operation"]
+        self.assertEqual(create.name, "list_bookings")
+        self.assertEqual(dict(create.response_schemas), {"200": "{}"})
+        self.assertEqual(create.schema_source, HAND_WRITTEN_SCHEMA_SOURCE)
+
+    def test_dropping_only_the_source_relabels_with_the_default(self):
+        """Removing schema_source while keeping the schema sends the default label."""
+
+        def drop_source(op):
+            if op["name"] == "get_confirmation_status":
+                op.pop("schema_source")
+
+        self._edit_operations(drop_source)
+
+        [update] = self._push()["update_api_integration_operation"]
+        self.assertEqual(update.id, "OP-GET")
+        self.assertEqual(json.loads(update.request_query_schema), _STATUS_QUERY)
+        self.assertEqual(update.schema_source, HAND_WRITTEN_SCHEMA_SOURCE)
+
+    def test_unquoted_status_key_is_read_as_text_and_pushes_nothing(self):
+        """A hand-typed `201:` is an int to YAML; it is read as '201' and is not a change."""
+        with open(self.path, encoding="utf-8") as file:
+            text = file.read()
+        self.assertIn("'201':", text)
+        with open(self.path, "w", encoding="utf-8") as file:
+            file.write(text.replace("'201':", "201:"))
+
+        self.assertEqual(self.project.project_status(), ([], [], [], []))
+        success, message, _ = self.project.push_project(dry_run=True)
+        self.assertTrue(success)
+        self.assertEqual(message, "No changes detected")
+
+    def test_body_schema_on_get_fails_push_validation(self):
+        """A body schema the platform would refuse on a GET stops the push locally."""
+
+        def add_body(op):
+            if op["name"] == "get_confirmation_status":
+                op["request_body_schema"] = {"type": "object"}
+
+        self._edit_operations(add_body)
+
+        success, message, commands = self.project.push_project(dry_run=True)
+
+        self.assertFalse(success)
+        self.assertIn("GET requests have no body", message)
+        self.assertEqual(commands, [])
+
+
+def _handoff_destination(name: str, *, is_default: bool = False, skip_test_calls=None) -> dict:
+    state = {
+        "id": name,
+        "name": name,
+        "description": f"{name} team",
+        "active": True,
+        "isDefault": is_default,
+        "sipConfig": {"config": {"$case": "refer", "value": {"phoneNumber": "+441234567890"}}},
+        "sipHeaders": {"headers": []},
+    }
+    if skip_test_calls is not None:
+        state["skipTestCallTransfers"] = skip_test_calls
+    return state
+
+
+def _reason_outcome(case: str, value: Optional[dict] = None) -> dict:
+    return {"outcome": {"$case": case, "value": value or {}}}
+
+
+def _reason_state(reason_id: str, key: str, name: str, description: str, **outcomes) -> dict:
+    return {
+        "id": reason_id,
+        "key": key,
+        "name": name,
+        "description": description,
+        "active": True,
+        "outcomes": outcomes,
+    }
+
+
+class HandoffReasonsPullPushTest(unittest.TestCase):
+    """Reasons, the transfer message and transfer_test_calls through a real pull and push.
+
+    Each test renders a projection to files, edits config/handoffs.yaml, then dry-run pushes
+    it back against the same projection, entirely offline.
+    """
+
+    HANDOFFS = os.path.join("config", "handoffs.yaml")
+
+    @staticmethod
+    def _projection() -> dict:
+        return {
+            "specialFunctions": {
+                "startFunction": {
+                    "id": "FUNCTION-start",
+                    "name": "start_function",
+                    "description": "",
+                    "code": (
+                        "def start_function(conv: Conversation):\n"
+                        "    conv.state.caller_name = 'Sam'\n"
+                    ),
+                }
+            },
+            "variables": {
+                "variables": {"ids": ["VAR-1"], "entities": {"VAR-1": {"name": "caller_name"}}}
+            },
+            "handoff": {
+                "handoffs": {
+                    "ids": ["HANDOFF-1", "HANDOFF-2"],
+                    "entities": {
+                        "HANDOFF-1": _handoff_destination("Front desk", is_default=True),
+                        "HANDOFF-2": _handoff_destination("Billing", skip_test_calls=True),
+                    },
+                },
+                "reasons": {
+                    "ids": ["REASON-1", "REASON-2", "REASON-3"],
+                    "entities": {
+                        "REASON-1": _reason_state(
+                            "REASON-1",
+                            "BILLING",
+                            "Billing dispute",
+                            "The caller disputes a charge.",
+                            call=_reason_outcome(
+                                "transfer",
+                                {"destinationId": "HANDOFF-2", "wording": "One moment."},
+                            ),
+                            chat=_reason_outcome(
+                                "message", {"message": "Point them to the billing page."}
+                            ),
+                        ),
+                        "REASON-2": _reason_state(
+                            "REASON-2",
+                            "SPEAK_TO",
+                            "Speak to a person",
+                            "The caller asks for a person.",
+                            call=_reason_outcome("transfer", {"destinationId": "HANDOFF-1"}),
+                            chat=_reason_outcome("notOffered"),
+                        ),
+                        "REASON-3": _reason_state(
+                            "REASON-3",
+                            "OPENING_HOURS",
+                            "Opening hours",
+                            "The caller asks when you are open.",
+                            call=_reason_outcome(
+                                "message", {"message": "Open 9 to 5, {{vrbl:VAR-1}}."}
+                            ),
+                        ),
+                    },
+                },
+                "settings": {"callTransferMessage": "One moment, {{vrbl:VAR-1}}."},
+            },
+        }
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        self.addCleanup(MultiResourceYamlResource._file_cache.clear)
+        config = {"region": "dev", "account_id": "dummy", "project_id": "dummy"}
+        with open(os.path.join(self.root, "project.yaml"), "w", encoding="utf-8") as f:
+            f.write(resource_utils.dump_yaml({**config, "branch_id": "main"}))
+        self.projection = self._projection()
+
+    def _pull(self) -> dict:
+        project = AgentStudioProject.from_file_path(self.root)
+        conflicts, _ = project.pull_project(projection_json=self.projection, force=True)
+        self.assertEqual(conflicts, [])
+        MultiResourceYamlResource._file_cache.clear()
+        return self._read()
+
+    def _read(self) -> dict:
+        with open(os.path.join(self.root, self.HANDOFFS), encoding="utf-8") as f:
+            return resource_utils.load_yaml(f.read()) or {}
+
+    def _write(self, data: dict) -> None:
+        with open(os.path.join(self.root, self.HANDOFFS), "w", encoding="utf-8") as f:
+            f.write(resource_utils.dump_yaml(data))
+        MultiResourceYamlResource._file_cache.clear()
+
+    def _push(self) -> tuple[bool, str, list[Command]]:
+        project = AgentStudioProject.from_file_path(self.root)
+        return project.push_project(projection_json=self.projection, dry_run=True)
+
+    def _edit_and_push(self, change) -> list[Command]:
+        data = self._pull()
+        change(data)
+        self._write(data)
+        success, message, commands = self._push()
+        self.assertTrue(success, message)
+        return commands
+
+    def test_pull_writes_destinations_reasons_and_message_by_name(self):
+        """Destinations and variables appear by name, and test-call transfers only when off."""
+        data = self._pull()
+        self.assertEqual(list(data), ["handoffs", "reasons", "transfer_message"])
+        front_desk, billing = data["handoffs"]
+        self.assertNotIn("transfer_test_calls", front_desk)
+        self.assertIs(billing["transfer_test_calls"], False)
+        self.assertEqual(
+            data["reasons"][0],
+            {
+                "name": "Billing dispute",
+                "key": "BILLING",
+                "description": "The caller disputes a charge.",
+                "call": {"transfer_to": "Billing", "wording": "One moment."},
+                "chat": {"message": "Point them to the billing page."},
+            },
+        )
+        self.assertEqual(data["reasons"][1]["call"], {"transfer_to": "Front desk"})
+        self.assertEqual(data["reasons"][1]["chat"], "not_offered")
+        self.assertEqual(data["reasons"][2]["call"], {"message": "Open 9 to 5, {{vrbl:caller_name}}."})
+        self.assertNotIn("chat", data["reasons"][2])
+        self.assertEqual(data["transfer_message"], {"call": "One moment, {{vrbl:caller_name}}."})
+
+    def test_pull_then_push_changes_nothing(self):
+        """A pulled file pushes back with no commands."""
+        self._pull()
+        success, message, commands = self._push()
+        self.assertTrue(success, message)
+        self.assertEqual(commands, [])
+
+    def test_project_without_reasons_writes_no_reasons(self):
+        """No reasons and no message on the platform means neither section in the file."""
+        del self.projection["handoff"]["reasons"]
+        del self.projection["handoff"]["settings"]
+        self.projection["handoff"]["handoffs"]["entities"]["HANDOFF-2"].pop(
+            "skipTestCallTransfers"
+        )
+        data = self._pull()
+        self.assertEqual(list(data), ["handoffs"])
+        self.assertTrue(all("transfer_test_calls" not in h for h in data["handoffs"]))
+
+    def test_missing_sections_delete_the_reasons_and_unset_the_message(self):
+        """A file without `reasons` or `transfer_message` has none, like any other resource."""
+
+        def drop(data):
+            del data["reasons"]
+            del data["transfer_message"]
+
+        commands = self._edit_and_push(drop)
+        self.assertEqual(
+            sorted(c.handoff_reason_delete.id for c in commands if c.type == "handoff_reason_delete"),
+            ["REASON-1", "REASON-2", "REASON-3"],
+        )
+        (unset,) = [c for c in commands if c.type == "handoff_settings_set_transfer_message"]
+        self.assertFalse(unset.handoff_settings_set_transfer_message.HasField("message"))
+
+    def test_transfer_test_calls_round_trips(self):
+        """Turning test-call transfers off and on updates each destination."""
+
+        def flip(data):
+            data["handoffs"][0]["transfer_test_calls"] = False
+            del data["handoffs"][1]["transfer_test_calls"]
+
+        commands = self._edit_and_push(flip)
+        updates = {c.handoff_update.id: c.handoff_update for c in commands}
+        self.assertIs(updates["HANDOFF-1"].skip_test_call_transfers, True)
+        self.assertIs(updates["HANDOFF-2"].skip_test_call_transfers, False)
+
+    def test_new_reason_and_destination_in_one_push(self):
+        """A reason can transfer to a destination created in the same push."""
+
+        def add(data):
+            data["handoffs"].append(
+                {
+                    "name": "Sales",
+                    "description": "Sales team",
+                    "is_default": False,
+                    "sip_config": {"method": "bye"},
+                }
+            )
+            data["reasons"].append(
+                {
+                    "name": "Buy something",
+                    "description": "The caller wants to buy.",
+                    "call": {"transfer_to": "Sales", "wording": "Hold on, {{vrbl:caller_name}}."},
+                    "chat": "not_offered",
+                }
+            )
+
+        commands = self._edit_and_push(add)
+        self.assertEqual([c.type for c in commands], ["handoff_create", "handoff_reason_create"])
+        create = commands[1].handoff_reason_create
+        self.assertEqual(create.outcomes.call.transfer.destination_id, commands[0].handoff_create.id)
+        self.assertEqual(create.outcomes.call.transfer.wording, "Hold on, {{vrbl:VAR-1}}.")
+        self.assertTrue(create.outcomes.chat.HasField("not_offered"))
+        self.assertFalse(create.HasField("key"))
+
+    def test_unknown_variable_stops_the_push(self):
+        """A `{{vrbl:}}` the project doesn't have fails validation before anything is sent."""
+        data = self._pull()
+        data["reasons"][0]["call"]["wording"] = "Hold on, {{vrbl:nobody}}."
+        self._write(data)
+        success, message, commands = self._push()
+        self.assertFalse(success)
+        self.assertIn("invalid references", message)
+        self.assertEqual(commands, [])
+
+    def test_edited_reason_and_message_are_updated(self):
+        """Changes to a reason and the message are sent as updates."""
+
+        def edit(data):
+            data["reasons"][0]["description"] = "The caller disputes a charge on their bill."
+            data["reasons"][0]["call"] = {"transfer_to": "Front desk"}
+            data["transfer_message"]["call"] = ""
+
+        commands = self._edit_and_push(edit)
+        by_type = {c.type: c for c in commands}
+        self.assertEqual(
+            set(by_type), {"handoff_reason_update", "handoff_settings_set_transfer_message"}
+        )
+        update = by_type["handoff_reason_update"].handoff_reason_update
+        self.assertEqual(update.id, "REASON-1")
+        self.assertEqual(update.description, "The caller disputes a charge on their bill.")
+        self.assertEqual(update.outcomes.call.transfer.destination_id, "HANDOFF-1")
+        self.assertFalse(update.outcomes.call.transfer.HasField("wording"))
+        message = by_type["handoff_settings_set_transfer_message"]
+        self.assertEqual(message.handoff_settings_set_transfer_message.message, "")
+        self.assertTrue(message.handoff_settings_set_transfer_message.HasField("message"))
+
+    def test_reasons_are_deleted_before_their_destination(self):
+        """The platform refuses to delete a destination a reason still transfers to."""
+
+        def remove(data):
+            del data["handoffs"][1]
+            data["reasons"] = [r for r in data["reasons"] if r["name"] != "Billing dispute"]
+
+        commands = self._edit_and_push(remove)
+        self.assertEqual([c.type for c in commands], ["handoff_reason_delete", "handoff_delete"])
+        self.assertEqual(commands[0].handoff_reason_delete.id, "REASON-1")
+        self.assertEqual(commands[1].handoff_delete.id, "HANDOFF-2")
+
+    def test_deleting_a_destination_a_reason_uses_fails_validation(self):
+        """A reason left pointing at a removed destination is caught locally."""
+        commands_data = self._pull()
+        del commands_data["handoffs"][1]
+        self._write(commands_data)
+        success, message, commands = self._push()
+        self.assertFalse(success)
+        self.assertIn("not a destination", message)
+        self.assertEqual(commands, [])
+
+    def test_renamed_reason_is_replaced_and_keeps_its_key(self):
+        """A rename is a delete and a create; the create carries the key from the file."""
+        commands = self._edit_and_push(
+            lambda data: data["reasons"][1].update(name="Talk to a human")
+        )
+        self.assertEqual(
+            [c.type for c in commands], ["handoff_reason_delete", "handoff_reason_create"]
+        )
+        self.assertEqual(commands[0].handoff_reason_delete.id, "REASON-2")
+        self.assertEqual(commands[1].handoff_reason_create.name, "Talk to a human")
+        self.assertEqual(commands[1].handoff_reason_create.key, "SPEAK_TO")
+
+    def test_pull_keeps_a_reason_whose_destination_is_gone(self):
+        """The platform's id is written as-is: a pull then push sends nothing, validate flags it."""
+        reason = self.projection["handoff"]["reasons"]["entities"]["REASON-1"]
+        reason["outcomes"]["call"]["outcome"]["value"]["destinationId"] = "HANDOFF-GONE"
+        data = self._pull()
+        self.assertEqual(data["reasons"][0]["call"]["transfer_to"], "HANDOFF-GONE")
+        success, message, commands = self._push()
+        self.assertTrue(success, message)
+        self.assertEqual(commands, [])
+        errors = AgentStudioProject.from_file_path(self.root).validate_project()
+        self.assertTrue(any("HANDOFF-GONE" in e and "not a destination" in e for e in errors))
 
 
 if __name__ == "__main__":

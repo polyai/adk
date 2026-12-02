@@ -26,6 +26,7 @@ from poly.cli_commands.shared import (
     read_project_config,
     resolve_branch_id,
 )
+from poly.handlers.platform_api import PlatformAPIError
 from poly.output.json_output import json_print
 from poly.project import DeploymentMode
 from poly.resources.resource_utils import contains_merge_conflict
@@ -110,6 +111,19 @@ def _auto_merge_resolution(path: list[str], merged_value: str) -> dict[str, Any]
     return {"path": path, "value": merged_value, "strategy": "theirs"}
 
 
+def _parent_branch_name(branches: dict[str, dict[str, Any]], branch_name: Optional[str]) -> str:
+    """Name of the branch that ``branch_name`` merges into and syncs from.
+
+    That is ``main`` unless the branch was made from another branch. A parent that is
+    not in ``branches`` (as returned by ``get_branches()``) also gives ``main``.
+    """
+    parent_branch_id = branches.get(branch_name, {}).get("parentBranchId") or None
+    return next(
+        (name for name, meta in branches.items() if meta.get("branchId") == parent_branch_id),
+        "main",
+    )
+
+
 def _build_branch_name_lookup(project: Any, archived: list[dict[str, Any]]) -> dict[str, str]:
     """Map branch ids to branch names, for displaying archived branches' parents.
 
@@ -134,7 +148,7 @@ def _build_branch_name_lookup(project: Any, archived: list[dict[str, Any]]) -> d
 
     try:
         _, active = project.get_branches()
-    except ValueError:
+    except (ValueError, PlatformAPIError):
         # The parent column is cosmetic — degrade to showing raw ids rather than
         # failing the whole listing.
         return names
@@ -272,6 +286,31 @@ class BranchCommand(BaseCommand):
             help="Force switch to a different branch and discard changes.",
         )
         branch_switch_parser.add_argument(
+            "--keep-files",
+            action="store_true",
+            help=(
+                "Switch without pulling: keep the project files as they are, so the next "
+                "'poly push' sends them to this branch."
+            ),
+        )
+        branch_switch_parser.add_argument(
+            "--create",
+            "-c",
+            action="store_true",
+            help=(
+                "Create the branch if it doesn't exist, from the current branch "
+                "(or --from), as 'poly branch create' does."
+            ),
+        )
+        branch_switch_parser.add_argument(
+            "--from",
+            type=str,
+            default=None,
+            dest="source_branch",
+            metavar="BRANCH",
+            help="With --create, create a missing branch from this branch.",
+        ).completer = cls._branch_name_completer
+        branch_switch_parser.add_argument(
             "--from-projection",
             type=str,
             metavar="JSON|-",
@@ -377,6 +416,11 @@ class BranchCommand(BaseCommand):
             "-f",
             action="store_true",
             help="Skip the confirmation prompt when merging into main deploys to a live environment.",
+        )
+        branch_merge_parser.add_argument(
+            "--acknowledge-experiment",
+            action="store_true",
+            help="Allow merging into main, which deploys to live, while an experiment is running.",
         )
         branch_merge_parser.set_defaults(branch_subcommand="merge")
 
@@ -524,6 +568,9 @@ class BranchCommand(BaseCommand):
                 args.json,
                 output_json_projection=args.output_json_projection,
                 from_projection=args.from_projection,
+                keep_files=args.keep_files,
+                create=args.create,
+                source_branch=args.source_branch,
             )
 
         elif args.branch_subcommand == "current":
@@ -534,7 +581,13 @@ class BranchCommand(BaseCommand):
 
         elif args.branch_subcommand == "merge":
             cls.branch_merge(
-                args.path, args.message, args.json, args.interactive, args.resolutions, args.force
+                args.path,
+                args.message,
+                args.json,
+                args.interactive,
+                args.resolutions,
+                args.force,
+                args.acknowledge_experiment,
             )
 
         elif args.branch_subcommand == "sync":
@@ -624,7 +677,9 @@ class BranchCommand(BaseCommand):
         source_branch: str = None,
     ) -> None:
         """Create a new branch in the Agent Studio project."""
-        from poly.output.console import error, success, warning
+        from rich.markup import escape
+
+        from poly.output.console import error, plain, success, warning
 
         project = load_project(base_path, output_json=output_json)
 
@@ -657,7 +712,7 @@ class BranchCommand(BaseCommand):
             base_branch_name = project.get_current_branch()
         try:
             new_branch_id = project.create_branch(branch_name, source_branch_name=source_branch)
-        except ValueError as e:
+        except (ValueError, PlatformAPIError) as e:
             if output_json:
                 json_print({"success": False, "error": str(e)})
             else:
@@ -689,12 +744,16 @@ class BranchCommand(BaseCommand):
         if env in ["pre-release", "live"]:
             project.pull_project_from_env(env=env, format=False)
             success(f"Pulled {project.account_id}/{project.project_id}")
-            project.push_project(
+            push_ok, output, _ = project.push_project(
                 force=True,
                 skip_validation=True,
                 dry_run=False,
                 format=False,
             )
+            if not push_ok:
+                error(f"Failed to push the {env} state to '{branch_name}'.")
+                plain(escape(output))
+                sys.exit(1)
 
     @classmethod
     def branch_switch(
@@ -706,6 +765,9 @@ class BranchCommand(BaseCommand):
         output_json: bool = False,
         output_json_projection: bool = False,
         from_projection: str = None,
+        keep_files: bool = False,
+        create: bool = False,
+        source_branch: str = None,
     ) -> None:
         """Switch to a different branch in the Agent Studio project."""
         import questionary
@@ -767,18 +829,29 @@ class BranchCommand(BaseCommand):
                 def on_save(current: int, total: int) -> None:
                     status.update(f"[info]Saving resources ({current}/{total})...[/info]")
 
-            switch_ok, projection = project.switch_branch(
-                branch_name,
-                force=force,
-                format=format,
-                projection_json=projection_json,
-                on_save=on_save,
-            )
+            try:
+                created = create and branch_name not in project.get_branches()[1]
+                switch_ok, projection = project.switch_branch(
+                    branch_name,
+                    force=force,
+                    format=format,
+                    projection_json=projection_json,
+                    on_save=on_save,
+                    keep_files=keep_files,
+                    create=create,
+                    source_branch_name=source_branch,
+                )
+            except (ValueError, PlatformAPIError) as e:
+                if output_json or output_json_projection:
+                    json_print({"success": False, "error": str(e)})
+                    sys.exit(1)
+                raise
 
         if output_json or output_json_projection:
             json_output = {
                 "success": switch_ok,
                 "branch_name": branch_name,
+                "created": created,
             }
             if output_json_projection:
                 json_output["projection"] = projection
@@ -788,7 +861,12 @@ class BranchCommand(BaseCommand):
             return
 
         if switch_ok:
-            success(f"Switched to branch '{branch_name}'.")
+            if created:
+                success(f"Created branch '{branch_name}' and switched to it.")
+            else:
+                success(f"Switched to branch '{branch_name}'.")
+            if keep_files:
+                plain(f"Kept local files. Run 'poly push' to send them to '{branch_name}'.")
         else:
             error(f"Failed to switch to branch '{branch_name}'.")
             sys.exit(1)
@@ -862,7 +940,7 @@ class BranchCommand(BaseCommand):
                     json_print({"success": False, "message": msg})
                 else:
                     error(msg)
-                return
+                sys.exit(1)
             if not output_json:
                 confirmed = questionary.confirm(
                     f"Delete branch '{branch_name}'?", default=False
@@ -872,7 +950,7 @@ class BranchCommand(BaseCommand):
                     return
             try:
                 deleted = project.delete_branch(branch_name)
-            except ValueError as e:
+            except (ValueError, PlatformAPIError) as e:
                 if output_json:
                     json_print({"success": False, "message": str(e)})
                 else:
@@ -890,6 +968,8 @@ class BranchCommand(BaseCommand):
                         info("Switched to branch 'main'.")
                 else:
                     error(f"Failed to delete branch '{branch_name}'.")
+            if not deleted:
+                sys.exit(1)
             return
 
         if not deletable:
@@ -943,26 +1023,33 @@ class BranchCommand(BaseCommand):
                 else:
                     if not output_json:
                         error(f"Failed to delete branch '{name}'.")
-            except ValueError as e:
+            except (ValueError, PlatformAPIError) as e:
                 if not output_json:
                     error(str(e))
 
         if output_json:
-            result = {"success": deleted_count > 0, "deleted": deleted_count}
+            result = {"success": deleted_count == len(selected), "deleted": deleted_count}
             if current_branch_deleted:
                 result["switched_to"] = "main"
             json_print(result)
         else:
             if deleted_count:
                 success(f"Deleted {deleted_count} branch(es).")
+        if deleted_count < len(selected):
+            sys.exit(1)
 
     @staticmethod
     def _merge_interactively(
         conflicts: list[dict[str, Any]],
         existing_resolutions: dict[str, dict[str, Any]],
         branch_display_name: str = "",
+        parent_display_name: str = "main",
     ) -> list[dict[str, Any]]:
-        """Resolve merge conflicts with questionary; expects API conflicts optionally enriched."""
+        """Resolve merge or sync conflicts with questionary (API conflicts, optionally enriched).
+
+        ``parent_display_name`` names the other side (``ours``): the branch merged into or
+        synced from, which is ``main`` unless the branch was made from another branch.
+        """
         import questionary
 
         from poly.output.console import (
@@ -975,6 +1062,7 @@ class BranchCommand(BaseCommand):
         resolutions: list[dict[str, Any]] = []
         index_in_resource: dict[str, int] = {}
         branch_label = branch_display_name or "current branch"
+        parent_label = parent_display_name or "main"
 
         def _is_heavy_content(c: dict[str, Any]) -> bool:
             # Whole-resource conflicts are rendered as a field-level diff, which
@@ -1016,7 +1104,8 @@ class BranchCommand(BaseCommand):
                 base_value=conflict.get("baseValue", ""),
                 branch_label=branch_label,
                 branch_value=conflict.get("theirsValue", ""),
-                main_value=conflict.get("oursValue", ""),
+                parent_label=parent_label,
+                parent_value=conflict.get("oursValue", ""),
                 existing_resolution=existing_resolution,
             )
 
@@ -1035,7 +1124,7 @@ class BranchCommand(BaseCommand):
                 choices.append({"name": "Accept auto-merge", "value": "merged"})
             choices.extend(
                 [
-                    {"name": "Use main", "value": "ours"},
+                    {"name": f"Use parent — {parent_label}", "value": "ours"},
                     {"name": f"Use branch — {branch_label}", "value": "theirs"},
                     {"name": "Use original (base)", "value": "base"},
                 ]
@@ -1122,6 +1211,7 @@ class BranchCommand(BaseCommand):
         interactive: bool = False,
         resolutions_file: str = None,
         force: bool = False,
+        acknowledge_experiment: bool = False,
     ):
         """Merge the current branch into main, with optional conflict resolutions."""
         import questionary
@@ -1167,12 +1257,7 @@ class BranchCommand(BaseCommand):
         project = load_project(base_path, output_json=output_json)
 
         current_branch_name, branches = project.get_branches()
-        current_branch_meta = branches.get(current_branch_name, {})
-        parent_branch_id = current_branch_meta.get("parentBranchId") or None
-        parent_branch_name = next(
-            (name for name, meta in branches.items() if meta.get("branchId") == parent_branch_id),
-            "main",
-        )
+        parent_branch_name = _parent_branch_name(branches, current_branch_name)
 
         if parent_branch_name == "main" and (
             message is None or (isinstance(message, str) and not message.strip())
@@ -1196,14 +1281,26 @@ class BranchCommand(BaseCommand):
                 success(f"Branch '{current_branch_name}' merged successfully.")
             info(f"Switched to '{parent_branch_name}' branch after merge.")
 
-        if is_live_deploy:
-            if not output_json and not force:
+        if is_live_deploy and not output_json and not force:
+            # As in Studio's publish dialog, confirming here acknowledges a running experiment.
+            experiment = (
+                project.get_active_experiment()
+                if project.experiments_enabled and not acknowledge_experiment
+                else {}
+            )
+            if experiment:
+                warning(
+                    f"Experiment '{experiment['name']}' is running. Merging into 'main' "
+                    "updates the live version it compares against, which may affect its result."
+                )
+                prompt = "Deploy to live while the experiment is running?"
+            else:
                 warning("Merging into 'main' will deploy changes into live environment")
-                if not questionary.confirm(
-                    "Confirm Deployment?", default=False, auto_enter=False
-                ).ask():
-                    warning("Aborted.")
-                    sys.exit(0)
+                prompt = "Confirm Deployment?"
+            if not questionary.confirm(prompt, default=False, auto_enter=False).ask():
+                warning("Aborted.")
+                sys.exit(0)
+            acknowledge_experiment = acknowledge_experiment or bool(experiment)
 
         ctx = (
             console.status(
@@ -1214,7 +1311,9 @@ class BranchCommand(BaseCommand):
         )
         with ctx:
             merge_success, conflicts, errors = project.merge_branch(
-                message=message, conflict_resolutions=file_resolutions
+                message=message,
+                conflict_resolutions=file_resolutions,
+                acknowledge_active_experiment=acknowledge_experiment,
             )
 
         if output_json:
@@ -1269,7 +1368,7 @@ class BranchCommand(BaseCommand):
         }
         while True:
             resolutions = cls._merge_interactively(
-                enriched, existing_resolutions, current_branch_name
+                enriched, existing_resolutions, current_branch_name, parent_branch_name
             )
             if not resolutions:
                 warning("No resolutions provided. Exiting.")
@@ -1281,7 +1380,9 @@ class BranchCommand(BaseCommand):
             )
             with ctx2:
                 merge_success, conflicts, errors = project.merge_branch(
-                    message=message, conflict_resolutions=resolutions
+                    message=message,
+                    conflict_resolutions=resolutions,
+                    acknowledge_active_experiment=acknowledge_experiment,
                 )
             if merge_success:
                 _report_merge_success()
@@ -1327,7 +1428,7 @@ class BranchCommand(BaseCommand):
 
         try:
             diffs = project.diff_branch(branch_name=branch_name, file_paths=files)
-        except ValueError as e:
+        except (ValueError, PlatformAPIError) as e:
             if output_json:
                 json_print({"success": False, "error": str(e)})
             else:
@@ -1367,7 +1468,7 @@ class BranchCommand(BaseCommand):
 
         try:
             diffs = project.diff_branch(branch_name=branch_name, file_paths=files)
-        except ValueError as e:
+        except (ValueError, PlatformAPIError) as e:
             if output_json:
                 json_print({"success": False, "error": str(e)})
             else:
@@ -1376,7 +1477,7 @@ class BranchCommand(BaseCommand):
 
         if not diffs:
             if output_json:
-                json_print({"success": False, "message": "No changes to review."})
+                json_print({"success": True, "message": "No changes to review."})
             else:
                 plain("[muted]No changes detected on this branch.[/muted]")
             return
@@ -1407,11 +1508,13 @@ class BranchCommand(BaseCommand):
                 json_print({"success": False, "message": f"GitHub API error: {e}"})
             else:
                 error(f"GitHub API error: {e}")
+            sys.exit(1)
         except OSError as e:
             if output_json:
                 json_print({"success": False, "message": str(e)})
             else:
                 error(str(e))
+            sys.exit(1)
 
     @classmethod
     def branch_status(
@@ -1443,7 +1546,7 @@ class BranchCommand(BaseCommand):
             new_files, modified_files, deleted_files = project.branch_status(
                 branch_name=branch_name
             )
-        except ValueError as e:
+        except (ValueError, PlatformAPIError) as e:
             if output_json:
                 json_print({"success": False, "error": str(e)})
             else:
@@ -1593,8 +1696,13 @@ class BranchCommand(BaseCommand):
         existing_resolutions = {
             os.sep.join(r["path"]): r for r in (file_resolutions or []) if "path" in r
         }
+        # Only the prompt needs the parent's name, so a sync without conflicts skips the lookup.
+        _, branches = project.get_branches()
+        parent_branch_name = _parent_branch_name(branches, branch_name)
         while True:
-            resolutions = cls._merge_interactively(enriched, existing_resolutions, branch_name)
+            resolutions = cls._merge_interactively(
+                enriched, existing_resolutions, branch_name, parent_branch_name
+            )
             if not resolutions:
                 warning("No resolutions provided. Exiting.")
                 sys.exit(1)
@@ -1661,7 +1769,7 @@ class BranchCommand(BaseCommand):
                 )
             else:
                 warning("No current branch found. Please specify a branch name.")
-            return
+            sys.exit(1)
 
         branch_id = resolve_branch_id(branches, branch_name)
         if not branch_id:
@@ -1669,7 +1777,7 @@ class BranchCommand(BaseCommand):
                 json_print({"success": False, "error": f"Branch '{branch_name}' does not exist."})
             else:
                 warning(f"Branch '{branch_name}' does not exist.")
-            return
+            sys.exit(1)
 
         history = project.get_branch_history(branch_id)
         if limit is not None:
@@ -1707,18 +1815,19 @@ class BranchCommand(BaseCommand):
                 )
             else:
                 warning("Current branch doesn't exist. Create a new branch before renaming.")
-            return
+            sys.exit(1)
 
         if current_branch == "main":
             if output_json:
                 json_print({"success": False, "error": "Cannot rename the main branch."})
             else:
                 error("Cannot rename the main branch.")
-            return
+            sys.exit(1)
 
         if not new_branch_name:
             if output_json:
                 json_print({"success": False, "error": "No new branch name provided."})
+                sys.exit(1)
             else:
                 new_branch_name = input("Enter the new name for the current branch: ").strip()
                 if not new_branch_name:
@@ -1727,7 +1836,7 @@ class BranchCommand(BaseCommand):
 
         try:
             renamed = project.rename_branch(new_branch_name)
-        except ValueError as e:
+        except (ValueError, PlatformAPIError) as e:
             if output_json:
                 json_print({"success": False, "error": str(e)})
             else:
@@ -1747,6 +1856,8 @@ class BranchCommand(BaseCommand):
                 success(f"Renamed branch '{current_branch}' to '{new_branch_name}'.")
             else:
                 error(f"Failed to rename branch '{current_branch}' to '{new_branch_name}'.")
+        if not renamed:
+            sys.exit(1)
 
     @classmethod
     def branch_restore(
@@ -1810,18 +1921,19 @@ class BranchCommand(BaseCommand):
             selected_branch = branch_by_label[selected]
             try:
                 restored = project.restore_branch(selected_branch["branchId"])
-            except ValueError as e:
+            except (ValueError, PlatformAPIError) as e:
                 error(str(e))
                 sys.exit(1)
             if restored:
                 success(f"Branch '{selected_branch.get('name', '—')}' restored.")
             else:
                 error("Failed to restore selected branch.")
+                sys.exit(1)
             return
 
         try:
             restored = project.restore_branch(branch_id)
-        except ValueError as e:
+        except (ValueError, PlatformAPIError) as e:
             if output_json:
                 json_print({"success": False, "error": str(e)})
             else:
@@ -1835,6 +1947,8 @@ class BranchCommand(BaseCommand):
                 success(f"Branch '{branch_id}' restored.")
             else:
                 error(f"Failed to restore branch '{branch_id}'.")
+        if not restored:
+            sys.exit(1)
 
     @classmethod
     def branch_tag(
@@ -1860,6 +1974,8 @@ class BranchCommand(BaseCommand):
                 )
             else:
                 error("Failed to tag the current branch.")
+        if not tagged:
+            sys.exit(1)
 
     @classmethod
     def branch_untag(
@@ -1885,3 +2001,5 @@ class BranchCommand(BaseCommand):
                 )
             else:
                 error("Failed to remove tag from the current branch.")
+        if not untagged:
+            sys.exit(1)

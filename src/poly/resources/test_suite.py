@@ -3,8 +3,11 @@
 Copyright PolyAI Limited
 """
 
+import json
 import logging
+import math
 import os
+import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from typing import Any, Optional
@@ -25,6 +28,7 @@ from poly.handlers.protobuf.testing_pb2 import (
     Delete_TestCase,
     DeleteTestCaseApiOperationMock,
     PromptAssertion,
+    SetTestCaseAgentMemory,
     SetTestCaseAssertions,
     SetTestCaseIntegrationAttributes,
     SetTestCaseSipHeaders,
@@ -56,7 +60,34 @@ INTERNAL_TO_CHANNEL = {
 CHANNEL_TO_INTERNAL = {v: k for k, v in INTERNAL_TO_CHANNEL.items()}
 
 
-ALLOWED_TYPES = ["string", "integer", "number", "boolean"]
+ALLOWED_TYPES = ["string", "integer", "float", "boolean"]
+
+# Value types accepted in YAML under another name than the one Agent Studio stores.
+VALUE_TYPE_ALIASES = {"number": "float"}
+
+ALLOWED_ASSERTION_TYPES = ["equals", "any"]
+
+# Tools the platform gives every agent, which a test can assert like a project function.
+# `builtin_handoff` is how the agent hands off when the project has handoff reasons.
+PLATFORM_TOOL_NAMES = frozenset({"builtin_handoff"})
+
+_INTEGER_PATTERN = re.compile(r"-?[0-9]+")
+
+
+def _reads_as_value_type(expected_value: str, value_type: str) -> bool:
+    """Whether an expected value reads as its value type."""
+    text = expected_value.strip()
+    if value_type == "integer":
+        return bool(_INTEGER_PATTERN.fullmatch(text))
+    if value_type == "float":
+        try:
+            return math.isfinite(float(text))
+        except ValueError:
+            return False
+    if value_type == "boolean":
+        return text in ("true", "false")
+    return True
+
 
 SIMULATED_AT_HINT = "an ISO 8601 datetime, e.g. 2026-01-15T09:30:00Z"
 
@@ -65,8 +96,8 @@ def parse_simulated_at(value: str | datetime | None) -> Optional[datetime]:
     """Parse a test clock value into a UTC datetime, or None when unset.
 
     Accepts an ISO 8601 string (the platform projection format) or a datetime
-    (ruamel parses unquoted YAML timestamps into one). Naive datetimes are
-    assumed to be UTC.
+    (the fallback YAML loader reads unquoted timestamps as one). Naive datetimes
+    are assumed to be UTC.
     """
     if value is None or value == "":
         return None
@@ -93,12 +124,33 @@ def format_simulated_at(value: Optional[datetime]) -> Optional[str]:
     return value.isoformat().replace("+00:00", "Z")
 
 
+def format_simulated_at_for_api(value: Optional[str]) -> str:
+    """Render a test clock value as Agent Studio stores it: UTC, with milliseconds.
+
+    Agent Studio reads the value back from its snapshots in this form
+    (2026-01-15T09:30:00.000Z), so sending it the same way keeps a branch's
+    state identical whether it is rebuilt from history or loaded from a
+    snapshot. An empty string is the explicit "clear" signal.
+    """
+    parsed = parse_simulated_at(value)
+    if parsed is None:
+        return ""
+    return parsed.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
 @dataclass
 class FunctionCallArgumentAssertion:
     parameter_name: str
     expected_value: str
     value_type: str
     assertion_type: str = "equals"
+
+    def __post_init__(self):
+        # The projection and YAML can hold a bool or number here; the proto field is a string.
+        if self.expected_value is not None and not isinstance(self.expected_value, str):
+            self.expected_value = json.dumps(self.expected_value)
+        if isinstance(self.value_type, str):
+            self.value_type = VALUE_TYPE_ALIASES.get(self.value_type, self.value_type)
 
     def to_yaml_dict(self) -> dict:
         return {
@@ -186,9 +238,9 @@ class TestCaseAssertion(SubResource):
         if self.prompts:
             response["prompt_assertions"] = self.prompts
         if self.function_calls:
+            # Kept in list order: the test runner expects the calls in this order.
             response["function_call_assertions"] = [
-                function_call.to_yaml_dict()
-                for function_call in sorted(self.function_calls, key=lambda call: call.name)
+                function_call.to_yaml_dict() for function_call in self.function_calls
             ]
         return response
 
@@ -316,11 +368,11 @@ def _normalise_attribute(value: Any) -> Any:
     return value
 
 
-def _validate_attribute_value(value: Any, path: str) -> None:
+def _validate_attribute_value(value: Any, path: str, label: str = "Integration attribute") -> None:
     """Reject values a google.protobuf.Struct cannot carry.
 
-    YAML types unquoted scalars, so `expiry: 2026-08-12` becomes a
-    `datetime.date` and `Struct.update` fails with a bare
+    The fallback YAML loader types unquoted dates, so `expiry: 2026-08-12`
+    becomes a `datetime.date` and `Struct.update` fails with a bare
     `ValueError: Unexpected type` naming neither the key nor the file. The
     wire format is JSON, exactly as in the UI, where the type picker offers
     string, number, boolean and JSON and nothing else.
@@ -329,23 +381,23 @@ def _validate_attribute_value(value: Any, path: str) -> None:
         for key, item in value.items():
             if not isinstance(key, str):
                 raise ValueError(
-                    f"Integration attribute key {path}.{key!r} must be text — "
+                    f"{label} key {path}.{key!r} must be text — "
                     f"quote it to stop YAML reading it as {type(key).__name__}"
                 )
-            _validate_attribute_value(item, f"{path}.{key}")
+            _validate_attribute_value(item, f"{path}.{key}", label)
         return
     if isinstance(value, list):
         for index, item in enumerate(value):
-            _validate_attribute_value(item, f"{path}[{index}]")
+            _validate_attribute_value(item, f"{path}[{index}]", label)
         return
     if isinstance(value, (date, datetime)):
         raise ValueError(
-            f"Integration attribute '{path}' is a {type(value).__name__}, which the agent "
+            f"{label} '{path}' is a {type(value).__name__}, which the agent "
             f"cannot receive — quote it to send it as text: '{value.isoformat()}'"
         )
     if value is not None and not isinstance(value, (str, int, float, bool)):
         raise ValueError(
-            f"Integration attribute '{path}' is a {type(value).__name__}; "
+            f"{label} '{path}' is a {type(value).__name__}; "
             "only text, numbers, true/false, lists and nested maps are supported"
         )
 
@@ -387,27 +439,103 @@ class TestCaseIntegrationAttributes(SubResource):
         raise NotImplementedError("Test Case Integration Attributes cannot be deleted")
 
 
-def _python_to_value(data: Any) -> Value:
-    """Convert an arbitrary JSON-compatible python value into a google.protobuf.Value.
-
-    `Struct.__setitem__` already knows how to encode any JSON-compatible python
-    value (including nested dicts/lists) into a Value — wrapping it in a
-    throwaway Struct reuses that instead of hand-rolling the encoding.
-    """
-    wrapper = Struct()
-    wrapper["value"] = data
-    value = Value()
-    value.CopyFrom(wrapper.fields["value"])
-    return value
-
-
 @dataclass
+class TestCaseAgentMemory(SubResource):
+    """Dataclass representing the mock Agent Memory profile on a test case.
+
+    `None` is not mocked, so the run reads whatever is stored for the caller. `{}` is a
+    first-time caller with nothing on file. The two must stay distinct end to end.
+    """
+
+    __test__ = False
+
+    memory: Optional[dict[str, Any]] = None
+
+    @property
+    def command_type(self) -> str:
+        return "test_case_agent_memory"
+
+    @property
+    def update_command_type(self) -> str:
+        return "set_test_case_agent_memory"
+
+    def to_yaml_dict(self) -> Optional[dict]:
+        return None if self.memory is None else _normalise_attribute(self.memory)
+
+    def build_update_proto(self) -> SetTestCaseAgentMemory:
+        proto = SetTestCaseAgentMemory(id=self.resource_id)
+        if self.memory is not None:
+            # SetInParent marks the field present even for `{}`; an unset field clears the mock.
+            proto.agent_memory.SetInParent()
+            proto.agent_memory.update(self.memory)
+        return proto
+
+    def build_create_proto(self) -> None:
+        raise NotImplementedError("Test Case Agent Memory cannot be created")
+
+    def build_delete_proto(self) -> None:
+        raise NotImplementedError("Test Case Agent Memory cannot be deleted")
+
+
+def _body_text(body: Any) -> str:
+    """The response text a mock body is sent as.
+
+    Sent as text, not as a google.protobuf.Value: a Value holds every number as a
+    double, so `2` and `2.0` would arrive identical. Text bodies pass through to
+    the function untouched, so its `r.json()` sees exactly what was written.
+    """
+    return body if isinstance(body, str) else json.dumps(body)
+
+
+def _parse_body(body: Any) -> Any:
+    """Read a body stored as text back into the structure it was written as.
+
+    Text that isn't JSON, or is a JSON string or null, stays as written.
+    """
+    if not isinstance(body, str):
+        return body
+    try:
+        parsed = json.loads(body)
+    except ValueError:
+        return body
+    return body if parsed is None or isinstance(parsed, str) else parsed
+
+
+def _same_json(left: Any, right: Any) -> bool:
+    """Equality that tells `2` from `2.0`, and `1` from `true`, unlike `==`."""
+    if type(left) is not type(right):
+        return False
+    if isinstance(left, dict):
+        return left.keys() == right.keys() and all(
+            _same_json(value, right[key]) for key, value in left.items()
+        )
+    if isinstance(left, list):
+        return len(left) == len(right) and all(map(_same_json, left, right))
+    return left == right
+
+
+@dataclass(eq=False)
 class ApiResponse:
-    """A single mocked API response: status, body, and headers."""
+    """A single mocked API response: status, body, and headers.
+
+    `legacy_body` marks a body the platform holds in its old non-text form, which
+    lost int vs float, so the next push rewrites it as text.
+    """
 
     status: int = 200
     body: Any = None
     headers: dict[str, str] = field(default_factory=dict)
+    legacy_body: bool = False
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, ApiResponse):
+            return NotImplemented
+        return (
+            self.status == other.status
+            and self.headers == other.headers
+            and self.legacy_body == other.legacy_body
+            and _same_json(self.body, other.body)
+        )
 
     def to_yaml_dict(self) -> dict:
         response: dict[str, Any] = {"status": self.status}
@@ -423,11 +551,11 @@ class ApiResponse:
             "headers": {str(key): _header_value(value) for key, value in self.headers.items()},
         }
         if self.body is not None:
-            kwargs["body"] = _python_to_value(self.body)
+            kwargs["body"] = Value(string_value=_body_text(self.body))
         return ApiResponseProto(**kwargs)
 
     @classmethod
-    def from_dict(cls, data: dict | None) -> "ApiResponse":
+    def from_dict(cls, data: dict | None, from_projection: bool = False) -> "ApiResponse":
         data = data or {}
         if not isinstance(data, dict):
             raise ValueError(
@@ -440,14 +568,15 @@ class ApiResponse:
                 f"'respond.headers' must be a mapping of header name to value, "
                 f"got {type(headers).__name__}: {headers!r}"
             )
-        # Mirrors _normalise_attribute: a body pushed through google.protobuf.Value
-        # (a double) reads a pushed int back as a float, producing a spurious
-        # diff on the next pull. Folding integral floats back to int here
-        # keeps a pull-after-push round trip stable.
+        body = data.get("body")
+        legacy_body = bool(data.get("legacy_body")) or (
+            from_projection and not isinstance(body, (str, type(None)))
+        )
         return cls(
             status=data.get("status", 200),
-            body=_normalise_attribute(data.get("body")),
+            body=_parse_body(body),
             headers=dict(headers),
+            legacy_body=legacy_body,
         )
 
 
@@ -477,14 +606,17 @@ class ApiResponseRule:
         return ApiResponseRuleProto(**kwargs)
 
     @classmethod
-    def from_dict(cls, data: dict | None) -> "ApiResponseRule":
+    def from_dict(cls, data: dict | None, from_projection: bool = False) -> "ApiResponseRule":
         data = data or {}
         if not isinstance(data, dict):
             raise ValueError(
                 f"Response rule must be a mapping with 'respond' (and optional 'repeat'), "
                 f"got {type(data).__name__}: {data!r}"
             )
-        return cls(respond=ApiResponse.from_dict(data.get("respond")), repeat=data.get("repeat"))
+        return cls(
+            respond=ApiResponse.from_dict(data.get("respond"), from_projection),
+            repeat=data.get("repeat"),
+        )
 
 
 @dataclass
@@ -516,7 +648,9 @@ class TestCaseApiMocks:
         }
 
     @classmethod
-    def from_dict(cls, data: dict[str, dict[str, list[dict]]] | None) -> "TestCaseApiMocks":
+    def from_dict(
+        cls, data: dict[str, dict[str, list[dict]]] | None, from_projection: bool = False
+    ) -> "TestCaseApiMocks":
         data = data or {}
         if not isinstance(data, dict):
             raise ValueError(
@@ -542,13 +676,22 @@ class TestCaseApiMocks:
                 parsed_rules = []
                 for index, rule in enumerate(rules):
                     try:
-                        parsed_rules.append(ApiResponseRule.from_dict(rule))
+                        parsed_rules.append(ApiResponseRule.from_dict(rule, from_projection))
                     except ValueError as exc:
                         raise ValueError(
                             f"api_mocks.{integration_name}.{operation_name}[{index}]: {exc}"
                         ) from exc
                 mocks[integration_name][operation_name] = parsed_rules
         return cls(mocks=mocks)
+
+    def has_legacy_body(self) -> bool:
+        """Whether any response body is still held in the platform's old non-text form."""
+        return any(
+            rule.respond.legacy_body
+            for operations in self.mocks.values()
+            for rules in operations.values()
+            for rule in rules
+        )
 
     def validate(self, known_integrations: set[str]) -> None:
         """Validate the mocked API responses.
@@ -561,12 +704,12 @@ class TestCaseApiMocks:
         trusted here the same way the platform trusts them when cascading renames.
         """
         for integration_name, operations in self.mocks.items():
-            if not integration_name:
+            if utils.is_blank(integration_name):
                 raise ValueError("API mock integration name cannot be empty.")
             if known_integrations and integration_name not in known_integrations:
                 raise ValueError(f"Unknown API integration in mocks: '{integration_name}'.")
             for operation_name, rules in operations.items():
-                if not operation_name:
+                if utils.is_blank(operation_name):
                     raise ValueError(
                         f"API mock for integration '{integration_name}' has an empty "
                         "operation name."
@@ -670,6 +813,7 @@ class TestCase(YamlResource):
     sip_headers: "TestCaseSipHeaders" = None
     integration_attributes: "TestCaseIntegrationAttributes" = None
     api_mocks: "TestCaseApiMocks" = None
+    agent_memory: "TestCaseAgentMemory" = None
 
     @classmethod
     def from_projection(cls, projection: dict) -> dict[str, "TestCase"]:
@@ -733,7 +877,15 @@ class TestCase(YamlResource):
             # integrations/operations/responses wrapper is only the protobuf wire
             # shape used internally between agent-stream's backend and its own
             # store; it never reaches the projection.
-            api_mocks = TestCaseApiMocks.from_dict(test_case_data.get("apiMocks"))
+            api_mocks = TestCaseApiMocks.from_dict(
+                test_case_data.get("apiMocks"), from_projection=True
+            )
+            # Not `or {}`: null is "not mocked" and {} is a first-time caller.
+            agent_memory = TestCaseAgentMemory(
+                resource_id=test_case_id,
+                name="agent_memory",
+                memory=test_case_data.get("agentMemory"),
+            )
             test_cases[test_case_id] = cls(
                 resource_id=test_case_id,
                 name=test_case_data.get("name", ""),
@@ -748,6 +900,7 @@ class TestCase(YamlResource):
                 sip_headers=sip_headers,
                 integration_attributes=integration_attributes,
                 api_mocks=api_mocks,
+                agent_memory=agent_memory,
             )
         return test_cases
 
@@ -767,6 +920,7 @@ class TestCase(YamlResource):
         sip_headers: "TestCaseSipHeaders | dict | None" = None,
         integration_attributes: "TestCaseIntegrationAttributes | dict | None" = None,
         api_mocks: "TestCaseApiMocks | dict | None" = None,
+        agent_memory: "TestCaseAgentMemory | dict | None" = None,
     ):
         self.resource_id = resource_id
         self.name = name
@@ -814,11 +968,24 @@ class TestCase(YamlResource):
             self.api_mocks = TestCaseApiMocks.from_dict(api_mocks.get("mocks", api_mocks))
         else:
             self.api_mocks = TestCaseApiMocks()
+        # A dict here is a status-file TestCaseAgentMemory, never the memory itself.
+        if isinstance(agent_memory, TestCaseAgentMemory):
+            self.agent_memory = agent_memory
+        elif isinstance(agent_memory, dict):
+            self.agent_memory = TestCaseAgentMemory(**agent_memory)
+        else:
+            self.agent_memory = TestCaseAgentMemory(resource_id=resource_id, name="agent_memory")
 
     @property
     def file_path(self) -> str:
         file_name = f"{utils.clean_name(self.name)}.yaml"
         return os.path.join("test_suite", file_name)
+
+    def compute_hash(self) -> str:
+        # Push only diffs files whose hash changed. A pulled case with an old-format
+        # body hashes apart from its unchanged YAML, so the next push rewrites it as text.
+        content_hash = super().compute_hash()
+        return f"{content_hash}:legacy-body" if self.api_mocks.has_legacy_body() else content_hash
 
     def to_yaml_dict(self) -> dict:
         output = {
@@ -847,6 +1014,10 @@ class TestCase(YamlResource):
 
         if mocks := self.api_mocks.to_yaml_dict():
             output["api_mocks"] = mocks
+
+        # Written whenever mocked, `{}` included: absent and `{}` mean different callers.
+        if (memory := self.agent_memory.to_yaml_dict()) is not None:
+            output["agent_memory"] = memory
 
         if assert_dict := self.assertions.to_yaml_dict():
             output.update(assert_dict)
@@ -894,6 +1065,11 @@ class TestCase(YamlResource):
             attributes=yaml_dict.get("integration_attributes") or {},
         )
         test_case_api_mocks = TestCaseApiMocks.from_dict(yaml_dict.get("api_mocks"))
+        test_case_agent_memory = TestCaseAgentMemory(
+            resource_id=resource_id,
+            name="agent_memory",
+            memory=yaml_dict.get("agent_memory"),
+        )
 
         channel = yaml_dict.get("channel")
         return cls(
@@ -910,6 +1086,7 @@ class TestCase(YamlResource):
             sip_headers=test_case_sip_headers,
             integration_attributes=test_case_integration_attributes,
             api_mocks=test_case_api_mocks,
+            agent_memory=test_case_agent_memory,
         )
 
     @classmethod
@@ -918,15 +1095,9 @@ class TestCase(YamlResource):
     ) -> dict:
         """Return the pretty dictionary."""
         if variant_id := d.get("variant"):
-            variant_name = next(
-                (
-                    resource.resource_name
-                    for resource in resource_mappings or []
-                    if resource.resource_id == variant_id and resource.resource_type == Variant
-                ),
-                variant_id,
+            d["variant"] = (
+                utils.resource_name_for_id(variant_id, Variant, resource_mappings) or variant_id
             )
-            d["variant"] = variant_name
         return d
 
     @classmethod
@@ -941,15 +1112,9 @@ class TestCase(YamlResource):
             yaml_dict, resource_mappings=resource_mappings, **kwargs
         )
         if variant_name := yaml_dict.get("variant"):
-            variant_id = next(
-                (
-                    resource.resource_id
-                    for resource in resource_mappings or []
-                    if resource.resource_name == variant_name and resource.resource_type == Variant
-                ),
-                variant_name,
+            yaml_dict["variant"] = (
+                utils.resource_id_for_name(variant_name, Variant, resource_mappings) or variant_name
             )
-            yaml_dict["variant"] = variant_id
         return yaml_dict
 
     @classmethod
@@ -990,7 +1155,7 @@ class TestCase(YamlResource):
             raise ValueError(f"Invalid channel: {self.channel}")
 
         # Prompt exists
-        if not self.scenario:
+        if utils.is_blank(self.scenario):
             raise ValueError("Scenario is required")
 
         if not self.language:
@@ -1007,16 +1172,13 @@ class TestCase(YamlResource):
                 f"Available languages: {sorted(configured_languages)}"
             )
 
+        duplicate_tags = sorted({tag for tag in self.tags.tags if self.tags.tags.count(tag) > 1})
+        if duplicate_tags:
+            raise ValueError(f"Duplicate tags: {duplicate_tags}")
+
         # Variant is valid if exists
         if self.variant:
-            if not next(
-                (
-                    resource
-                    for resource in resource_mappings or []
-                    if resource.resource_id == self.variant and resource.resource_type == Variant
-                ),
-                None,
-            ):
+            if utils.resource_name_for_id(self.variant, Variant, resource_mappings) is None:
                 raise ValueError(f"Variant {self.variant} not found")
 
         # An unquoted number is the easy mistake here, and a silent one: YAML
@@ -1033,6 +1195,15 @@ class TestCase(YamlResource):
         # Integration attributes carry JSON types through to the agent
         _validate_attribute_value(self.integration_attributes.attributes, "integration_attributes")
 
+        memory = self.agent_memory.memory
+        if memory is not None:
+            if not isinstance(memory, dict):
+                raise ValueError(
+                    f"agent_memory must be a mapping of field name to value, got "
+                    f"{type(memory).__name__} — use `agent_memory: {{}}` for a first-time caller"
+                )
+            _validate_attribute_value(memory, "agent_memory", "Agent memory field")
+
         # API mocks: integration must exist (when the project's integrations are known).
         known_integrations = {
             m.resource_name for m in resource_mappings or [] if m.resource_type is ApiIntegration
@@ -1048,12 +1219,34 @@ class TestCase(YamlResource):
         for function_call in self.assertions.function_calls:
             if not function_call.name:
                 raise ValueError("Function call assertion must have a name")
-            if known_functions and function_call.name not in known_functions:
+            if (
+                known_functions
+                and function_call.name not in known_functions
+                and function_call.name not in PLATFORM_TOOL_NAMES
+            ):
                 raise ValueError(f"Unknown function in assertion: {function_call.name}")
             for argument in function_call.arguments:
                 if argument.value_type not in ALLOWED_TYPES:
                     raise ValueError(
                         f"Invalid value type for function call assertion argument: {argument.value_type}"
+                    )
+                if argument.assertion_type not in ALLOWED_ASSERTION_TYPES:
+                    raise ValueError(
+                        "Invalid assertion type for function call assertion argument: "
+                        f"{argument.assertion_type}"
+                    )
+                # An unset expected value is allowed; Agent Studio only rejects a blank one.
+                if argument.expected_value is None:
+                    continue
+                if utils.is_blank(argument.expected_value):
+                    raise ValueError(
+                        "Expected value cannot be blank for function call assertion argument: "
+                        f"{argument.parameter_name}"
+                    )
+                if not _reads_as_value_type(argument.expected_value, argument.value_type):
+                    raise ValueError(
+                        f"Expected value '{argument.expected_value}' for function call assertion "
+                        f"argument '{argument.parameter_name}' is not a valid {argument.value_type}"
                     )
 
     def _diff_api_mocks(
@@ -1125,6 +1318,9 @@ class TestCase(YamlResource):
                 updated.append(self.sip_headers)
             if self.integration_attributes.attributes:
                 updated.append(self.integration_attributes)
+            # A new case starts with agentMemory null, so push `{}` too.
+            if self.agent_memory.memory is not None:
+                updated.append(self.agent_memory)
             mock_updates, mock_deletes = self._diff_api_mocks({})
         else:
             if old_resource.assertions != self.assertions:
@@ -1136,6 +1332,8 @@ class TestCase(YamlResource):
                 updated.append(self.sip_headers)
             if old_resource.integration_attributes != self.integration_attributes:
                 updated.append(self.integration_attributes)
+            if old_resource.agent_memory.memory != self.agent_memory.memory:
+                updated.append(self.agent_memory)
             mock_updates, mock_deletes = self._diff_api_mocks(old_resource.api_mocks.mocks)
 
         updated.extend(mock_updates)
@@ -1158,7 +1356,7 @@ class TestCase(YamlResource):
             caller_number=self.caller_number or "",
             # Empty string is the explicit "clear" signal, as for caller_number and
             # variant_id — an omitted optional field reads as "no update" platform-side.
-            simulated_at=self.simulated_at or "",
+            simulated_at=format_simulated_at_for_api(self.simulated_at),
         )
 
     def build_update_proto(self) -> Update_TestCase:
@@ -1172,7 +1370,7 @@ class TestCase(YamlResource):
             caller_number=self.caller_number or "",
             # Empty string is the explicit "clear" signal, as for caller_number and
             # variant_id — an omitted optional field reads as "no update" platform-side.
-            simulated_at=self.simulated_at or "",
+            simulated_at=format_simulated_at_for_api(self.simulated_at),
         )
 
     def build_delete_proto(self) -> Delete_TestCase:

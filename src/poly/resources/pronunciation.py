@@ -6,6 +6,7 @@ Copyright PolyAI Limited
 import logging
 import os
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 from typing import ClassVar, Optional
 
 import poly.resources.resource_utils as utils
@@ -18,7 +19,6 @@ from poly.resources.resource import (
     MultiResourceYamlResource,
     ResourceMapping,
     _parse_multi_resource_path,
-    _strip_strings,
     register_resource,
 )
 
@@ -61,19 +61,23 @@ class Pronunciation(MultiResourceYamlResource):
 
     @classmethod
     def from_projection(cls, projection: dict) -> dict[str, "Pronunciation"]:
-        """Parse pronunciations from a projection dict."""
+        """Parse pronunciations from a projection dict, in the order the agent applies them."""
         pronunciations = {}
-        index = 0
-        pronunciations_projection = (
-            projection.get("pronunciations", {}).get("pronunciations", {}).get("entities", {})
-        )
+        section = projection.get("pronunciations", {}).get("pronunciations", {})
+        pronunciations_projection = section.get("entities", {})
         if "pronunciations" not in projection or any(
             "regex" not in p for p in pronunciations_projection.values()
         ):
             logger.debug("No read access to pronunciations - they will not be pulled.")
             return {}
 
-        for pronunciation_id, pronunciation_data in pronunciations_projection.items():
+        # `ids` is kept in position order; `entities` is in creation order.
+        ordered_ids = [i for i in section.get("ids", []) if i in pronunciations_projection]
+        listed = set(ordered_ids)
+        ordered_ids += [i for i in pronunciations_projection if i not in listed]
+
+        for index, pronunciation_id in enumerate(ordered_ids):
+            pronunciation_data = pronunciations_projection[pronunciation_id]
             pronunciations[pronunciation_id] = cls(
                 resource_id=pronunciation_id,
                 name=pronunciation_data.get("name", ""),
@@ -84,8 +88,38 @@ class Pronunciation(MultiResourceYamlResource):
                 description=pronunciation_data.get("description", ""),
                 position=index,
             )
-            index += 1
         return pronunciations
+
+    @staticmethod
+    def match_pulled(
+        pulled: list["Pronunciation"], local: list["Pronunciation"]
+    ) -> list[Optional[str]]:
+        """Return, for each local rule, the id of the pulled rule it is, or None for a new rule.
+
+        Both lists are in list order. They are aligned by content, the way a line diff aligns
+        lines, so inserting, deleting or moving a rule leaves every other rule matched to
+        itself. In a run of changed rules, edited rules take the ids of the pulled rules they
+        replace, in order. A rule that only moved keeps the id of the pulled rule with its
+        content.
+        """
+        pulled_keys = [rule.compute_hash() for rule in pulled]
+        local_keys = [rule.compute_hash() for rule in local]
+        matches: list[Optional[str]] = [None] * len(local)
+        unmatched: list[int] = []
+        opcodes = SequenceMatcher(None, pulled_keys, local_keys, autojunk=False).get_opcodes()
+        for tag, i1, i2, j1, j2 in opcodes:
+            paired = min(i2 - i1, j2 - j1) if tag in ("equal", "replace") else 0
+            for offset in range(paired):
+                matches[j1 + offset] = pulled[i1 + offset].resource_id
+            unmatched.extend(range(i1 + paired, i2))
+
+        moved: dict[str, list[str]] = {}
+        for i in unmatched:
+            moved.setdefault(pulled_keys[i], []).append(pulled[i].resource_id)
+        for j, key in enumerate(local_keys):
+            if matches[j] is None and moved.get(key):
+                matches[j] = moved[key].pop(0)
+        return matches
 
     @property
     def file_path(self) -> str:
@@ -131,22 +165,26 @@ class Pronunciation(MultiResourceYamlResource):
         """Return the pretty dictionary."""
         return d
 
+    @staticmethod
+    def _item_at(yaml_list: list, resource_clean_name: str) -> Optional[dict]:
+        """Return the rule at the index named by the path, or None when out of range."""
+        if not yaml_list:
+            return None
+        index = int(resource_clean_name)
+        return yaml_list[index] if 0 <= index < len(yaml_list) else None
+
     @classmethod
     def read_from_file(cls, file_path: str) -> str:
         true_file_path, segments = _parse_multi_resource_path(file_path)
         top_level_name = segments[0]
         resource_clean_name = segments[-1]
         top_level_yaml_dict = cls._get_top_level_data(true_file_path)
-        # list() preserves document order from the YAML file
-        yaml_list = list(top_level_yaml_dict.get(top_level_name, []))
+        yaml_list = top_level_yaml_dict.get(top_level_name, [])
 
         if not isinstance(yaml_list, list):
             raise ValueError(f"Top level YAML data is not a list: {top_level_yaml_dict}")
 
-        matching_resource = next(
-            (r for i, r in enumerate(yaml_list) if i == int(resource_clean_name)),
-            None,
-        )
+        matching_resource = cls._item_at(yaml_list, resource_clean_name)
         if not matching_resource:
             raise FileNotFoundError(
                 f"Resource with name {resource_clean_name} not found in {true_file_path}"
@@ -163,24 +201,23 @@ class Pronunciation(MultiResourceYamlResource):
         top_level_name = segments[0]
         resource_clean_name = segments[-1]
         top_level_yaml_dict = cls._get_top_level_data(true_file_path)
-        # list() preserves document order from the YAML file
-        yaml_list = list(top_level_yaml_dict.get(top_level_name, []))
+        yaml_list = top_level_yaml_dict.get(top_level_name, [])
 
-        position = 0
-        yaml_dict = None
-        for i, item in enumerate(yaml_list):
-            if i == int(resource_clean_name):
-                position = i
-                yaml_dict = item
-                break
+        if not isinstance(yaml_list, list):
+            raise ValueError(f"Top level YAML data is not a list: {top_level_yaml_dict}")
 
+        yaml_dict = cls._item_at(yaml_list, resource_clean_name)
         if yaml_dict is None:
             raise FileNotFoundError(
                 f"Resource with name {resource_clean_name} not found in {true_file_path}"
             )
 
         instance = cls.from_yaml_dict(
-            yaml_dict, resource_id=resource_id, name="", position=position, **kwargs
+            yaml_dict,
+            resource_id=resource_id,
+            name="",
+            position=int(resource_clean_name),
+            **kwargs,
         )
         utils.check_yaml_field_types(instance)
         return instance
@@ -231,15 +268,17 @@ class Pronunciation(MultiResourceYamlResource):
         )
 
     def validate(self, **kwargs) -> None:
-        if not self.regex:
+        if utils.is_blank(self.regex):
             raise ValueError("Regex pattern is required")
+        if self.language_code and not utils.is_valid_language_code(self.language_code):
+            raise ValueError(f"Invalid language code: {self.language_code}")
 
     def save(
         self, base_path: str, format: bool = False, save_to_cache: bool = False, **kwargs
     ) -> None:
         """Save the resource; pronunciations are matched by position (index), not by name."""
         yaml_content = self.to_pretty_dict(
-            _strip_strings(self.to_yaml_dict()),
+            utils.strip_strings(self.to_yaml_dict()),
             file_path=self.file_path,
             **kwargs,
         )

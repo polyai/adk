@@ -191,7 +191,7 @@ Both channels share the same two files:
 
 | File | Holds |
 |---|---|
-| `configuration.yaml` | Greeting, style prompt, and — voice only — disclaimer messages |
+| `configuration.yaml` | Greeting, style prompt, and — voice only — disclaimer messages, filler phrases and background ambience |
 | `safety_filters.yaml` | Per-channel content filtering |
 
 ~~~yaml
@@ -219,7 +219,7 @@ voice/
 
 **Speech recognition** shapes the transcript before the agent ever sees it:
 
-- `asr_settings.yaml` — turn-taking behavior, including whether the caller can interrupt (`barge_in`) and the overall `interaction_style`
+- `asr_settings.yaml` — turn-taking: how long the caller must be silent before their turn ends (`speech_end_delay_ms`), and whether they can interrupt the agent (`barge_in`)
 - `keyphrase_boosting.yaml` — bias recognition toward terms it would otherwise mishear, each set to `default`, `boosted`, or `maximum`
 - `transcript_corrections.yaml` — regular expressions that rewrite systematic misrecognitions, such as "at gmail dot com" becoming `@gmail.com`
 
@@ -241,6 +241,7 @@ See [voice settings](../reference/resources/voice_settings.md), [chat settings](
 | Enforcement for a rule the model keeps working around | Guardrail (`agent_settings/guardrails.yaml`) |
 | Agent identity and tone | `agent_settings/persona.txt` |
 | A multi-step guided conversation | Flow (`flows/`) |
+| A campaign that calls or texts a list of contacts | Outbound campaign (`outbound_campaigns/`) |
 | Structured data collection from the caller | Entity + flow |
 | Deterministic branching or routing logic | Function (`functions/`) |
 | Call initialization — routing, variant selection, reading SIP headers | `functions/start_function.py` |

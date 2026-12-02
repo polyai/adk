@@ -1051,6 +1051,33 @@
         "sip_headers": []
       }
     },
+    "handoff_reasons": {
+      "REASON-1": {
+        "resource_id": "REASON-1",
+        "name": "Urgent issue",
+        "key": "URGENT_ISSUE",
+        "description": "The caller has an urgent problem that can't wait.",
+        "call": {
+          "kind": "transfer",
+          "destination_id": "handoff-3",
+          "wording": "I'll put you through to our urgent support team, {{vrbl:VAR-customer_name}}.",
+          "message": ""
+        },
+        "chat": {
+          "kind": "message",
+          "destination_id": "",
+          "wording": null,
+          "message": "Tell them to call us, as urgent issues are handled by phone."
+        }
+      }
+    },
+    "handoff_transfer_message": {
+      "handoff_transfer_message": {
+        "resource_id": "handoff_transfer_message",
+        "name": "transfer_message",
+        "call": "Let me put you through to someone who can help."
+      }
+    },
     "phrase_filtering": {
       "STOP_KEYWORD-block_profanity": {
         "resource_id": "STOP_KEYWORD-block_profanity",
@@ -1184,9 +1211,62 @@
         "operations": [
           {
             "resource_id": "",
+            "name": "create_booking",
+            "method": "POST",
+            "resource": "/bookings",
+            "request_body_schema": {
+              "type": "object",
+              "required": [
+                "customer_id"
+              ],
+              "properties": {
+                "customer_id": {
+                  "type": "string"
+                },
+                "notes": {
+                  "type": "string",
+                  "maxLength": 500
+                }
+              },
+              "additionalProperties": false
+            },
+            "response_schemas": {
+              "201": {
+                "type": "object",
+                "properties": {
+                  "booking_id": {
+                    "type": "string"
+                  }
+                }
+              },
+              "default": {
+                "type": "object",
+                "properties": {
+                  "error": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "resource_id": "",
             "name": "get_confirmation_status",
             "method": "GET",
-            "resource": "/bookings/{booking_id}/confirmation-status"
+            "resource": "/bookings/{booking_id}/confirmation-status",
+            "description": "Confirmation status of a booking",
+            "headers": {
+              "Accept": "application/json"
+            },
+            "request_query_schema": {
+              "type": "object",
+              "properties": {
+                "include_history": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "schema_source": "observed"
           }
         ]
       }
@@ -1195,8 +1275,35 @@
       "asr_settings": {
         "resource_id": "asr_settings",
         "name": "asr_settings",
-        "barge_in": false,
-        "interaction_style": "balanced"
+        "speech_end_delay_ms": 800,
+        "barge_in": {
+          "enabled": false,
+          "allow_on_first_turn": false,
+          "max_per_call": 5
+        }
+      }
+    },
+    "voice_filler_phrases": {
+      "voice_filler_phrases": {
+        "resource_id": "voice_filler_phrases",
+        "name": "voice_filler_phrases",
+        "enabled": true,
+        "phrases": [
+          "One moment...",
+          "Just a second..."
+        ],
+        "randomize": true,
+        "initial_interval_seconds": 2.5,
+        "interval_seconds": 5
+      }
+    },
+    "voice_background_ambience": {
+      "voice_background_ambience": {
+        "resource_id": "voice_background_ambience",
+        "name": "voice_background_ambience",
+        "preset": "office-ambiance",
+        "enabled": false,
+        "loudness": -50
       }
     },
     "safety_filters": {
@@ -1340,6 +1447,11 @@
               ]
             }
           }
+        },
+        "agent_memory": {
+          "resource_id": "TEST-greeting_flow",
+          "name": "agent_memory",
+          "memory": {}
         }
       },
       "TEST-webchat_smoke": {
@@ -1475,7 +1587,7 @@
           "secret_name": "",
           "oauth": {
             "client_id": "adk-test-client",
-            "client_secret_name": "internal_mcp_oauth_secret",
+            "client_secret_name": "mcp_oauth_client_secret",
             "token_url": "https://internal.example.com/oauth/token",
             "audience": "mcp-api",
             "scope": "tools:read tools:write"
@@ -1500,6 +1612,186 @@
         "enabled_functions": null,
         "last_discovered_at": "2026-10-01T09:30:00Z",
         "last_discovered_tool_count": 4
+      }
+    },
+    "outbound_campaigns": {
+      "CMPGN-TEST0001": {
+        "resource_id": "CMPGN-TEST0001",
+        "name": "Appointment reminders",
+        "description": "Reminds patients of their appointment.",
+        "settings": {
+          "startDate": null,
+          "endDate": null,
+          "fromNumber": "+15550100",
+          "smsFromNumber": "+15550101",
+          "sipTrunkId": null,
+          "defaultVariantId": "VARIANT-spanish",
+          "country": "US",
+          "useCase": "transactional",
+          "dailyContactLimit": 3,
+          "voiceDispatchLimits": {
+            "maxConcurrent": 5,
+            "perHour": null,
+            "perDay": null
+          },
+          "smsDispatchLimits": null,
+          "defaultTimezone": "America/New_York",
+          "contactWindow": {
+            "daysOfWeek": [
+              "monday",
+              "tuesday",
+              "wednesday",
+              "thursday",
+              "friday"
+            ],
+            "startTime": "09:00",
+            "endTime": "17:00"
+          }
+        },
+        "folder_name": "appointment_reminders"
+      }
+    },
+    "outbound_campaign_functions": {
+      "CMPGN-TEST0001:condition-1": {
+        "resource_id": "CMPGN-TEST0001:condition-1",
+        "name": "check_reply",
+        "campaign_folder": "appointment_reminders",
+        "code": "def check_reply(outbound_contact: OutboundContact, outbound_campaign: OutboundCampaign):\n    if outbound_contact.metadata.get(\"confirmed\"):\n        return {\"branch\": \"confirmed\"}\n    return {\"branch\": None}\n"
+      },
+      "CMPGN-TEST0001:trigger-1": {
+        "resource_id": "CMPGN-TEST0001:trigger-1",
+        "name": "import_contacts",
+        "campaign_folder": "appointment_reminders",
+        "code": "def map_contacts(contacts: list[dict], outbound_campaign: OutboundCampaign):\n    return {\"contacts\": [\n        {\n            \"external_id\": row[\"id\"],\n            \"phone\": row[\"phone\"],\n            \"first_name\": row[\"first_name\"],\n            \"last_name\": row[\"last_name\"],\n            \"consent_given\": True,\n            \"consent_at\": row[\"consent_at\"],\n        }\n        for row in contacts\n    ]}\n"
+      }
+    },
+    "outbound_campaign_nodes": {
+      "CMPGN-TEST0001:trigger-1": {
+        "resource_id": "CMPGN-TEST0001:trigger-1",
+        "name": "Import contacts",
+        "campaign_folder": "appointment_reminders",
+        "data": {
+          "type": "trigger",
+          "function": {
+            "name": "map_contacts",
+            "description": "Maps CSV rows to contacts."
+          },
+          "routes": [
+            {
+              "targetNodeId": "call-1"
+            }
+          ],
+          "sourceType": "csv",
+          "ingestInterval": "daily"
+        },
+        "position": {
+          "x": 0.0,
+          "y": 0.0
+        },
+        "code": "def map_contacts(contacts: list[dict], outbound_campaign: OutboundCampaign):\n    return {\"contacts\": [\n        {\n            \"external_id\": row[\"id\"],\n            \"phone\": row[\"phone\"],\n            \"first_name\": row[\"first_name\"],\n            \"last_name\": row[\"last_name\"],\n            \"consent_given\": True,\n            \"consent_at\": row[\"consent_at\"],\n        }\n        for row in contacts\n    ]}\n"
+      },
+      "CMPGN-TEST0001:call-1": {
+        "resource_id": "CMPGN-TEST0001:call-1",
+        "name": "Reminder call",
+        "campaign_folder": "appointment_reminders",
+        "data": {
+          "type": "call",
+          "flowName": "test_flow",
+          "function": {
+            "name": "call_args",
+            "description": "Passes the appointment to the call."
+          },
+          "greeting": "Hi, this is a reminder about your appointment.",
+          "voicemailEnabled": true,
+          "voicemailScript": "Please call us back.",
+          "voicemailWhen": "final_retry",
+          "maxAttempts": 2,
+          "backoff": 1,
+          "backoffUnit": "hours",
+          "defaultRoute": "sms-1"
+        },
+        "position": {
+          "x": 0.0,
+          "y": 200.0
+        },
+        "code": ""
+      },
+      "CMPGN-TEST0001:sms-1": {
+        "resource_id": "CMPGN-TEST0001:sms-1",
+        "name": "Reminder text",
+        "campaign_folder": "appointment_reminders",
+        "data": {
+          "type": "sms",
+          "function": {
+            "name": "sms_args",
+            "description": "Fills in the reminder text."
+          },
+          "messageTemplate": "Hi {{first_name}}, reply YES to confirm.",
+          "replyTimeoutValue": 1,
+          "replyTimeoutUnit": "days",
+          "defaultRoute": "condition-1"
+        },
+        "position": {
+          "x": 200.0,
+          "y": 200.0
+        },
+        "code": ""
+      },
+      "CMPGN-TEST0001:condition-1": {
+        "resource_id": "CMPGN-TEST0001:condition-1",
+        "name": "Check reply",
+        "campaign_folder": "appointment_reminders",
+        "data": {
+          "type": "conditional",
+          "function": {
+            "name": "check_reply",
+            "description": "Branches on the reply."
+          },
+          "branches": [
+            {
+              "id": "b-1",
+              "variable": "confirmed",
+              "targetNodeId": "end-1"
+            }
+          ],
+          "defaultTargetNodeId": "wait-1"
+        },
+        "position": {
+          "x": 200.0,
+          "y": 400.0
+        },
+        "code": "def check_reply(outbound_contact: OutboundContact, outbound_campaign: OutboundCampaign):\n    if outbound_contact.metadata.get(\"confirmed\"):\n        return {\"branch\": \"confirmed\"}\n    return {\"branch\": None}\n"
+      },
+      "CMPGN-TEST0001:wait-1": {
+        "resource_id": "CMPGN-TEST0001:wait-1",
+        "name": "Wait a day",
+        "campaign_folder": "appointment_reminders",
+        "data": {
+          "type": "wait",
+          "amount": 1,
+          "unit": "days",
+          "targetNodeId": "end-1"
+        },
+        "position": {
+          "x": 400.0,
+          "y": 400.0
+        },
+        "code": ""
+      },
+      "CMPGN-TEST0001:end-1": {
+        "resource_id": "CMPGN-TEST0001:end-1",
+        "name": "Done",
+        "campaign_folder": "appointment_reminders",
+        "data": {
+          "type": "end",
+          "exitReason": "completed",
+          "writebackEnabled": false
+        },
+        "position": {
+          "x": 0.0,
+          "y": 600.0
+        },
+        "code": ""
       }
     }
   },

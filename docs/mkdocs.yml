@@ -48,7 +48,11 @@ markdown_extensions:
   - attr_list
   - md_in_html
   - pymdownx.details
-  - pymdownx.superfences
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
   - pymdownx.highlight:
       anchor_linenums: true
   - pymdownx.inlinehilite
@@ -139,8 +143,11 @@ nav:
           - call: reference/cli/call.md
           - test: reference/cli/test.md
           - conversations: reference/cli/conversations.md
+          - transcripts: reference/cli/transcripts.md
           - deployments: reference/cli/deployments.md
+          - campaign: reference/cli/campaign.md
           - metrics: reference/cli/metrics.md
+          - secrets: reference/cli/secrets.md
           - rtc: reference/cli/rtc.md
           - audio-cache: reference/cli/audio-cache.md
           - docs: reference/cli/docs.md
@@ -154,6 +161,7 @@ nav:
           - Topics: reference/resources/topics.md
           - Functions: reference/resources/functions.md
           - Flows: reference/resources/flows.md
+          - Outbound campaigns: reference/resources/outbound_campaigns.md
           - API integrations: reference/resources/api_integrations.md
           - MCP servers: reference/resources/mcp.md
           - Entities: reference/resources/entities.md
@@ -174,6 +182,8 @@ nav:
 
   - Tooling:
     - Overview: tooling/tooling.md
+    - VS Code and Cursor extension: tooling/editor-extension.md
+    - Deploying from GitHub: tooling/deploying-from-github.md
 
   - Community:
       - Discord: community/discord.md
