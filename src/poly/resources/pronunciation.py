@@ -6,6 +6,7 @@ Copyright PolyAI Limited
 import logging
 import os
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 from typing import ClassVar, Optional
 
 import poly.resources.resource_utils as utils
@@ -60,19 +61,23 @@ class Pronunciation(MultiResourceYamlResource):
 
     @classmethod
     def from_projection(cls, projection: dict) -> dict[str, "Pronunciation"]:
-        """Parse pronunciations from a projection dict."""
+        """Parse pronunciations from a projection dict, in the order the agent applies them."""
         pronunciations = {}
-        index = 0
-        pronunciations_projection = (
-            projection.get("pronunciations", {}).get("pronunciations", {}).get("entities", {})
-        )
+        section = projection.get("pronunciations", {}).get("pronunciations", {})
+        pronunciations_projection = section.get("entities", {})
         if "pronunciations" not in projection or any(
             "regex" not in p for p in pronunciations_projection.values()
         ):
             logger.debug("No read access to pronunciations - they will not be pulled.")
             return {}
 
-        for pronunciation_id, pronunciation_data in pronunciations_projection.items():
+        # `ids` is kept in position order; `entities` is in creation order.
+        ordered_ids = [i for i in section.get("ids", []) if i in pronunciations_projection]
+        listed = set(ordered_ids)
+        ordered_ids += [i for i in pronunciations_projection if i not in listed]
+
+        for index, pronunciation_id in enumerate(ordered_ids):
+            pronunciation_data = pronunciations_projection[pronunciation_id]
             pronunciations[pronunciation_id] = cls(
                 resource_id=pronunciation_id,
                 name=pronunciation_data.get("name", ""),
@@ -83,8 +88,38 @@ class Pronunciation(MultiResourceYamlResource):
                 description=pronunciation_data.get("description", ""),
                 position=index,
             )
-            index += 1
         return pronunciations
+
+    @staticmethod
+    def match_pulled(
+        pulled: list["Pronunciation"], local: list["Pronunciation"]
+    ) -> list[Optional[str]]:
+        """Return, for each local rule, the id of the pulled rule it is, or None for a new rule.
+
+        Both lists are in list order. They are aligned by content, the way a line diff aligns
+        lines, so inserting, deleting or moving a rule leaves every other rule matched to
+        itself. In a run of changed rules, edited rules take the ids of the pulled rules they
+        replace, in order. A rule that only moved keeps the id of the pulled rule with its
+        content.
+        """
+        pulled_keys = [rule.compute_hash() for rule in pulled]
+        local_keys = [rule.compute_hash() for rule in local]
+        matches: list[Optional[str]] = [None] * len(local)
+        unmatched: list[int] = []
+        opcodes = SequenceMatcher(None, pulled_keys, local_keys, autojunk=False).get_opcodes()
+        for tag, i1, i2, j1, j2 in opcodes:
+            paired = min(i2 - i1, j2 - j1) if tag in ("equal", "replace") else 0
+            for offset in range(paired):
+                matches[j1 + offset] = pulled[i1 + offset].resource_id
+            unmatched.extend(range(i1 + paired, i2))
+
+        moved: dict[str, list[str]] = {}
+        for i in unmatched:
+            moved.setdefault(pulled_keys[i], []).append(pulled[i].resource_id)
+        for j, key in enumerate(local_keys):
+            if matches[j] is None and moved.get(key):
+                matches[j] = moved[key].pop(0)
+        return matches
 
     @property
     def file_path(self) -> str:
@@ -238,8 +273,10 @@ class Pronunciation(MultiResourceYamlResource):
         return set()
 
     def validate(self, **kwargs) -> None:
-        if not self.regex:
+        if utils.is_blank(self.regex):
             raise ValueError("Regex pattern is required")
+        if self.language_code and not utils.is_valid_language_code(self.language_code):
+            raise ValueError(f"Invalid language code: {self.language_code}")
 
     def save(
         self, base_path: str, format: bool = False, save_to_cache: bool = False, **kwargs
