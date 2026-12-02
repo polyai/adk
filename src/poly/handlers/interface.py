@@ -2067,22 +2067,24 @@ class AgentStudioInterface:
         """Fetch one conversation's full transcript."""
         return PlatformAPIHandler.get_transcript(region, conversation_id, project_id)
 
-    def get_llm_models(self, region: str) -> list[dict]:
+    @staticmethod
+    def get_llm_models(region: str) -> list[dict]:
         """Get the list of available LLM models.
 
         Args:
-            region (str): The region name.
+            region: The region name.
 
         Returns:
             list[dict]: The available LLM models.
         """
         return PlatformAPIHandler.get_llm_models(region)
 
-    def get_asr_models(self, region: str) -> list[dict]:
+    @staticmethod
+    def get_asr_models(region: str) -> list[dict]:
         """Get the list of available ASR models.
 
         Args:
-            region (str): The region name.
+            region: The region name.
 
         Returns:
             list[dict]: The available ASR models.
