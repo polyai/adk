@@ -546,6 +546,11 @@ class HandoffReason(MultiResourceYamlResource):
     chat: Optional[ReasonOutcome]
     top_level_name: ClassVar[str] = "reasons"
 
+    @property
+    def refers_to(self) -> None:
+        """References aren't declared for this type yet, so its files are always read."""
+        return None
+
     def __init__(
         self,
         *,
@@ -807,6 +812,11 @@ class HandoffTransferMessage(MultiResourceYamlResource):
     top_level_name: ClassVar[str] = "transfer_message"
     _singleton: ClassVar[bool] = True
     RESOURCE_ID: ClassVar[str] = "handoff_transfer_message"
+
+    @property
+    def refers_to(self) -> None:
+        """References aren't declared for this type yet, so its files are always read."""
+        return None
 
     def __init__(
         self,

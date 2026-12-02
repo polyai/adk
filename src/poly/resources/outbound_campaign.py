@@ -744,6 +744,11 @@ class OutboundCampaign(MultiResourceYamlResource):
     saved_settings: Optional[dict] = field(default=None, init=False, repr=False, compare=False)
 
     @property
+    def refers_to(self) -> None:
+        """References aren't declared for this type yet, so its files are always read."""
+        return None
+
+    @property
     def folder(self) -> str:
         """The campaign's folder under `outbound_campaigns/`."""
         return self.folder_name or utils.clean_name(self.name)
@@ -1484,6 +1489,11 @@ class OutboundCampaignNode(MultiResourceYamlResource):
     campaign_has_trigger: bool = field(default=False, init=False, repr=False, compare=False)
 
     @property
+    def refers_to(self) -> None:
+        """References aren't declared for this type yet, so its files are always read."""
+        return None
+
+    @property
     def campaign_id(self) -> str:
         """The id of the campaign the node belongs to."""
         return self.resource_id.split(":", 1)[0]
@@ -1834,6 +1844,11 @@ class OutboundCampaignFunction(Resource):
 
     campaign_folder: str = ""
     code: str = ""
+
+    @property
+    def refers_to(self) -> None:
+        """References aren't declared for this type yet, so its files are always read."""
+        return None
 
     @property
     def file_path(self) -> str:
