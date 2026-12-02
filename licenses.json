@@ -240,7 +240,7 @@
     "URL": "https://developers.google.com/protocol-buffers/"
   },
   {
-    "License": "Apache Software License",
+    "License": "Apache-2.0",
     "Name": "pyOpenSSL",
     "URL": "https://pyopenssl.org/"
   },
