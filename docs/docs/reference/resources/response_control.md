@@ -66,7 +66,21 @@ Each item in the `pronunciations` list can include:
 | `language_code` | No | Restrict the rule to a specific language. Must be a valid BCP-47 language code, for example `en-GB`. |
 | `description` | No | Notes about the rule |
 
-Rules are ordered, so list position matters.
+Rules are ordered, so list position matters. The agent applies them in the order they appear in the file.
+
+### How push matches rules
+
+`poly push` matches each local rule to its remote counterpart **by content**, not by its position in the list. This means inserting, deleting, or moving a rule leaves every other rule pointing at the same remote entry — only real content changes and position shifts are sent.
+
+Practical effects:
+
+- **Inserting a rule** sends one create command for the new rule, plus position-only updates for the rules below it. It does not rewrite the content of those rules.
+- **Moving a rule** sends only the new positions of the affected rules.
+- **`poly status`** lists a rule whose position changed (but whose content is unchanged) as modified. **`poly diff`** shows nothing for it, because the content is the same.
+
+!!! info "First pull may reorder the file"
+
+    `poly pull` writes rules in the order the agent applies them (position order), which may differ from the order they were created. The first pull after upgrading to a version that includes this change can reorder `pronunciations.yaml` even when no rules changed. This reorder is cosmetic — the agent behavior is identical. Pushing the reordered file sends only the corrected positions for any rules that were out of order.
 
 ### Example
 
