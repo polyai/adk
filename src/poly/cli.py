@@ -51,6 +51,7 @@ from poly.cli_commands.testing import TestingCommand
 from poly.cli_commands.transcripts import TranscriptsCommand
 from poly.cli_commands.update import UpdateCommand, display_update_message
 from poly.cli_commands.utils import CompletionCommand, DocsCommand
+from poly.cli_commands.wren import WrenCommand
 from poly.output.json_output import json_print
 
 logger = logging.getLogger(__name__)
@@ -83,6 +84,7 @@ COMMANDS = [
     SecretsCommand,
     TestingCommand,
     RTCCommand,
+    WrenCommand,
     ChatCommand,
     CallCommand,
     DocsCommand,

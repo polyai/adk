@@ -18,7 +18,7 @@ from enum import Enum
 from functools import cached_property
 from http import HTTPStatus
 from pathlib import PurePath
-from typing import Any, Optional, TypeAlias
+from typing import TYPE_CHECKING, Any, Optional, TypeAlias
 from zoneinfo import ZoneInfo
 
 from google.protobuf.message import Message
@@ -91,6 +91,9 @@ from poly.utils import prepush
 from poly.utils.commands import queue_set_default_commands
 from poly.utils.locked_file import open_locked, read_locked
 from poly.version import __version__ as ADK_VERSION
+
+if TYPE_CHECKING:
+    from poly.wren import ProjectWren
 
 logger = logging.getLogger(__name__)
 
@@ -491,6 +494,13 @@ class AgentStudioProject:
             if branch_id:
                 self.save_config()  # The branch changed, e.g. it was deleted in Agent Studio
         return self._api_handler
+
+    @cached_property
+    def wren(self) -> "ProjectWren":
+        """Wren operations scoped to this project."""
+        from poly.wren import ProjectWren
+
+        return ProjectWren(self)
 
     def build_project_config(self) -> dict:
         """Build the project configuration dictionary"""
@@ -3289,6 +3299,16 @@ class AgentStudioProject:
                 force=True, format=format, projection_json=projection_json, on_save=on_save
             )
         return True, projection
+
+    def track_branch(self, branch_id: str) -> None:
+        """Point the local project at an existing remote branch, by ID, without pulling.
+
+        Args:
+            branch_id (str): The ID of the branch to track.
+        """
+        self.api_handler.switch_branch(branch_id)
+        self.branch_id = branch_id
+        self.save_config()
 
     def get_current_branch(self) -> Optional[str]:
         """Get the current branch name.
