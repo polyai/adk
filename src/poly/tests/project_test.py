@@ -5109,6 +5109,133 @@ class PushReconcileTest(unittest.TestCase):
         self.assertEqual(set(queued["updated_resources"][SMSTemplate]), {"SMS_TEMPLATE-123"})
 
 
+class PronunciationAlignmentTest(unittest.TestCase):
+    """Pushing pronunciation rules matches them to pulled rules by content, not by index."""
+
+    PATH = os.path.join("voice", "response_control", "pronunciations.yaml")
+    DR = {"regex": "\\bDr\\.", "replacement": "Doctor", "case_sensitive": True}
+    MR = {"regex": "\\bMr\\.", "replacement": "Mister", "case_sensitive": True}
+    MS = {"regex": "\\bMs\\.", "replacement": "Miz", "case_sensitive": True}
+
+    def setUp(self):
+        self.mock_api_handler = patch.object(
+            AgentStudioProject, "api_handler", new_callable=MagicMock
+        ).start()
+        self.mock_api_handler.queue_resources = MagicMock(return_value=[])
+        self.mock_api_handler.send_queued_commands = MagicMock(return_value=True)
+        patch.object(AgentStudioProject, "save_config").start()
+        self.fetch_parent = patch.object(
+            AgentStudioProject, "_fetch_parent_resources", return_value={}
+        ).start()
+        patch("poly.utils.save_imports").start()
+        patch("poly.utils.export_decorators").start()
+        self.addCleanup(patch.stopall)
+        MultiResourceYamlResource._file_cache.clear()
+        self.addCleanup(MultiResourceYamlResource._file_cache.clear)
+        self.root = _copy_test_project(self)
+
+    def _write_rules(self, *rules: dict) -> None:
+        with open(os.path.join(self.root, self.PATH), "w", encoding="utf-8") as f:
+            f.write(resource_utils.dump_yaml({"pronunciations": list(rules)}))
+
+    def _rule_path(self, index: int) -> str:
+        return os.path.join(self.PATH, "pronunciations", str(index))
+
+    def _project(self) -> AgentStudioProject:
+        return AgentStudioProject.from_dict(deepcopy(PROJECT_DATA), self.root)
+
+    def _push(self) -> dict[str, dict[str, Pronunciation]]:
+        """Push and return the queued pronunciation changes by kind."""
+        project = self._project()
+        self.mock_api_handler.pull_resources.return_value = (deepcopy(project.resources), [], {})
+        success, message, _ = project.push_project(force=True)
+        self.assertTrue(success, message)
+        queued = self.mock_api_handler.queue_resources.call_args.kwargs
+        return {
+            kind: queued[f"{kind}_resources"].get(Pronunciation, {})
+            for kind in ("new", "updated", "deleted")
+        }
+
+    def _status_paths(self) -> tuple[list[str], list[str], list[str]]:
+        _, *changes = self._project().project_status()
+        modified, new, deleted = (
+            sorted(os.path.relpath(path, self.root) for path in paths) for paths in changes
+        )
+        return modified, new, deleted
+
+    def test_insert_creates_one_rule_and_moves_the_next(self):
+        self._write_rules(self.DR, self.MS, self.MR)
+
+        queued = self._push()
+
+        (new_rule,) = queued["new"].values()
+        self.assertEqual((new_rule.regex, new_rule.position), ("\\bMs\\.", 1))
+        self.assertEqual(list(queued["updated"]), ["PRONUNCIATION-mr_abbreviation"])
+        moved = queued["updated"]["PRONUNCIATION-mr_abbreviation"]
+        self.assertEqual((moved.replacement, moved.position), ("Mister", 2))
+        self.assertEqual(queued["deleted"], {})
+
+    def test_deleting_the_first_rule_deletes_it_by_id(self):
+        self._write_rules(self.MR)
+
+        queued = self._push()
+
+        self.assertEqual(queued["new"], {})
+        self.assertEqual(list(queued["deleted"]), ["PRONUNCIATION-dr_abbreviation"])
+        moved = queued["updated"]["PRONUNCIATION-mr_abbreviation"]
+        self.assertEqual((moved.replacement, moved.position), ("Mister", 0))
+
+    def test_swapping_rules_only_moves_them(self):
+        self._write_rules(self.MR, self.DR)
+
+        queued = self._push()
+
+        self.assertEqual(queued["new"], {})
+        self.assertEqual(queued["deleted"], {})
+        positions = {rule_id: rule.position for rule_id, rule in queued["updated"].items()}
+        self.assertEqual(
+            positions,
+            {"PRONUNCIATION-mr_abbreviation": 0, "PRONUNCIATION-dr_abbreviation": 1},
+        )
+
+    def test_status_reports_the_insert_and_the_moved_rule(self):
+        self._write_rules(self.DR, self.MS, self.MR)
+
+        self.assertEqual(self._status_paths(), ([self._rule_path(2)], [self._rule_path(1)], []))
+
+    def test_unchanged_rules_push_nothing(self):
+        self._write_rules(self.DR, self.MR)
+
+        self.assertEqual(self._status_paths(), ([], [], []))
+
+    def test_rule_the_parent_added_is_created_with_the_parents_id(self):
+        """Merging the branch then sees the same rule on both sides instead of two copies."""
+        parent_rules = deepcopy(self._project().resources[Pronunciation])
+        parent_rules["PRONUNCIATION-ms_on_main"] = Pronunciation(
+            resource_id="PRONUNCIATION-ms_on_main", **self.MS, position=1
+        )
+        parent_rules["PRONUNCIATION-mr_abbreviation"].position = 2
+        self.fetch_parent.return_value = {Pronunciation: parent_rules}
+        self._write_rules(self.DR, self.MS, self.MR)
+
+        queued = self._push()
+
+        self.assertEqual(list(queued["new"]), ["PRONUNCIATION-ms_on_main"])
+        self.assertEqual(queued["new"]["PRONUNCIATION-ms_on_main"].position, 1)
+
+    def test_rule_already_on_the_branch_is_not_reused_from_the_parent(self):
+        """A copy of a rule the branch already has gets a fresh id, not the existing one."""
+        self.fetch_parent.return_value = {
+            Pronunciation: deepcopy(self._project().resources[Pronunciation])
+        }
+        self._write_rules(self.DR, self.MR, self.DR)
+
+        queued = self._push()
+
+        (new_id,) = queued["new"]
+        self.assertNotIn(new_id, self._project().resources[Pronunciation])
+
+
 class TopicTagsSyncTest(unittest.TestCase):
     """Pushing and pulling topic tags against a real copy of the test project.
 

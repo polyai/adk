@@ -9431,6 +9431,70 @@ class VoiceBackgroundAmbienceTests(unittest.TestCase):
         self.assertEqual(VoiceBackgroundAmbience.from_projection({}), {})
 
 
+class PronunciationMatchPulledTests(unittest.TestCase):
+    """Matching local rules to pulled rules by content, not by index."""
+
+    @staticmethod
+    def _rules(*regexes: str, ids: bool = True) -> list[Pronunciation]:
+        return [
+            Pronunciation(
+                resource_id=f"P-{regex}" if ids else None,
+                regex=regex,
+                replacement=regex.lower(),
+                position=index,
+            )
+            for index, regex in enumerate(regexes)
+        ]
+
+    def test_insert_keeps_every_other_rule_matched(self):
+        """Inserting a rule only adds a new one; later rules keep their ids."""
+        pulled = self._rules("A", "B", "C")
+        local = self._rules("A", "X", "B", "C", ids=False)
+        self.assertEqual(Pronunciation.match_pulled(pulled, local), ["P-A", None, "P-B", "P-C"])
+
+    def test_delete_leaves_later_rules_matched(self):
+        pulled = self._rules("A", "B", "C")
+        local = self._rules("A", "C", ids=False)
+        self.assertEqual(Pronunciation.match_pulled(pulled, local), ["P-A", "P-C"])
+
+    def test_moved_rule_keeps_its_id(self):
+        pulled = self._rules("A", "B", "C")
+        local = self._rules("B", "C", "A", ids=False)
+        self.assertEqual(Pronunciation.match_pulled(pulled, local), ["P-B", "P-C", "P-A"])
+
+    def test_edited_rule_keeps_its_id_when_apart_from_an_insert(self):
+        pulled = self._rules("A", "B", "C", "D")
+        local = self._rules("A", "X", "B", "C", "D2", ids=False)
+        self.assertEqual(
+            Pronunciation.match_pulled(pulled, local), ["P-A", None, "P-B", "P-C", "P-D"]
+        )
+
+    def test_identical_rules_each_match_one_pulled_rule(self):
+        pulled = self._rules("A", "A", "B")
+        local = self._rules("A", "X", "A", "B", ids=False)
+        matches = Pronunciation.match_pulled(pulled, local)
+        self.assertIsNone(matches[1])
+        self.assertCountEqual([matches[0], matches[2]], ["P-A", "P-A"])
+        self.assertEqual(matches[3], "P-B")
+
+    def test_from_projection_follows_ids_order(self):
+        """Rules are pulled in `ids` (position) order, not the order `entities` holds them."""
+
+        def entity(regex: str) -> dict:
+            return {"regex": regex, "replacement": regex.lower(), "caseSensitive": False}
+
+        projection = {
+            "pronunciations": {
+                "pronunciations": {
+                    "ids": ["P-2", "P-1"],
+                    "entities": {"P-1": entity("A"), "P-2": entity("B")},
+                }
+            }
+        }
+        rules = Pronunciation.from_projection(projection)
+        self.assertEqual([rules["P-2"].position, rules["P-1"].position], [0, 1])
+
+
 class PronunciationReadByIndexTests(unittest.TestCase):
     """Reading a pronunciation rule by its index, against a real file on disk."""
 

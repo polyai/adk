@@ -1856,13 +1856,7 @@ class AgentStudioProject:
                     new_resources.setdefault(resource_type, {})[resource_id] = resource
                     continue
 
-                original_resource_hash = self.file_structure_info.get(resource.file_path, {}).get(
-                    "hash"
-                )
-
-                has_changed = resource.is_modified(original_resource_hash)
-
-                if has_changed:
+                if self._kept_resource_changed(resource, resource.file_path):
                     updated_resources.setdefault(resource_type, {})[resource_id] = resource
 
         for resource_mapping in deleted_resource_mappings:
@@ -2202,11 +2196,6 @@ class AgentStudioProject:
         local_resources_mappings.extend(self.slim_resources)
 
         for kept_local_resource_mapping in kept_resources_mappings:
-            original_hash = self.file_structure_info.get(
-                os.path.relpath(kept_local_resource_mapping.file_path, self.root_path),
-                {},
-            ).get("hash")
-
             try:
                 local_resource = self.read_local_resource(
                     resource=kept_local_resource_mapping,
@@ -2216,8 +2205,10 @@ class AgentStudioProject:
                 files_with_conflicts.extend(e.file_paths)
                 continue
 
-            modified = local_resource.is_modified(original_hash)
-            if modified:
+            if self._kept_resource_changed(
+                local_resource,
+                os.path.relpath(kept_local_resource_mapping.file_path, self.root_path),
+            ):
                 modified_files.append(kept_local_resource_mapping.file_path)
 
         # dedupe: several resources can share one conflicted multi-resource file
@@ -2275,10 +2266,6 @@ class AgentStudioProject:
             if not all_files and file_paths and local_resource_mapping.file_path not in file_paths:
                 continue
 
-            original_hash = self.file_structure_info.get(
-                os.path.relpath(local_resource_mapping.file_path, self.root_path), {}
-            ).get("hash")
-
             try:
                 local_resource = self.read_local_resource(
                     resource=local_resource_mapping, resource_mappings=local_resources_mappings
@@ -2287,8 +2274,10 @@ class AgentStudioProject:
                 conflict_files.extend(e.file_paths)
                 continue
 
-            modified = local_resource.is_modified(original_hash)
-            if not modified:
+            if not self._kept_resource_changed(
+                local_resource,
+                os.path.relpath(local_resource_mapping.file_path, self.root_path),
+            ):
                 continue
 
             original_resource = self.resources.get(type(local_resource), {}).get(
@@ -2830,6 +2819,21 @@ class AgentStudioProject:
 
         return resource
 
+    def _kept_resource_changed(self, local_resource: Resource, file_path: str) -> bool:
+        """Return whether a kept resource differs from the last pull.
+
+        `file_path` is relative to the project root. A pronunciation rule is compared with
+        the pulled rule it matched, whose index may differ, and counts as changed when its
+        index did, so its new position is pushed.
+        """
+        if isinstance(local_resource, Pronunciation):
+            pulled = self.resources.get(Pronunciation, {}).get(local_resource.resource_id)
+            if pulled is not None:
+                if pulled.position != local_resource.position:
+                    return True
+                file_path = pulled.file_path
+        return local_resource.is_modified(self.file_structure_info.get(file_path, {}).get("hash"))
+
     def find_new_kept_deleted(
         self,
         discovered_resources: dict[type[Resource], list[str]],
@@ -2921,6 +2925,7 @@ class AgentStudioProject:
             os.path.join(self.root_path, file_path) for file_path in self.file_structure_info.keys()
         )
         discovered_files = set()
+        local_pronunciations: list[tuple[str, str, Pronunciation]] = []
 
         for resource_type, resource_files in discovered_resources.items():
             # Build a map of resource name to resource instance for current resources
@@ -2972,6 +2977,10 @@ class AgentStudioProject:
                         resource_mappings=[],
                     )
                     resource_name = resource.name
+
+                if resource_type is Pronunciation:
+                    local_pronunciations.append((file_path, resource_name, resource))
+                    continue
 
                 if file_path in known_files:
                     resource_info = self.file_structure_info.get(
@@ -3045,7 +3054,58 @@ class AgentStudioProject:
         # they must not be counted as deleted just because discovery skipped them.
         conflict_prefixes = tuple(f"{cf}{os.sep}" for cf in (conflict_files or []))
 
-        deleted_file_paths = known_files - discovered_files
+        # Pronunciation paths are list indexes, so after a rule is inserted, deleted or moved
+        # an index holds a different rule than at the last pull. Rules are matched by content
+        # instead, and a pulled rule is deleted when no local rule matched it.
+        local_pronunciations.sort(key=lambda entry: entry[2].position)
+        pulled_pronunciations = sorted(
+            self.resources.get(Pronunciation, {}).values(), key=lambda rule: rule.position
+        )
+        pronunciation_ids = Pronunciation.match_pulled(
+            pulled_pronunciations, [rule for _, _, rule in local_pronunciations]
+        )
+        # A new rule with the content of a rule the parent has and this branch doesn't takes
+        # that rule's id, so merging into the parent doesn't add the rule twice.
+        branch_ids = {rule.resource_id for rule in pulled_pronunciations}
+        parent_ids_by_hash: dict[str, list[str]] = {}
+        for parent_rule in sorted(
+            (r for r in parent_lookup.values() if isinstance(r, Pronunciation)),
+            key=lambda rule: rule.position,
+        ):
+            if parent_rule.resource_id not in branch_ids:
+                parent_ids_by_hash.setdefault(parent_rule.compute_hash(), []).append(
+                    parent_rule.resource_id
+                )
+
+        for (file_path, resource_name, rule), resource_id in zip(
+            local_pronunciations, pronunciation_ids
+        ):
+            mappings = kept_resource_mappings if resource_id else new_resource_mappings
+            if not resource_id:
+                same_on_parent = parent_ids_by_hash.get(rule.compute_hash())
+                resource_id = (
+                    same_on_parent.pop(0) if same_on_parent else self.generate_uuid(Pronunciation)
+                )
+            mappings.append(
+                ResourceMapping(
+                    resource_id=resource_id,
+                    resource_type=Pronunciation,
+                    resource_name=resource_name,
+                    file_path=file_path,
+                    flow_name=None,
+                    resource_prefix=Pronunciation.get_resource_prefix(file_path=file_path),
+                )
+            )
+
+        matched_pronunciation_ids = set(filter(None, pronunciation_ids))
+        pronunciation_paths = {
+            os.path.join(self.root_path, rule.file_path) for rule in pulled_pronunciations
+        }
+        deleted_file_paths = (known_files - discovered_files - pronunciation_paths) | {
+            os.path.join(self.root_path, rule.file_path)
+            for rule in pulled_pronunciations
+            if rule.resource_id not in matched_pronunciation_ids
+        }
         for file_path in deleted_file_paths:
             if file_path in (conflict_files or []) or file_path.startswith(conflict_prefixes):
                 continue
