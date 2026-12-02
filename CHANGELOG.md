@@ -2,6 +2,20 @@
 
 <!-- version list -->
 
+## v0.93.2 (2026-12-02)
+
+### Bug Fixes
+
+- Match pronunciation rules by content when pushing ([#452](https://github.com/polyai/adk/pull/452),
+  [`fc40fea`](https://github.com/polyai/adk/commit/fc40fea582cf0be3a6033d211135e092c20a529c))
+
+### Refactoring
+
+- Share the key prefix/suffix match between poly login and poly apikey
+  ([#443](https://github.com/polyai/adk/pull/443),
+  [`430b9d9`](https://github.com/polyai/adk/commit/430b9d92046afee30dc94600cc498ff305ffd07e))
+
+
 ## v0.93.1 (2026-11-30)
 
 ### Bug Fixes
