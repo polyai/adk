@@ -2,6 +2,74 @@
 
 <!-- version list -->
 
+## v0.94.0 (2026-12-02)
+
+### Bug Fixes
+
+- Lock the status file while a poly command reads or writes it
+  ([#431](https://github.com/polyai/adk/pull/431),
+  [`a8f253d`](https://github.com/polyai/adk/commit/a8f253df72841123d0e6bbf5718374b89878d5b4))
+
+### Chores
+
+- Pin pip-licenses to 5.5.5 to keep licenses.json stable
+  ([#453](https://github.com/polyai/adk/pull/453),
+  [`7253483`](https://github.com/polyai/adk/commit/7253483e6ac906ac8c0c41cca154604d6089500e))
+
+### Features
+
+- Raise PlatformAPIError when a platform API call fails
+  ([#424](https://github.com/polyai/adk/pull/424),
+  [`401def3`](https://github.com/polyai/adk/commit/401def3070ae77d3669fe6bf8fa91f7d874ed526))
+
+
+## v0.93.2 (2026-12-02)
+
+### Bug Fixes
+
+- Match pronunciation rules by content when pushing ([#452](https://github.com/polyai/adk/pull/452),
+  [`fc40fea`](https://github.com/polyai/adk/commit/fc40fea582cf0be3a6033d211135e092c20a529c))
+
+### Refactoring
+
+- Share the key prefix/suffix match between poly login and poly apikey
+  ([#443](https://github.com/polyai/adk/pull/443),
+  [`430b9d9`](https://github.com/polyai/adk/commit/430b9d92046afee30dc94600cc498ff305ffd07e))
+
+
+## v0.93.1 (2026-11-30)
+
+### Bug Fixes
+
+- Keep function call assertion order in test cases ([#450](https://github.com/polyai/adk/pull/450),
+  [`6de591a`](https://github.com/polyai/adk/commit/6de591a131955b1c089789316192ec2b42d2805a))
+
+
+## v0.93.0 (2026-11-30)
+
+### Features
+
+- **handoffs**: Reasons, the default transfer message and transfer_test_calls in handoffs.yaml
+  ([#444](https://github.com/polyai/adk/pull/444),
+  [`aa8237c`](https://github.com/polyai/adk/commit/aa8237cdd23808f4d0eaa356f9f86e1139af13ac))
+
+
+## v0.92.0 (2026-11-26)
+
+### Features
+
+- Mock agent memory on test cases ([#448](https://github.com/polyai/adk/pull/448),
+  [`948c38c`](https://github.com/polyai/adk/commit/948c38c2e0625d3cf20c1ef5564a5b0f17977c13))
+
+
+## v0.91.3 (2026-11-26)
+
+### Bug Fixes
+
+- Place poly call through the WebRTC bridge ([#446](https://github.com/polyai/adk/pull/446),
+  [`e1ef3e7`](https://github.com/polyai/adk/commit/e1ef3e76967668f68cccbfc3190ffa483853c48e))
+
+
 ## v0.91.2 (2026-11-26)
 
 ### Performance Improvements

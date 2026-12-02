@@ -12,9 +12,11 @@ from poly.cli_commands.base import GETTING_STARTED_GROUP, BaseCommand, Parents
 from poly.cli_commands.shared import REGION_CHOICES, region_type
 from poly.handlers.auth0_handler import REGION_TO_AUTH_DETAILS, AuthDetails
 from poly.handlers.interface import AgentStudioInterface
+from poly.handlers.platform_api import PlatformAPIError
 from poly.utils.credentials import (
     CREDENTIALS_FILE_PATH,
     load_api_key_from_credential_file,
+    matching_key_records,
     save_api_key_credential_file,
 )
 
@@ -55,11 +57,9 @@ def authorise_or_explain(
         self_serve_hint: How to reach the self-serve studio region from this command,
             e.g. "run `poly apikey --region studio`".
     """
-    import requests
-
     try:
         return api.authorise(region=region, jwt_token=jwt_token)
-    except requests.HTTPError as e:
+    except PlatformAPIError as e:
         if region != "studio" and e.response is not None and e.response.status_code == 403:
             raise ValueError(
                 f"No account is provisioned for you on {region}. Enterprise accounts are"
@@ -72,12 +72,9 @@ def authorise_or_explain(
 def _is_own_pat(key: str, user_pats: list[dict]) -> bool:
     """Whether `key` is one of the signed-in user's PATs.
 
-    The PAT list only carries the first and last four characters of each secret, so the
-    match is on those.
+    Every PAT in the list is the user's own, so more than one match still means yes.
     """
-    return any(
-        key[:4] == pat.get("key_prefix") and key[-4:] == pat.get("key_suffix") for pat in user_pats
-    )
+    return bool(matching_key_records(key, user_pats))
 
 
 def _authenticate_and_save_key(jwt_access_token: str, region: str) -> None:

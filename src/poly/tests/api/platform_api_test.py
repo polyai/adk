@@ -12,6 +12,7 @@ import requests
 
 from poly.handlers.platform_api import (
     ACCOUNTS_URL,
+    PlatformAPIError,
     PlatformAPIHandler,
 )
 from poly.tests.testing_utils import make_mock_response
@@ -169,6 +170,67 @@ class GetBaseUrl(unittest.TestCase):
         with self.assertRaises(ValueError):
             PlatformAPIHandler.get_base_url("mars-1", use_jupiter_api=True)
 
+    def test_call_bridge_url_is_on_the_regional_api_host(self):
+        self.assertEqual(
+            PlatformAPIHandler.get_call_bridge_url("us-1"),
+            "https://api.us.poly.ai/webrtc-bridge",
+        )
+        with self.assertRaises(ValueError):
+            PlatformAPIHandler.get_call_bridge_url("mars-1")
+
+
+class CallBridgeRequestsTest(unittest.TestCase):
+    """Tests for the voice call requests to the WebRTC bridge."""
+
+    @patch("requests.request")
+    def test_create_call_authorizes_with_the_studio_token(self, mock_request):
+        mock_request.return_value = make_mock_response(200, {"callId": "LOCAL-1"})
+
+        result = PlatformAPIHandler.create_call("us-1", "studio-token", {"mode": "voice-agent"})
+
+        self.assertEqual(result, {"callId": "LOCAL-1"})
+        kwargs = mock_request.call_args.kwargs
+        self.assertEqual(kwargs["method"], "POST")
+        self.assertEqual(kwargs["url"], "https://api.us.poly.ai/webrtc-bridge/api/v1/call")
+        headers = kwargs["headers"]
+        self.assertEqual(headers["Authorization"], "Bearer studio-token")
+        self.assertEqual(headers["Content-Type"], "application/json")
+        self.assertEqual(headers["X-Poly-Source"], "adk")
+        self.assertTrue(headers["X-PolyAI-Correlation-Id"].startswith("adk-"))
+        self.assertNotIn("X-API-KEY", headers)
+        self.assertEqual(json.loads(kwargs["data"]), {"mode": "voice-agent"})
+
+    @patch("requests.request")
+    def test_signaling_step_authorizes_with_the_call_token(self, mock_request):
+        mock_request.return_value = make_mock_response(200, {"sdp": "answer"})
+
+        result = PlatformAPIHandler.post_call_signaling(
+            "us-1", "/api/v1/call/LOCAL-1/sdp", "call-token", {"sdp": "offer"}
+        )
+
+        self.assertEqual(result, {"sdp": "answer"})
+        kwargs = mock_request.call_args.kwargs
+        self.assertEqual(
+            kwargs["url"], "https://api.us.poly.ai/webrtc-bridge/api/v1/call/LOCAL-1/sdp"
+        )
+        self.assertEqual(kwargs["headers"]["X-Call-Token"], "call-token")
+        self.assertEqual(json.loads(kwargs["data"]), {"sdp": "offer"})
+
+    @patch("requests.request")
+    def test_delete_call_escapes_the_call_id(self, mock_request):
+        mock_request.return_value = make_mock_response(204)
+
+        PlatformAPIHandler.delete_call("us-1", "LOCAL/1", "call-token")
+
+        kwargs = mock_request.call_args.kwargs
+        self.assertEqual(kwargs["method"], "DELETE")
+        self.assertEqual(
+            kwargs["url"], "https://api.us.poly.ai/webrtc-bridge/api/v1/call/LOCAL%2F1"
+        )
+        self.assertEqual(kwargs["headers"]["X-Call-Token"], "call-token")
+        self.assertEqual(kwargs["headers"]["X-Poly-Source"], "adk")
+        self.assertNotIn("X-API-KEY", kwargs["headers"])
+
 
 class CreateChat(unittest.TestCase):
     """Tests for chat creation request payloads."""
@@ -253,20 +315,33 @@ class MakeRequest(unittest.TestCase):
 
     @patch("poly.handlers.platform_api.retrieve_api_key", return_value="secret-key")
     @patch("requests.request")
-    def test_client_error_raises_http_error(self, mock_request, _mock_key):
-        """A 4xx response propagates as requests.HTTPError."""
+    def test_client_error_raises_platform_api_error(self, mock_request, _mock_key):
+        """A 4xx response raises PlatformAPIError."""
         mock_request.return_value = make_mock_response(404, json_body={"error": "nope"})
 
-        with self.assertRaises(requests.HTTPError):
+        with self.assertRaises(PlatformAPIError) as raised:
             PlatformAPIHandler.make_request("studio", "/x")
+
+        self.assertEqual(raised.exception.response.status_code, 404)
+        self.assertIsInstance(raised.exception.__cause__, requests.HTTPError)
+
+    @patch("poly.handlers.platform_api.retrieve_api_key", return_value="secret-key")
+    @patch("requests.request", side_effect=requests.ConnectionError("no network"))
+    def test_unreachable_platform_raises_platform_api_error(self, _mock_request, _mock_key):
+        """A request that gets no response raises PlatformAPIError with no response."""
+        with self.assertRaises(PlatformAPIError) as raised:
+            PlatformAPIHandler.make_request("studio", "/x")
+
+        self.assertIsNone(raised.exception.response)
+        self.assertIn("no network", str(raised.exception))
 
     @patch("poly.handlers.platform_api.retrieve_api_key", return_value="secret-key")
     @patch("requests.request")
-    def test_server_error_raises_http_error(self, mock_request, _mock_key):
-        """A 5xx response propagates as requests.HTTPError."""
+    def test_server_error_raises_platform_api_error(self, mock_request, _mock_key):
+        """A 5xx response raises PlatformAPIError."""
         mock_request.return_value = make_mock_response(500, json_body={"error": "boom"})
 
-        with self.assertRaises(requests.HTTPError):
+        with self.assertRaises(PlatformAPIError):
             PlatformAPIHandler.make_request("studio", "/x")
 
     @patch("poly.handlers.platform_api.retrieve_api_key", return_value="secret-key")
@@ -419,11 +494,11 @@ class UpdateProject(unittest.TestCase):
 
     @patch("poly.handlers.platform_api.retrieve_api_key", return_value="secret-key")
     @patch("requests.request")
-    def test_rejected_update_raises_http_error(self, mock_request, _mock_key):
-        """A refused update (e.g. no permission) propagates as requests.HTTPError."""
+    def test_rejected_update_raises_platform_api_error(self, mock_request, _mock_key):
+        """A refused update (e.g. no permission) raises PlatformAPIError."""
         mock_request.return_value = make_mock_response(403, json_body={"error": "forbidden"})
 
-        with self.assertRaises(requests.HTTPError):
+        with self.assertRaises(PlatformAPIError):
             PlatformAPIHandler.update_project(
                 "studio", "acc1", "proj1", {"config": {"deployment_mode": "simple"}}
             )
@@ -444,11 +519,11 @@ class GetConversationAudio(unittest.TestCase):
 
     @patch("poly.handlers.platform_api.retrieve_api_key", return_value="secret-key")
     @patch("requests.get")
-    def test_error_status_raises_http_error(self, mock_get, _mock_key):
-        """A failing audio request propagates as requests.HTTPError."""
+    def test_error_status_raises_platform_api_error(self, mock_get, _mock_key):
+        """A failing audio request raises PlatformAPIError."""
         mock_get.return_value = make_mock_response(404, content=b"not found")
 
-        with self.assertRaises(requests.HTTPError):
+        with self.assertRaises(PlatformAPIError):
             PlatformAPIHandler.get_conversation_audio("studio", "agent-1", "conv-1")
 
 
@@ -499,11 +574,11 @@ class GetAudioCacheFile(unittest.TestCase):
 
     @patch("poly.handlers.platform_api.retrieve_api_key", return_value="secret-key")
     @patch("requests.get")
-    def test_error_status_raises_http_error(self, mock_get, _mock_key):
-        """A failing file request propagates as requests.HTTPError."""
+    def test_error_status_raises_platform_api_error(self, mock_get, _mock_key):
+        """A failing file request raises PlatformAPIError."""
         mock_get.return_value = make_mock_response(404, content=b"not found")
 
-        with self.assertRaises(requests.HTTPError):
+        with self.assertRaises(PlatformAPIError):
             PlatformAPIHandler.get_audio_cache_file("studio", "agent-1", "entry-1")
 
 
@@ -538,11 +613,11 @@ class UpdateAudioCacheFile(unittest.TestCase):
 
     @patch("poly.handlers.platform_api.retrieve_api_key", return_value="secret-key")
     @patch("requests.request")
-    def test_error_status_raises_http_error(self, mock_request, _mock_key):
-        """A failing update propagates as requests.HTTPError."""
+    def test_error_status_raises_platform_api_error(self, mock_request, _mock_key):
+        """A failing update raises PlatformAPIError."""
         mock_request.return_value = make_mock_response(400, json_body={"error": "too big"})
 
-        with self.assertRaises(requests.HTTPError):
+        with self.assertRaises(PlatformAPIError):
             PlatformAPIHandler.update_audio_cache_file("studio", "agent-1", "entry-1", b"data")
 
 
@@ -573,11 +648,11 @@ class UpdateAudioCacheDetails(unittest.TestCase):
 
     @patch("poly.handlers.platform_api.retrieve_api_key", return_value="secret-key")
     @patch("requests.request")
-    def test_error_status_raises_http_error(self, mock_request, _mock_key):
-        """A failing update propagates as requests.HTTPError."""
+    def test_error_status_raises_platform_api_error(self, mock_request, _mock_key):
+        """A failing update raises PlatformAPIError."""
         mock_request.return_value = make_mock_response(400, json_body={"error": "bad settings"})
 
-        with self.assertRaises(requests.HTTPError):
+        with self.assertRaises(PlatformAPIError):
             PlatformAPIHandler.update_audio_cache_details(
                 "studio", "agent-1", "entry-1", b"data", {"text": "hi", "config": {}}
             )
@@ -647,11 +722,11 @@ class SynthesizeAudioCache(unittest.TestCase):
 
     @patch("poly.handlers.platform_api.retrieve_api_key", return_value="secret-key")
     @patch("requests.request")
-    def test_error_status_raises_http_error(self, mock_request, _mock_key):
-        """A failing synthesis request propagates as requests.HTTPError."""
+    def test_error_status_raises_platform_api_error(self, mock_request, _mock_key):
+        """A failing synthesis request raises PlatformAPIError."""
         mock_request.return_value = make_mock_response(422, json_body={"error": "bad text"})
 
-        with self.assertRaises(requests.HTTPError):
+        with self.assertRaises(PlatformAPIError):
             PlatformAPIHandler.synthesize_audio_cache("studio", "agent-1", "entry-1", "hi", {})
 
 
