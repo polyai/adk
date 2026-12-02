@@ -869,7 +869,7 @@ requires-dist = [
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.0.0" },
     { name = "numpy", marker = "extra == 'call'", specifier = "==2.5.3" },
     { name = "packaging", specifier = ">=24.0" },
-    { name = "pip-licenses", marker = "extra == 'dev'", specifier = ">=5.5.1" },
+    { name = "pip-licenses", marker = "extra == 'dev'", specifier = ">=5.5.1,<6" },
     { name = "polyai-adk", extras = ["call"], marker = "extra == 'dev'" },
     { name = "posthog", specifier = "==7.64.1" },
     { name = "pre-commit", marker = "extra == 'dev'", specifier = ">=3.0.0" },

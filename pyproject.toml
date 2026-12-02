@@ -226,7 +226,7 @@ dev = [
     "pytest-cov>=6.0.0",
     "coverage>=7.0.0",
     "tomli-w>=1.0.0",
-    "pip-licenses>=5.5.1",
+    "pip-licenses>=5.5.1,<6",
     "licensecheck>=2024.3",
     "mypy>=1.0.0",
 ]
