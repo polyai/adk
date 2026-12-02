@@ -1017,7 +1017,7 @@ class ModelKeyHasItsOwnVariable(ApiKeyTestCase):
 
     def test_refused_model_key_names_its_variable_and_rerun(self):
         self.mocks["read_env"].return_value = PROFILE_KEY
-        self.mocks["get_accounts_with_key"].side_effect = _http_error(401)
+        self.mocks["get_accounts_with_key"].side_effect = _api_error(401)
 
         stdout, _, code = self.run_apikey(region="studio", key_type="model", output_json=True)
 
@@ -1114,7 +1114,7 @@ class ReusedKeyDetails(ApiKeyTestCase):
                 self.assertIsNone(payload["expires_at"])
 
     def test_failed_lookup_does_not_fail_the_command(self):
-        for failure in (_http_error(500), requests.ConnectionError("down")):
+        for failure in (_api_error(500), PlatformAPIError("down")):
             with self.subTest(failure=type(failure).__name__):
                 self.setUp()
                 self.mocks["list_keys"].side_effect = failure
@@ -1188,7 +1188,7 @@ class ExpiredProfileKey(ApiKeyTestCase):
     def setUp(self):
         super().setUp()
         self.mocks["read_env"].return_value = PROFILE_KEY
-        self.mocks["get_accounts_with_key"].side_effect = _http_error(401)
+        self.mocks["get_accounts_with_key"].side_effect = _api_error(401)
 
     def _error(self, **kwargs) -> str:
         stdout, _, code = self.run_apikey(region="studio", output_json=True, **kwargs)
@@ -1215,7 +1215,7 @@ class ExpiredProfileKey(ApiKeyTestCase):
         self.assertIn("poly apikey --region studio --force", error)
 
     def test_failed_lookup_keeps_the_general_message(self):
-        self.mocks["list_keys"].side_effect = _http_error(500)
+        self.mocks["list_keys"].side_effect = _api_error(500)
 
         error = self._error()
 

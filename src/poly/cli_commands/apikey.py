@@ -190,13 +190,11 @@ def _lookup_key_record(
         tuple[dict | None, bool]: The record if exactly one matched, and whether the list was
             read at all (so a missing record means the key isn't in it).
     """
-    import requests
-
     try:
         records = api.list_account_api_keys_internal(
             region=region, jwt_token=jwt_token, account_id=account_id, source=APIKEY_SOURCE
         )
-    except (requests.RequestException, ValueError):
+    except (PlatformAPIError, ValueError):
         return None, False
     if not isinstance(records, list):
         return None, False
