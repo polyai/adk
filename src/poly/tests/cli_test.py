@@ -8557,6 +8557,7 @@ class LibraryCommandTest(unittest.TestCase):
         self.proj.library = Library.build_library(
             "us-1", self.ASR_MODELS, self.LLM_MODELS, self.VOICES, account_id="acct"
         )
+        self.proj.refresh_library.return_value = self.proj.library
 
     def _json_failure(self, method, *args, **kwargs):
         """Run a command method with --json that should fail; return its JSON document."""
