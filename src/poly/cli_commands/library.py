@@ -143,7 +143,7 @@ class LibraryCommand(BaseCommand):
         """
         if region is None:
             project = load_project(base_path, output_json=output_json)
-            region = project.region
+            return project.refresh_library(force_refresh=True)
 
         return Library.load_library_from_api(region)
 
@@ -197,12 +197,14 @@ class LibraryCommand(BaseCommand):
         Returns:
             Library: The loaded library of models.
         """
+        if region is None:
+            project = load_project(base_path, output_json=output_json)
+            if project.library is None:
+                return project.refresh_library(force_refresh=True)
+            return project.refresh_library()
+
         try:
-            if region is None:
-                project = load_project(base_path, output_json=output_json)
-                library = project.library
-            else:
-                library = Library.load_library_from_file(region)
+            library = Library.load_library_from_file(region)
         except Exception:
             library = None
 

@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Optional
 
 from poly.constants import POLY_HOME_DIR
+from poly.utils.locked_file import open_locked, read_locked
 
 if TYPE_CHECKING:
     from poly.handlers.interface import AgentStudioInterface
@@ -140,40 +141,38 @@ class Library:
         # Load library in ~/.poly/library/{region}.json
 
         library_path = os.path.join(LIBRARY_DIR, f"{region}.json")
-        if os.path.exists(library_path):
-            try:
-                with open(library_path, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-                    asr_models = [ASRModel(**asr) for asr in data.get("asr_models", [])]
-                    llm_models = [LLMModel(**llm) for llm in data.get("llm_models", [])]
-                    return cls(
-                        last_refreshed=datetime.fromisoformat(data.get("last_refreshed")),
-                        region=region,
-                        asr_models=asr_models,
-                        llm_models=llm_models,
-                    )
-            except Exception as e:
-                raise ValueError(f"Error loading library file: {library_path}") from e
-        raise FileNotFoundError(f"Library for region '{region}' not found.")
+        if not os.path.exists(library_path):
+            raise FileNotFoundError(f"Library for region '{region}' not found.")
+        try:
+            data = json.loads(read_locked(library_path).decode("utf-8"))
+            return cls(
+                last_refreshed=datetime.fromisoformat(data.get("last_refreshed")),
+                region=region,
+                asr_models=[ASRModel(**asr) for asr in data.get("asr_models", [])],
+                llm_models=[LLMModel(**llm) for llm in data.get("llm_models", [])],
+            )
+        except Exception as e:
+            raise ValueError(f"Error loading library file: {library_path}") from e
 
     def save_library(self) -> None:
-        # Save library in ~/.poly/library/{region}.json
-        import json
-        import os
+        """Save the library to ~/.poly/library/{region}.json.
 
+        Every project in the region shares the file, so it is written under the lock that
+        ``load_library_from_file`` reads it under.
+        """
+        content = json.dumps(
+            {
+                "last_refreshed": self.last_refreshed.isoformat(),
+                "region": self.region,
+                "asr_models": [asdict(asr_model) for asr_model in self.asr_models],
+                "llm_models": [asdict(llm_model) for llm_model in self.llm_models],
+            },
+            indent=4,
+        )
         os.makedirs(LIBRARY_DIR, exist_ok=True)
-        library_path = os.path.join(LIBRARY_DIR, f"{self.region}.json")
-        with open(library_path, "w", encoding="utf-8") as f:
-            json.dump(
-                {
-                    "last_refreshed": self.last_refreshed.isoformat(),
-                    "region": self.region,
-                    "asr_models": [asdict(asr_model) for asr_model in self.asr_models],
-                    "llm_models": [asdict(llm_model) for llm_model in self.llm_models],
-                },
-                f,
-                indent=4,
-            )
+        with open_locked(os.path.join(LIBRARY_DIR, f"{self.region}.json")) as f:
+            f.write(content.encode("utf-8"))
+            f.truncate()
 
     def get_asr_model_by_id(self, model_id: str) -> ASRModel | None:
         for asr_model in self.asr_models:

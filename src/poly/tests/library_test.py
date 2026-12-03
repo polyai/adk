@@ -4,12 +4,14 @@ Copyright PolyAI Limited
 """
 
 import os
+import threading
 import unittest
 from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock, patch
 
 import poly.library
 from poly.library import REFRESH_INTERVAL, ASRModel, Library, LLMModel
+from poly.utils.locked_file import open_locked
 
 ASR_RESPONSE = [
     {"id": "ASR-1", "name": "Deepgram Nova 3", "provider": "deepgram", "model": "nova-3"},
@@ -126,6 +128,31 @@ class LibraryFileTest(unittest.TestCase):
             Library.load_library_from_file("us-1")
 
         self.assertIn("us-1.json", str(ctx.exception))
+
+    def test_saving_a_smaller_library_leaves_no_old_content(self):
+        """A save over a longer file drops the old content past the new end."""
+        make_library().save_library()
+        smaller = Library.build_library("us-1", [], [])
+        smaller.save_library()
+
+        self.assertEqual(Library.load_library_from_file("us-1"), smaller)
+
+    def test_a_load_waits_for_a_save_in_another_process(self):
+        """A load while the file is locked for a rewrite waits, then reads the whole file."""
+        library = make_library()
+        library.save_library()
+        path = os.path.join(poly.library.LIBRARY_DIR, "us-1.json")
+        loaded = []
+        with open_locked(path):
+            reader = threading.Thread(
+                target=lambda: loaded.append(Library.load_library_from_file("us-1"))
+            )
+            reader.start()
+            reader.join(0.2)
+            self.assertTrue(reader.is_alive())
+        reader.join(15)
+
+        self.assertEqual(loaded, [library])
 
 
 class LibraryLookupTest(unittest.TestCase):

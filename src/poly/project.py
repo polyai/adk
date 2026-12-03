@@ -455,7 +455,7 @@ class AgentStudioProject:
     _migration_flags: set[MigrationFlag] = None
     rtc_metadata: Optional[dict[str, dict]] = None
     _deployment_mode: Optional[DeploymentMode] = None
-    library: Library = None
+    library: Optional[Library] = None
 
     # Store resources that were not loaded from the status file
     # So they aren't considered locally deleted when pushing/pulling
@@ -6206,22 +6206,6 @@ class AgentStudioProject:
             return datetime.strptime(deployment["created_at"], "%a, %d %b %Y %H:%M:%S %Z")
 
         return max(deployments, key=created_at, default=None)
-
-    def get_llm_models(self) -> list[dict]:
-        """Get the list of available LLM models.
-
-        Returns:
-            list[dict]: The available LLM models.
-        """
-        return self.api_handler.get_llm_models(self.region)
-
-    def get_asr_models(self) -> list[dict]:
-        """Get the list of available ASR models.
-
-        Returns:
-            list[dict]: The available ASR models.
-        """
-        return self.api_handler.get_asr_models(self.region)
 
     def refresh_library(self, force_refresh: bool = False) -> Library:
         """Load the library for the current region.

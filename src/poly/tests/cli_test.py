@@ -8470,12 +8470,11 @@ class LibraryCommandTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             AgentStudioCLI().main(["library"])
 
-    def test_refresh_refetches_the_project_region_even_when_recent(self):
-        """`poly library refresh` refetches the project's region even when it's recent."""
+    def test_refresh_refetches_the_project_library_even_when_recent(self):
+        """`poly library refresh` has the project refetch its library even when it's recent."""
         output = self._json_output(LibraryCommand.refresh_library, None)
 
-        self.mock_get_asr.assert_called_once_with("us-1")
-        self.mock_get_llm.assert_called_once_with("us-1")
+        self.proj.refresh_library.assert_called_once_with(force_refresh=True)
         self.assertEqual(
             output,
             {"success": True, "number_of_asr_models": 5, "number_of_llm_models": 4},
@@ -8527,11 +8526,11 @@ class LibraryCommandTest(unittest.TestCase):
                 self.assertEqual(set(output), {"success", key})
                 self.assertIs(output["success"], True)
 
-    def test_list_reads_the_saved_library_without_calling_the_api(self):
-        """With a library loaded, listing makes no API calls and no refresh."""
+    def test_list_leaves_a_loaded_library_for_the_project_to_refresh(self):
+        """With a library loaded, listing lets the project refresh it only if it's stale."""
         self._json_output(LibraryCommand.list_llm_models, None)
 
-        self.proj.refresh_library.assert_not_called()
+        self.proj.refresh_library.assert_called_once_with()
         self.mock_get_llm.assert_not_called()
 
     def test_list_fetches_the_library_when_the_project_has_none(self):
@@ -8540,16 +8539,8 @@ class LibraryCommandTest(unittest.TestCase):
 
         output = self._json_output(LibraryCommand.list_asr_models, None)["asr_models"]
 
-        self.mock_get_asr.assert_called_once_with("us-1")
+        self.proj.refresh_library.assert_called_once_with(force_refresh=True)
         self.assertEqual(len(output), len(self.ASR_MODELS))
-
-    def test_list_refetches_a_stale_project_library(self):
-        """A project library past the refresh interval is refetched before listing."""
-        self.library.last_refreshed = datetime.now(UTC) - timedelta(days=2)
-
-        self._json_output(LibraryCommand.list_llm_models, None)
-
-        self.mock_get_llm.assert_called_once_with("us-1")
 
     def test_list_refetches_a_stale_saved_region(self):
         """A saved --region library past the refresh interval is refetched before listing."""
