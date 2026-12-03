@@ -28,7 +28,12 @@ from poly.handlers.protobuf.channels_pb2 import (
     VoiceChannel_UpdateSilenceFillerUtterances,
 )
 from poly.handlers.protobuf.llm_settings_pb2 import LLMSettings_UpdateLLMSettings
-from poly.library import Library
+from poly.library import (
+    Library,
+    llm_reference_from_name,
+    llm_reference_to_name,
+    validate_llm_reference,
+)
 from poly.resources.resource import (
     MultiResourceYamlResource,
     ResourceMapping,
@@ -247,15 +252,7 @@ class ChannelLLMSettings(MultiResourceYamlResource):
     @classmethod
     def to_pretty_dict(cls, d: dict, library: Library = None, **kwargs) -> dict:
         """Return the pretty dictionary."""
-        # Replace library resource IDs with names
-        if library:
-            llm_model_name = library.get_llm_model_by_id(d.get("model_id"))
-            if llm_model_name:
-                d = {
-                    "name": llm_model_name.name,
-                    **{k: v for k, v in d.items() if k != "model_id"},
-                }
-        return d
+        return llm_reference_to_name(d, library, "model_id")
 
     @classmethod
     def from_pretty_dict(
@@ -264,12 +261,7 @@ class ChannelLLMSettings(MultiResourceYamlResource):
         library: Library = None,
         **kwargs,
     ) -> dict:
-        name = yaml_dict.get("name")
-        if library and name and "model_id" not in yaml_dict:
-            if llm_model := library.get_llm_model_by_name(name):
-                del yaml_dict["name"]
-                yaml_dict["model_id"] = llm_model.model_id
-        return yaml_dict
+        return llm_reference_from_name(yaml_dict, library, "model_id")
 
     def build_update_proto(self) -> Channel_UpdateLLMSettings:
         """Create a proto for updating the resource."""
@@ -284,9 +276,9 @@ class ChannelLLMSettings(MultiResourceYamlResource):
             ),
         )
 
-    def build_create_proto(self):
-        """Create a proto for creating the resource."""
-        raise NotImplementedError("Create operation not supported for LLM settings.")
+    def build_create_proto(self) -> Channel_UpdateLLMSettings:
+        """Setting a model on a channel that has none is the same update."""
+        return self.build_update_proto()
 
     def build_delete_proto(self):
         """Create a proto for deleting the resource."""
@@ -300,26 +292,29 @@ class ChannelLLMSettings(MultiResourceYamlResource):
     def update_command_type(self) -> str:
         return "channel_update_llm_settings"
 
+    @property
+    def create_command_type(self) -> str:
+        return self.update_command_type
+
+    @classmethod
+    def validate_creates_and_deletes(
+        cls, new_resources: dict, deleted_resources: dict
+    ) -> list[str]:
+        """Refuse removing a channel's model, which Agent Studio can't unset."""
+        if deleted_resources.get(cls):
+            return [
+                f"{_config_path(cls.channel_subpath)}: llm can't be removed. "
+                "Set the model the channel should use instead."
+            ]
+        return []
+
     def validate(self, library: Library = None, **kwargs) -> None:
         """Validate the LLM settings."""
-        if self.model_name and self.model_id:
-            raise ValueError("LLM settings take either name or model_id, not both.")
-
-        if self.model_name:
-            if library is None:
-                logger.warning(
-                    f"Can't check language model '{self.model_name}' without the model library."
-                )
-                return
-            raise ValueError(f"Unknown language model '{self.model_name}'.")
-        if library and self.model_id:
-            model = library.get_llm_model_by_id(self.model_id)
-            if not model:
-                logger.warning(f"Language model '{self.model_id}' isn't in the model library.")
-            elif self.channel_type != ChannelType.VOICE and not model.supports_webchat:
-                raise ValueError(
-                    f"Language model '{model.name}' ({model.model_id}) does not support chat."
-                )
+        model = validate_llm_reference(library, self.model_name, self.model_id, "model_id")
+        if model and self.channel_type != ChannelType.VOICE and not model.supports_webchat:
+            raise ValueError(
+                f"Language model '{model.name}' ({model.model_id}) does not support chat."
+            )
 
     @classmethod
     def discover_resources(cls, base_path: str) -> list[str]:
@@ -354,14 +349,14 @@ class VoiceLLMSettings(ChannelLLMSettings):
             return {}
 
         voice_config = projection.get("channels", {}).get("voice", {}).get("config", {}) or {}
-        voice_llm_settings = voice_config.get("llmSettings", None)
-        if not voice_llm_settings:
+        voice_llm_settings = voice_config.get("llmSettings") or {}
+        if not voice_llm_settings.get("modelId"):
             return {}
         return {
             "voice_llm_settings": cls(
                 resource_id="voice_llm_settings",
                 name="voice_llm_settings",
-                model_id=voice_llm_settings.get("modelId", ""),
+                model_id=voice_llm_settings["modelId"],
             )
         }
 
@@ -382,14 +377,14 @@ class ChatLLMSettings(ChannelLLMSettings):
             return {}
 
         chat_config = projection.get("channels", {}).get("webChat", {}).get("config", {}) or {}
-        chat_llm_settings = chat_config.get("llmSettings", None)
-        if not chat_llm_settings:
+        chat_llm_settings = chat_config.get("llmSettings") or {}
+        if not chat_llm_settings.get("modelId"):
             return {}
         return {
             "chat_llm_settings": cls(
                 resource_id="chat_llm_settings",
                 name="chat_llm_settings",
-                model_id=chat_llm_settings.get("modelId", ""),
+                model_id=chat_llm_settings["modelId"],
             )
         }
 

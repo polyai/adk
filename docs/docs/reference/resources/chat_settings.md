@@ -68,7 +68,7 @@ llm:
   name: GPT-4.1 mini
 ~~~
 
-If a model's name can't be resolved by that region's list, `poly pull` writes its `model_id` instead, and that keeps working.
+`poly pull` writes the `model_id` Agent Studio stores, instead of a name, when there's no saved list for the region, the list doesn't have the model, or more than one model in the list has its name. The ID keeps working.
 
 ## Greeting
 
@@ -131,7 +131,8 @@ See the [Safety filters reference](./safety_filters.md) for the full schema, fie
 ## Validation
 
 - Chat language model, greeting, style prompt, and safety filters are validated as a set: if any one of `chat/configuration.yaml`'s `llm`, `greeting` or `style_prompt` sections or `chat/safety_filters.yaml` is present locally, the others must be present as well. `poly push` fails with a "Webchat config resources must all be present together" error if one is missing.
-- `llm` takes either a `name` or a `model_id`, not both. A `name` must be in the region's list, which [`poly library llm`](../cli/library.md#poly-library-llm) shows; with no saved list, `poly validate` warns that it can't check the name, and `poly push` refuses it. A `model_id` that isn't in the list only warns.
+- `llm` takes either a `name` or a `model_id`, not both. A `name` must be in the region's list, which [`poly library llm`](../cli/library.md#poly-library-llm) shows, and only one model in the list may have it. With no saved list, `poly validate` and `poly push` refuse the name and say to run `poly library refresh`. A `model_id` that isn't in the list only warns.
+- `llm` can't be removed once it exists; set the model the channel should use instead.
 - The model must work in web chat: `poly library llm` shows which do.
 
 ## Full example
