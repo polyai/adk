@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v0.95.0 (2026-12-03)
+
+### Features
+
+- Add poly library to list language and ASR models ([#435](https://github.com/polyai/adk/pull/435),
+  [`20c53ea`](https://github.com/polyai/adk/commit/20c53eab8e96e468010160b030a38d2c27a6f1de))
+
+
 ## v0.94.0 (2026-12-02)
 
 ### Bug Fixes
