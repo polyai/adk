@@ -24,7 +24,7 @@ from poly.handlers.interface import AgentStudioInterface
 from poly.handlers.platform_api import PlatformAPIError
 from poly.handlers.protobuf.commands_pb2 import Command
 from poly.handlers.sdk import SourcererAPIError
-from poly.project import STATUS_FILE, AgentStudioProject, DeploymentMode
+from poly.project import STATUS_FILE, AgentStudioProject, DeploymentMode, PushCode
 from poly.resources import (
     AsrSettings,
     AttributeKind,
@@ -2237,6 +2237,95 @@ class PushProjectTest(unittest.TestCase):
         self.assertEqual(message, "No changes detected")
         self.mock_api_handler.queue_resources.assert_not_called()
 
+    def test_push_project_no_changes_has_a_code(self):
+        """A push with nothing to send says so in a code, and still unpacks as a tuple."""
+        project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+
+        result = project.push_project(force=True)
+
+        self.assertEqual(result.code, PushCode.NO_CHANGES)
+        self.assertEqual(result.code, "no_changes")
+        self.assertEqual(result, (True, "No changes detected", []))
+
+    def test_push_project_merge_conflicts_have_a_code(self):
+        self.mock_pull.return_value = (["topics/a.yaml"], {})
+        project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+
+        result = project.push_project()
+
+        self.assertFalse(result.success)
+        self.assertEqual(result.code, PushCode.MERGE_CONFLICTS)
+
+    def test_push_project_reports_a_field_a_test_case_does_not_read(self):
+        """A misspelt field changes nothing, so the push names it rather than dropping it."""
+        root = _copy_test_project(self)
+        _append(root, "test_suite/greeting_flow_test.yaml", "simulatd_at: '2026-01-15T09:30:00Z'")
+        project = AgentStudioProject.from_dict(PROJECT_DATA, root)
+
+        result = project.push_project(force=True)
+
+        self.assertEqual(result.code, PushCode.NO_CHANGES)
+        self.assertEqual(
+            result.ignored_fields["test_suite/greeting_flow_test.yaml"], ["simulatd_at"]
+        )
+
+    def test_push_project_reports_ignored_fields_alongside_a_real_change(self):
+        root = _copy_test_project(self)
+        _append(root, "test_suite/greeting_flow_test.yaml", "simulatd_at: '2026-01-15T09:30:00Z'")
+        project_data = deepcopy(PROJECT_DATA)
+        project_data["resources"]["topics"].pop("TOPIC-Topic 1")
+        project = AgentStudioProject.from_dict(project_data, root)
+
+        dry_run = project.push_project(dry_run=True)
+        pushed = project.push_project(force=True)
+
+        self.assertEqual(dry_run.code, PushCode.DRY_RUN)
+        self.assertEqual(pushed.code, PushCode.PUSHED)
+        for result in (dry_run, pushed):
+            self.assertEqual(
+                result.ignored_fields["test_suite/greeting_flow_test.yaml"], ["simulatd_at"]
+            )
+
+    def test_push_project_reports_ignored_fields_in_flow_steps_and_shared_files(self):
+        """An entry in a shared file is named by where it sits in that file."""
+        root = _copy_test_project(self)
+        _append(root, "flows/test_flow/steps/collect_name.yaml", "typo: 1")
+        entities_path = os.path.join(root, "config", "entities.yaml")
+        with open(entities_path, encoding="utf-8") as f:
+            entities = f.read()
+        with open(entities_path, "w", encoding="utf-8") as f:
+            f.write(entities.replace("  - name: customer_name\n", "  - name: customer_name\n    typo: 1\n"))
+        project = AgentStudioProject.from_dict(PROJECT_DATA, root)
+
+        result = project.push_project(force=True)
+
+        self.assertEqual(result.code, PushCode.NO_CHANGES)
+        self.assertEqual(result.ignored_fields["flows/test_flow/steps/collect_name.yaml"], ["typo"])
+        self.assertEqual(
+            result.ignored_fields["config/entities.yaml"], ["entities.customer_name.typo"]
+        )
+
+    def test_push_project_reports_no_ignored_fields_for_files_as_pulled(self):
+        """Every field the ADK writes is one it reads back."""
+        root = _copy_test_project(self)
+        project = AgentStudioProject.from_dict(PROJECT_DATA, root)
+        resource_mappings = project._make_resource_mappings(project.resources)
+        # Drop files other tests read, so only this copy is written.
+        MultiResourceYamlResource._file_cache.clear()
+        for resource in project.all_resources:
+            resource.save(
+                root,
+                resource_mappings=resource_mappings,
+                resource_name=resource.name,
+                save_to_cache=isinstance(resource, MultiResourceYamlResource),
+            )
+        MultiResourceYamlResource.write_cache_to_file()
+
+        result = project.push_project(force=True)
+
+        self.assertEqual(result.code, PushCode.NO_CHANGES)
+        self.assertEqual(result.ignored_fields, {})
+
     def test_push_project_function_with_blank_lines_after_docstring_has_no_changes(self):
         """A function written to disk and read back unchanged is not pushed as an update."""
         root = _copy_test_project(self)
@@ -2311,6 +2400,14 @@ class PushProjectTest(unittest.TestCase):
 
         self.assertFalse(success)
         self.assertEqual(message, "API error: Topic name is not unique\nNothing was pushed.")
+
+    def test_push_project_rejected_by_the_platform_has_a_code(self):
+        self.mock_api_handler.send_queued_commands.side_effect = PlatformAPIError("API error")
+        project_data = deepcopy(PROJECT_DATA)
+        project_data["resources"]["topics"].pop("TOPIC-Topic 1")
+        project = AgentStudioProject.from_dict(project_data, TEST_DIR)
+
+        self.assertEqual(project.push_project(force=True).code, PushCode.PLATFORM_ERROR)
 
     def test_push_project_new_resource_flow(self):
         project_data = deepcopy(PROJECT_DATA)
@@ -4193,6 +4290,12 @@ def _copy_test_project(test_case: unittest.TestCase) -> str:
     root = os.path.join(tmp_dir, "test_project")
     shutil.copytree(TEST_DIR, root)
     return root
+
+
+def _append(root: str, relative_path: str, line: str) -> None:
+    """Add a line to the end of a project file."""
+    with open(os.path.join(root, *relative_path.split("/")), "a", encoding="utf-8") as f:
+        f.write(f"\n{line}\n")
 
 
 def _read_tree(root: str) -> dict[str, bytes]:

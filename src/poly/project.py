@@ -14,7 +14,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field, fields
 from datetime import UTC, datetime, timedelta
-from enum import Enum
+from enum import Enum, StrEnum
 from functools import cached_property
 from http import HTTPStatus
 from pathlib import PurePath
@@ -166,6 +166,55 @@ class PushPhaseChangeSet:
     main: ResourceChangeSet
     pre: ResourceChangeSet
     post: ResourceChangeSet
+
+
+class PushCode(StrEnum):
+    """What a push did, as a stable value callers can branch on."""
+
+    PUSHED = "pushed"
+    DRY_RUN = "dry_run"
+    NO_CHANGES = "no_changes"
+    MERGE_CONFLICTS = "merge_conflicts"
+    VALIDATION_FAILED = "validation_failed"
+    PLATFORM_ERROR = "platform_error"
+
+
+class PushResult(tuple):
+    """The outcome of `push_project`.
+
+    Unpacks as `(success, message, commands)`, as `push_project` has always returned.
+    `code` names the outcome, so callers need not match on the message text, and
+    `ignored_fields` maps each local file to the fields in it that the ADK does not read.
+    """
+
+    code: PushCode
+    ignored_fields: dict[str, list[str]]
+
+    def __new__(
+        cls,
+        success: bool,
+        message: str,
+        commands: list[Message],
+        *,
+        code: PushCode,
+        ignored_fields: Optional[dict[str, list[str]]] = None,
+    ) -> "PushResult":
+        result = super().__new__(cls, (success, message, commands))
+        result.code = code
+        result.ignored_fields = ignored_fields or {}
+        return result
+
+    @property
+    def success(self) -> bool:
+        return self[0]
+
+    @property
+    def message(self) -> str:
+        return self[1]
+
+    @property
+    def commands(self) -> list[Message]:
+        return self[2]
 
 
 class DeploymentMode(Enum):
@@ -1730,7 +1779,7 @@ class AgentStudioProject:
         format=False,
         projection_json: Optional[dict[str, Any]] = None,
         parent_projection_json: Optional[dict[str, Any]] = None,
-    ) -> tuple[bool, str, list[Message]]:
+    ) -> PushResult:
         """Push the project configuration to the Agent Studio Interactor.
 
         Args:
@@ -1746,10 +1795,12 @@ class AgentStudioProject:
                 None, the parent branch is fetched from the platform instead.
 
         Returns:
-            Tuple[bool, str, list[Message]]:
+            PushResult: Unpacks as (success, message, commands):
                 - Boolean indicating success.
                 - String message.
                 - List of commands serialized to protobuf.
+              Its `code` names the outcome and `ignored_fields` lists, per local file,
+              the fields the ADK does not read.
         """
 
         if not dry_run:
@@ -1767,10 +1818,11 @@ class AgentStudioProject:
 
                 if files_with_conflicts:
                     conflicts = "\n- ".join(files_with_conflicts)
-                    return (
+                    return PushResult(
                         False,
                         f"Merge conflicts detected in the following files:\n- {conflicts}\nPlease resolve the conflicts and try again.",
                         [],
+                        code=PushCode.MERGE_CONFLICTS,
                     )
 
         # New local resources that path-match a parent branch resource adopt the
@@ -1845,6 +1897,8 @@ class AgentStudioProject:
                 resource_mapping.resource_id
             ] = local_resource
 
+        ignored_fields = self._ignored_fields_by_file(new_state)
+
         # 3. Work out kept resources that have changed
         new_resources: ResourceMap = {}
         updated_resources: ResourceMap = {}
@@ -1879,7 +1933,13 @@ class AgentStudioProject:
         deleted_resources.update(subresource_changes.deleted)
 
         if not (updated_resources or new_resources or deleted_resources):
-            return True, "No changes detected", []
+            return PushResult(
+                True,
+                "No changes detected",
+                [],
+                code=PushCode.NO_CHANGES,
+                ignored_fields=ignored_fields,
+            )
 
         # 4. Validate all resources with new state
         if not skip_validation:
@@ -1891,7 +1951,13 @@ class AgentStudioProject:
             )
             if validation_errors:
                 error_messages = "\n".join(validation_errors)
-                return False, f"Validation errors detected:\n{error_messages}", []
+                return PushResult(
+                    False,
+                    f"Validation errors detected:\n{error_messages}",
+                    [],
+                    code=PushCode.VALIDATION_FAILED,
+                    ignored_fields=ignored_fields,
+                )
 
         commands = self._stage_commands(
             new_state, new_resources, updated_resources, deleted_resources
@@ -1901,19 +1967,59 @@ class AgentStudioProject:
                 self.api_handler.send_queued_commands()
             except PlatformAPIError as e:
                 self.branch_id = self.api_handler.branch_id
-                return False, f"{e}\nNothing was pushed.", commands
+                return PushResult(
+                    False,
+                    f"{e}\nNothing was pushed.",
+                    commands,
+                    code=PushCode.PLATFORM_ERROR,
+                    ignored_fields=ignored_fields,
+                )
             self.branch_id = self.api_handler.branch_id
         else:
             self.api_handler.clear_command_queue()
 
         if dry_run:
-            return True, "Dry run completed. No changes were pushed.", commands
+            return PushResult(
+                True,
+                "Dry run completed. No changes were pushed.",
+                commands,
+                code=PushCode.DRY_RUN,
+                ignored_fields=ignored_fields,
+            )
         else:
             self.resources = new_state
             self.file_structure_info = self.compute_file_structure_info(self.resources)
             self.save_config()
 
-        return True, "Resources pushed successfully.", commands
+        return PushResult(
+            True,
+            "Resources pushed successfully.",
+            commands,
+            code=PushCode.PUSHED,
+            ignored_fields=ignored_fields,
+        )
+
+    @staticmethod
+    def _ignored_fields_by_file(resources: ResourceMap) -> dict[str, list[str]]:
+        """Map each local file to the fields in it that its resource did not read.
+
+        Paths are relative to the project root, with forward slashes. A field of an entry
+        in a shared file is prefixed with where the entry sits, e.g. `entities.my_entity.typo`.
+        """
+        ignored: dict[str, list[str]] = {}
+        for resources_dict in resources.values():
+            for resource in resources_dict.values():
+                fields_ = getattr(resource, "ignored_fields", ())
+                if not fields_:
+                    continue
+                file_path, prefix = resource.file_path, ""
+                if isinstance(resource, MultiResourceYamlResource):
+                    file_path, segments = _parse_multi_resource_path(file_path)
+                    prefix = ".".join(segments) + "."
+                ignored.setdefault(PurePath(file_path).as_posix(), []).extend(
+                    f"{prefix}{name}" for name in fields_
+                )
+        return {path: sorted(names) for path, names in sorted(ignored.items())}
 
     @staticmethod
     def _assign_campaign_positions(new_state: ResourceMap, *new_resources: ResourceMap) -> None:

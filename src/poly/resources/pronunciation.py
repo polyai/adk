@@ -212,7 +212,7 @@ class Pronunciation(MultiResourceYamlResource):
                 f"Resource with name {resource_clean_name} not found in {true_file_path}"
             )
 
-        instance = cls.from_yaml_dict(
+        instance = cls.from_local_yaml_dict(
             yaml_dict,
             resource_id=resource_id,
             name="",

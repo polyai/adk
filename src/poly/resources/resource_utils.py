@@ -143,6 +143,66 @@ def _serialize_value(value):
     return value
 
 
+class ReadTrackingDict(dict):
+    """A dict that records which of its keys were read.
+
+    Wraps a parsed YAML dict while a resource is built from it, so keys the resource
+    never looked at can be reported instead of silently dropped.
+    """
+
+    def __init__(self, data: dict):
+        super().__init__(data)
+        self._read_keys: set = set()
+        self._read_all = False
+
+    def __getitem__(self, key):
+        self._read_keys.add(key)
+        return super().__getitem__(key)
+
+    def __contains__(self, key):
+        self._read_keys.add(key)
+        return super().__contains__(key)
+
+    def get(self, key, default=None):
+        self._read_keys.add(key)
+        return super().get(key, default)
+
+    def pop(self, key, *default):
+        self._read_keys.add(key)
+        return super().pop(key, *default)
+
+    def setdefault(self, key, default=None):
+        self._read_keys.add(key)
+        return super().setdefault(key, default)
+
+    # Iterating or copying hands every key to the caller, so none count as unread.
+    def __iter__(self):
+        self._read_all = True
+        return super().__iter__()
+
+    def keys(self):
+        self._read_all = True
+        return super().keys()
+
+    def values(self):
+        self._read_all = True
+        return super().values()
+
+    def items(self):
+        self._read_all = True
+        return super().items()
+
+    def copy(self):
+        self._read_all = True
+        return super().copy()
+
+    def unread_keys(self) -> list[str]:
+        """Return the keys nothing read, sorted."""
+        if self._read_all:
+            return []
+        return sorted(str(key) for key in dict.keys(self) if key not in self._read_keys)
+
+
 def strip_strings(data):
     """Recursively strip whitespace from the ends of strings and of each line in them.
 

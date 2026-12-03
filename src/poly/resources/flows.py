@@ -733,7 +733,7 @@ class FlowStep(BaseFlowStep, YamlResource):
         # Get file name from file_path
         file_name = os.path.splitext(os.path.basename(file_path))[0]
 
-        instance = cls.from_yaml_dict(
+        instance = cls.from_local_yaml_dict(
             yaml_dict,
             resource_id=resource_id,
             file_name=file_name,

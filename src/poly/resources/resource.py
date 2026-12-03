@@ -349,6 +349,10 @@ class SubResource(BaseResource, ABC):
 class YamlResource(Resource, ABC):
     """Abstract base class for YAML resources in the Agent Studio."""
 
+    # Top-level keys of the local file that from_yaml_dict never read. Set when the
+    # resource is read from disk; not part of the resource's value.
+    ignored_fields: tuple[str, ...] = ()
+
     @property
     def raw(self) -> str:
         """Serialize the resource into a YAML string representation."""
@@ -442,7 +446,7 @@ class YamlResource(Resource, ABC):
             file_path=file_path,
             **kwargs,
         )
-        instance = cls.from_yaml_dict(
+        instance = cls.from_local_yaml_dict(
             yaml_dict,
             resource_id=resource_id,
             name=resource_name,
@@ -450,6 +454,14 @@ class YamlResource(Resource, ABC):
             **kwargs,
         )
         utils.check_yaml_field_types(instance)
+        return instance
+
+    @classmethod
+    def from_local_yaml_dict(cls, yaml_dict: dict, **kwargs) -> "YamlResource":
+        """Build an instance from a local file's YAML, noting the keys it did not read."""
+        tracked = utils.ReadTrackingDict(yaml_dict)
+        instance = cls.from_yaml_dict(tracked, **kwargs)
+        instance.ignored_fields = tuple(tracked.unread_keys())
         return instance
 
     @abstractmethod

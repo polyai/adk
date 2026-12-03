@@ -13,7 +13,7 @@ from poly.cli_commands.rtc import (
     RTCCommand,
     _merge_rtc_file,
 )
-from poly.project import AgentStudioProject
+from poly.project import AgentStudioProject, PushCode, PushResult
 from poly.utils import diff_dicts
 
 
@@ -575,7 +575,9 @@ class TestIncludeRTC(unittest.TestCase):
         mock_project.branch_id = "branch-1"
         mock_project.account_id = "acc"
         mock_project.project_id = "proj"
-        mock_project.push_project.return_value = (True, "ok", [])
+        mock_project.push_project.return_value = PushResult(
+            True, "ok", [], code=PushCode.PUSHED
+        )
         mock_load_project.return_value = mock_project
 
         PushCommand.push("/tmp/test", include_rtc=True, output_json=True)
@@ -594,7 +596,9 @@ class TestIncludeRTC(unittest.TestCase):
         mock_project.branch_id = "branch-1"
         mock_project.account_id = "acc"
         mock_project.project_id = "proj"
-        mock_project.push_project.return_value = (True, "ok", [])
+        mock_project.push_project.return_value = PushResult(
+            True, "ok", [], code=PushCode.PUSHED
+        )
         mock_load_project.return_value = mock_project
 
         PushCommand.push(
@@ -613,7 +617,9 @@ class TestIncludeRTC(unittest.TestCase):
         mock_project.branch_id = "branch-1"
         mock_project.account_id = "acc"
         mock_project.project_id = "proj"
-        mock_project.push_project.return_value = (True, "ok", [])
+        mock_project.push_project.return_value = PushResult(
+            True, "ok", [], code=PushCode.PUSHED
+        )
         mock_load_project.return_value = mock_project
 
         PushCommand.push("/tmp/test", include_rtc=False, output_json=True)
@@ -630,7 +636,9 @@ class TestIncludeRTC(unittest.TestCase):
         mock_project.branch_id = "branch-1"
         mock_project.account_id = "acc"
         mock_project.project_id = "proj"
-        mock_project.push_project.return_value = (False, "error", [])
+        mock_project.push_project.return_value = PushResult(
+            False, "error", [], code=PushCode.PLATFORM_ERROR
+        )
         mock_load_project.return_value = mock_project
 
         with self.assertRaises(SystemExit):

@@ -77,7 +77,7 @@ from poly.cli_commands.update import (
 from poly.cli_commands.utils import CompletionCommand
 from poly.handlers.platform_api import PlatformAPIError
 from poly.handlers.protobuf.commands_pb2 import CommandBatch
-from poly.project import DeploymentMode
+from poly.project import DeploymentMode, PushCode, PushResult
 from poly.tests.project_test import TEST_DIR
 from poly.tests.testing_utils import make_mock_response
 
@@ -2495,7 +2495,9 @@ class PushStdinProjectionGuardTest(unittest.TestCase):
 
     def test_a_single_flag_may_still_read_stdin(self):
         """One flag reading stdin is fine: the projection is parsed and handed to push."""
-        self.project.push_project.return_value = (True, "Dry run completed.", [])
+        self.project.push_project.return_value = PushResult(
+            True, "Dry run completed.", [], code=PushCode.DRY_RUN
+        )
 
         with patch("sys.stdin", StringIO('{"knowledgeBase": {}}')):
             PushCommand.push(TEST_DIR, dry_run=True, parent_projection="-")
@@ -2522,7 +2524,9 @@ class SyncExitCodeTest(unittest.TestCase):
     @patch("poly.output.console.error")
     def test_failed_push_exits_1(self, mock_error, mock_plain):
         """A push the platform or validation refuses exits 1 without --json."""
-        self.project.push_project.return_value = (False, "Validation errors detected", [])
+        self.project.push_project.return_value = PushResult(
+            False, "Validation errors detected", [], code=PushCode.VALIDATION_FAILED
+        )
 
         with self.assertRaises(SystemExit) as ctx:
             PushCommand.push(TEST_DIR)
@@ -2534,7 +2538,9 @@ class SyncExitCodeTest(unittest.TestCase):
     @patch("poly.output.console.error")
     def test_push_with_no_changes_exits_0(self, mock_error, mock_plain):
         """A push with nothing to send says so and is not a failure."""
-        self.project.push_project.return_value = (True, "No changes detected", [])
+        self.project.push_project.return_value = PushResult(
+            True, "No changes detected", [], code=PushCode.NO_CHANGES
+        )
 
         PushCommand.push(TEST_DIR)
 
@@ -2544,11 +2550,45 @@ class SyncExitCodeTest(unittest.TestCase):
     @patch("poly.cli_commands.sync.json_print")
     def test_push_with_no_changes_is_a_json_success(self, mock_json_print):
         """JSON mode reports a push with nothing to send as a success."""
-        self.project.push_project.return_value = (True, "No changes detected", [])
+        self.project.push_project.return_value = PushResult(
+            True, "No changes detected", [], code=PushCode.NO_CHANGES
+        )
 
         PushCommand.push(TEST_DIR, output_json=True)
 
-        self.assertTrue(mock_json_print.call_args[0][0]["success"])
+        output = mock_json_print.call_args[0][0]
+        self.assertTrue(output["success"])
+        self.assertEqual(output["code"], "no_changes")
+        self.assertNotIn("ignored_fields", output)
+
+    @patch("poly.cli_commands.sync.json_print")
+    def test_push_json_lists_ignored_fields(self, mock_json_print):
+        """JSON mode names the fields the push did not read, per file."""
+        ignored = {"test_suite/a.yaml": ["simulatd_at"]}
+        self.project.push_project.return_value = PushResult(
+            True, "No changes detected", [], code=PushCode.NO_CHANGES, ignored_fields=ignored
+        )
+
+        PushCommand.push(TEST_DIR, output_json=True)
+
+        self.assertEqual(mock_json_print.call_args[0][0]["ignored_fields"], ignored)
+
+    @patch("poly.output.console.plain")
+    @patch("poly.output.console.warning")
+    def test_push_warns_about_ignored_fields(self, mock_warning, mock_plain):
+        """A push that did not read a field says which, and is still not a failure."""
+        self.project.push_project.return_value = PushResult(
+            True,
+            "No changes detected",
+            [],
+            code=PushCode.NO_CHANGES,
+            ignored_fields={"test_suite/a.yaml": ["simulatd_at"]},
+        )
+
+        PushCommand.push(TEST_DIR)
+
+        self.assertIn("test_suite/a.yaml", mock_warning.call_args[0][0])
+        self.assertIn("simulatd_at", mock_warning.call_args[0][0])
 
     @patch("poly.output.console.print_file_list")
     def test_pull_with_conflicts_exits_1(self, mock_print_file_list):

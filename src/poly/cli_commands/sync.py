@@ -423,7 +423,7 @@ class PushCommand(BaseCommand):
         )
 
         original_branch_id = project.branch_id
-        push_ok, output, commands = project.push_project(
+        result = project.push_project(
             force=force,
             skip_validation=skip_validation,
             dry_run=dry_run,
@@ -431,15 +431,19 @@ class PushCommand(BaseCommand):
             projection_json=projection_json,
             parent_projection_json=parent_projection_json,
         )
+        push_ok, output, commands = result
         new_branch_name = None
         if original_branch_id != project.branch_id:
             new_branch_name = project.get_current_branch()
         if output_json or output_commands:
             json_output = {
                 "success": push_ok,
+                "code": result.code,
                 "message": output,
                 "dry_run": dry_run,
             }
+            if result.ignored_fields:
+                json_output["ignored_fields"] = result.ignored_fields
             if new_branch_name:
                 json_output["switched_to"] = new_branch_name
                 json_output["new_branch_id"] = project.branch_id
@@ -468,6 +472,10 @@ class PushCommand(BaseCommand):
 
         if new_branch_name:
             warning(f"Created and switched to new branch '{new_branch_name}'.")
+        for file_path, field_names in result.ignored_fields.items():
+            warning(
+                f"{escape(file_path)}: ignored unknown field(s) {escape(', '.join(field_names))}"
+            )
         if not push_ok:
             error(f"Failed to push {project.account_id}/{project.project_id} to Agent Studio.")
             # The platform's reason can start with "[command 1: ...]", which is not markup.

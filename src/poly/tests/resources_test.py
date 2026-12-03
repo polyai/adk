@@ -11338,8 +11338,51 @@ class SafetyFiltersTests(unittest.TestCase):
         self.assertIn("hate", error)
 
 
+class ReadTrackingDictTests(unittest.TestCase):
+    """Tests for the dict that records which YAML keys a resource read."""
+
+    def test_unread_keys_are_the_ones_nothing_looked_up(self):
+        tracked = resource_utils.ReadTrackingDict({"a": 1, "b": 2, "c": 3, "d": 4, "e": 5})
+
+        tracked["a"]
+        tracked.get("b")
+        _ = "c" in tracked
+        tracked.pop("d")
+        tracked.get("missing")
+
+        self.assertEqual(tracked.unread_keys(), ["e"])
+
+    def test_iterating_or_copying_reads_every_key(self):
+        for read_all in (dict, list, lambda d: d.items(), lambda d: {**d}, lambda d: d.copy()):
+            with self.subTest(read_all=read_all):
+                tracked = resource_utils.ReadTrackingDict({"a": 1, "b": 2})
+                read_all(tracked)
+                self.assertEqual(tracked.unread_keys(), [])
+
+
 class TestCaseTests(unittest.TestCase):
     """Tests for TestCase and related assertion resources."""
+
+    def test_read_local_resource_notes_fields_it_does_not_read(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            file_path = os.path.join(tmp_dir, "greeting_flow_test.yaml")
+            with open(file_path, "w", encoding="utf-8") as f:
+                f.write(
+                    "name: Greeting flow test\n"
+                    "scenario: Ask for help.\n"
+                    "channel: voice\n"
+                    "language: en-GB\n"
+                    "simulatd_at: '2026-01-15T09:30:00Z'\n"
+                    "notes: not a field\n"
+                )
+
+            test_case = TestCase.read_local_resource(
+                file_path, resource_id="TEST-1", resource_name="Greeting flow test"
+            )
+
+        self.assertEqual(test_case.ignored_fields, ("notes", "simulatd_at"))
+        self.assertNotIn("simulatd_at", test_case.to_yaml_dict())
+        self.assertEqual(self._sample_test_case().ignored_fields, ())
 
     def _sample_test_case(self) -> TestCase:
         resource_id = "TEST-greeting_flow"
