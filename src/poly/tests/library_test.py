@@ -134,7 +134,7 @@ class LibraryFileTest(unittest.TestCase):
     def test_saving_a_smaller_library_leaves_no_old_content(self):
         """A save over a longer file drops the old content past the new end."""
         make_library().save_library()
-        smaller = Library.build_library("us-1", [], [])
+        smaller = Library.build_library("us-1", [], [], [])
         smaller.save_library()
 
         self.assertEqual(Library.load_library_from_file("us-1"), smaller)
