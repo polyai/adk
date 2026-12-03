@@ -9,7 +9,7 @@ Chat settings configure the agent's behavior on the web chat channel. They are d
 
 ## Language model
 
-The model that runs the agent in web chat, in `llm`. Once set, it can't be removed; set another model instead.
+The model that runs the agent in web chat, in `llm`.
 
 ### Fields
 - **name** (str): The model's name, as `poly library llm` lists it. It must work in web chat, and
