@@ -235,7 +235,7 @@ asr:
   name: Deepgram Nova 3
 ~~~
 
-If a model's name can't be resolved by that region's list, `poly pull` writes its `provider` and `model` IDs instead, and those keep working.
+`poly pull` writes the `provider` and `model` IDs Agent Studio stores, instead of a name, when there's no saved list for the region, the list doesn't have the model, or more than one model in the list has its name. The IDs keep working.
 
 ### VAD
 
@@ -275,7 +275,7 @@ llm:
   reasoning_effort: high
 ~~~
 
-If a model's name can't be resolved by that region's list, `poly pull` writes its `provider_model_id` instead, and that keeps working.
+`poly pull` writes the `provider_model_id` Agent Studio stores, instead of a name, when there's no saved list for the region, the list doesn't have the model, or more than one model in the list has its name. The ID keeps working.
 
 Raising reasoning effort on a step that has to weigh several conditions can improve reliability; lowering it on a simple collection step reduces latency.
 
@@ -398,7 +398,7 @@ Logic reused across flows is usually better placed in global functions.
 - A condition's `child_step` must be a step in the same flow.
 - `inter_digit_timeout` and `max_digits` (DTMF configuration) cannot be negative.
 - `vad_start` and `vad_end` (VAD) must be finite and non-negative — `poly validate` rejects a negative or infinite value.
-- A model `name` in an `asr` or `llm` override must be in the region's list, which [`poly library`](../cli/library.md) shows. With no saved list, `poly validate` warns that it can't check the name, and `poly push` refuses it.
+- A model `name` in an `asr` or `llm` override must be in the region's list, which [`poly library`](../cli/library.md) shows, and only one model in the list may have it. With no saved list, `poly validate` and `poly push` refuse the name and say to run `poly library refresh`.
 - An override gives either a `name` or the model's IDs, not both.
 - IDs that aren't in the list only warn, since the list leaves out deprecated and internal models that can still be used.
 

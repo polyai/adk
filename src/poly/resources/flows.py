@@ -52,7 +52,15 @@ from poly.handlers.protobuf.flows_pb2 import (
     UpdateNoCodeStep,
     UpdateStep,
 )
-from poly.library import Library
+from poly.library import (
+    Library,
+    asr_reference_from_name,
+    asr_reference_to_name,
+    llm_reference_from_name,
+    llm_reference_to_name,
+    validate_asr_reference,
+    validate_llm_reference,
+)
 from poly.resources.entities import Entity
 from poly.resources.function import Function, FunctionType, parse_latency_control
 from poly.resources.resource import (
@@ -621,24 +629,10 @@ class FlowStep(BaseFlowStep, YamlResource):
                         entity_mappings.get(entity_id, entity_id) for entity_id in required_entities
                     ]
 
-        # Replace library resource IDs with names
-        if library:
-            if asr_settings := d.get("asr"):
-                asr_model_name = library.get_asr_model_by_provider_and_model(
-                    asr_settings.get("provider"), asr_settings.get("model")
-                )
-                if asr_model_name:
-                    d["asr"] = {"name": asr_model_name.name}
-
-            if llm_settings := d.get("llm"):
-                llm_model_name = library.get_llm_model_by_provider_model_id(
-                    llm_settings.get("provider_model_id")
-                )
-                if llm_model_name:
-                    d["llm"] = {
-                        "name": llm_model_name.name,
-                        **{k: v for k, v in d["llm"].items() if k != "provider_model_id"},
-                    }
+        if asr_settings := d.get("asr"):
+            d["asr"] = asr_reference_to_name(asr_settings, library)
+        if llm_settings := d.get("llm"):
+            d["llm"] = llm_reference_to_name(llm_settings, library, "provider_model_id")
 
         return d
 
@@ -698,20 +692,9 @@ class FlowStep(BaseFlowStep, YamlResource):
                     condition["required_entities"] = new_required_entities
 
         if asr_settings := yaml_dict.get("asr"):
-            name = asr_settings.get("name")
-            has_ids = "provider" in asr_settings or "model" in asr_settings
-            if name and not has_ids and library:
-                if asr_model := library.get_asr_model_by_name(name):
-                    del asr_settings["name"]
-                    asr_settings["provider"] = asr_model.provider
-                    asr_settings["model"] = asr_model.model
-
+            yaml_dict["asr"] = asr_reference_from_name(asr_settings, library)
         if llm_settings := yaml_dict.get("llm"):
-            name = llm_settings.get("name")
-            if name and "provider_model_id" not in llm_settings and library:
-                if llm_model := library.get_llm_model_by_name(name):
-                    del llm_settings["name"]
-                    llm_settings["provider_model_id"] = llm_model.provider_model_id
+            yaml_dict["llm"] = llm_reference_from_name(llm_settings, library, "provider_model_id")
 
         return yaml_dict
 
@@ -1192,18 +1175,7 @@ class ASRConfig:
 
     def validate(self, library: Optional[Library] = None):
         """Validate the ASR configuration against the model library, when there is one."""
-        if self.name and (self.provider or self.model):
-            raise ValueError("ASR override takes either name, or provider and model, not both.")
-        if self.name:
-            if library is None:
-                logger.warning(f"Can't check ASR model '{self.name}' without the model library.")
-                return
-            raise ValueError(f"Unknown ASR model '{self.name}'.")
-        if library and self.provider and self.model:
-            if not library.get_asr_model_by_provider_and_model(self.provider, self.model):
-                logger.warning(
-                    f"ASR model {self.model} from '{self.provider}' isn't in the model library.",
-                )
+        validate_asr_reference(library, self.name, self.provider, self.model)
 
     def to_yaml_dict(self) -> dict:
         """Return a dictionary suitable for YAML serialization."""
@@ -1338,20 +1310,7 @@ class LLMConfig:
 
     def validate(self, library: Optional[Library] = None):
         """Validate the LLM configuration against the model library, when there is one."""
-        if self.name and self.provider_model_id:
-            raise ValueError("LLM override takes either name or provider_model_id, not both.")
-        if self.name:
-            if library is None:
-                logger.warning(
-                    f"Can't check language model '{self.name}' without the model library."
-                )
-                return
-            raise ValueError(f"Unknown language model '{self.name}'.")
-        if library and self.provider_model_id:
-            if not library.get_llm_model_by_provider_model_id(self.provider_model_id):
-                logger.warning(
-                    f"Language model '{self.provider_model_id}' isn't in the model library."
-                )
+        validate_llm_reference(library, self.name, self.provider_model_id, "provider_model_id")
 
     def to_yaml_dict(self) -> dict:
         """Return a dictionary suitable for YAML serialization."""

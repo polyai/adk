@@ -1,6 +1,7 @@
 """Library module for PolyAI models."""
 
 import json
+import logging
 import os
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
@@ -14,6 +15,8 @@ if TYPE_CHECKING:
 
 LIBRARY_DIR = os.path.join(POLY_HOME_DIR, "library")
 REFRESH_INTERVAL = timedelta(days=1)
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -185,12 +188,14 @@ class Library:
         return None
 
     def get_asr_model_by_name(self, name: str) -> ASRModel | None:
+        """The one ASR model with this name, or None if there are none or several."""
+        models = self.get_asr_models_by_name(name)
+        return models[0] if len(models) == 1 else None
+
+    def get_asr_models_by_name(self, name: str) -> list[ASRModel]:
         if not name:
-            return None
-        for asr_model in self.asr_models:
-            if asr_model.name.strip().lower() == name.strip().lower():
-                return asr_model
-        return None
+            return []
+        return [m for m in self.asr_models if m.name.strip().lower() == name.strip().lower()]
 
     def get_asr_model_by_provider_and_model(self, provider: str, model: str) -> ASRModel | None:
         if not provider or not model:
@@ -218,9 +223,127 @@ class Library:
         return None
 
     def get_llm_model_by_name(self, name: str) -> LLMModel | None:
+        """The one language model with this name, or None if there are none or several."""
+        models = self.get_llm_models_by_name(name)
+        return models[0] if len(models) == 1 else None
+
+    def get_llm_models_by_name(self, name: str) -> list[LLMModel]:
         if not name:
-            return None
-        for llm_model in self.llm_models:
-            if llm_model.name.strip().lower() == name.strip().lower():
-                return llm_model
+            return []
+        return [m for m in self.llm_models if m.name.strip().lower() == name.strip().lower()]
+
+
+# Model references in resource files.
+#
+# Agent Studio stores a model by its IDs. On disk a reference is written as the model's name
+# when the library has exactly one model with that name, and as the IDs otherwise. A name is
+# turned back into IDs when the files are read, so a name left on a loaded resource is one the
+# library couldn't resolve.
+#
+# ASR models are referenced by provider and model. Language models are referenced by
+# provider_model_id in flow steps and by model_id in channel settings.
+
+_ASR_ID_KEYS = ("provider", "model")
+
+
+def _llm_by_id(library: Library, id_key: str, value: str) -> LLMModel | None:
+    if id_key == "model_id":
+        return library.get_llm_model_by_id(value)
+    return library.get_llm_model_by_provider_model_id(value)
+
+
+def asr_reference_to_name(asr: dict, library: Optional[Library]) -> dict:
+    """Replace an ASR reference's provider and model with the model's name, when unambiguous."""
+    if not library:
+        return asr
+    model = library.get_asr_model_by_provider_and_model(asr.get("provider"), asr.get("model"))
+    if not model or len(library.get_asr_models_by_name(model.name)) != 1:
+        return asr
+    return {"name": model.name, **{k: v for k, v in asr.items() if k not in _ASR_ID_KEYS}}
+
+
+def asr_reference_from_name(asr: dict, library: Optional[Library]) -> dict:
+    """Replace an ASR reference's name with its provider and model, when the library knows it."""
+    if not library or any(key in asr for key in _ASR_ID_KEYS):
+        return asr
+    model = library.get_asr_model_by_name(asr.get("name"))
+    if not model:
+        return asr
+    rest = {k: v for k, v in asr.items() if k != "name"}
+    return {"provider": model.provider, "model": model.model, **rest}
+
+
+def llm_reference_to_name(llm: dict, library: Optional[Library], id_key: str) -> dict:
+    """Replace a language model reference's ID with the model's name, when unambiguous."""
+    if not library:
+        return llm
+    model = _llm_by_id(library, id_key, llm.get(id_key))
+    if not model or len(library.get_llm_models_by_name(model.name)) != 1:
+        return llm
+    return {"name": model.name, **{k: v for k, v in llm.items() if k != id_key}}
+
+
+def llm_reference_from_name(llm: dict, library: Optional[Library], id_key: str) -> dict:
+    """Replace a language model reference's name with its ID, when the library knows it."""
+    if not library or id_key in llm:
+        return llm
+    model = library.get_llm_model_by_name(llm.get("name"))
+    if not model:
+        return llm
+    return {id_key: getattr(model, id_key), **{k: v for k, v in llm.items() if k != "name"}}
+
+
+def _unresolved_name_error(
+    kind: str, name: str, matches: int, ids: str, list_command: str, library: Optional[Library]
+) -> ValueError:
+    if library is None:
+        return ValueError(
+            f"Can't look up {kind} '{name}' because no model library is saved for this region. "
+            f"Run `poly library refresh`, or set {ids} instead."
+        )
+    if matches > 1:
+        return ValueError(f"More than one {kind} is called '{name}'. Set {ids} instead.")
+    return ValueError(
+        f"Unknown {kind} '{name}'. See the models with `{list_command}`, or set {ids} instead."
+    )
+
+
+def validate_asr_reference(
+    library: Optional[Library],
+    name: Optional[str],
+    provider: Optional[str],
+    model: Optional[str],
+) -> None:
+    """Check an ASR reference that went through ``asr_reference_from_name``."""
+    if name and (provider or model):
+        raise ValueError("An ASR model takes either name, or provider and model, not both.")
+    if name:
+        matches = len(library.get_asr_models_by_name(name)) if library else 0
+        raise _unresolved_name_error(
+            "ASR model", name, matches, "provider and model", "poly library asr", library
+        )
+    if library and provider and model:
+        if not library.get_asr_model_by_provider_and_model(provider, model):
+            logger.warning(f"ASR model {model} from '{provider}' isn't in the model library.")
+
+
+def validate_llm_reference(
+    library: Optional[Library], name: Optional[str], model_id: Optional[str], id_key: str
+) -> Optional[LLMModel]:
+    """Check a language model reference that went through ``llm_reference_from_name``.
+
+    Returns the library's model for the reference's ID, when there is one.
+    """
+    if name and model_id:
+        raise ValueError(f"A language model takes either name or {id_key}, not both.")
+    if name:
+        matches = len(library.get_llm_models_by_name(name)) if library else 0
+        raise _unresolved_name_error(
+            "language model", name, matches, id_key, "poly library llm", library
+        )
+    if not library or not model_id:
         return None
+    model = _llm_by_id(library, id_key, model_id)
+    if not model:
+        logger.warning(f"Language model '{model_id}' isn't in the model library.")
+    return model

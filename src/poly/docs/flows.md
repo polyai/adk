@@ -136,9 +136,11 @@ prompt: Please read out your card number.
   - **name** (str) The model's name, as `poly library llm` lists it
   - **reasoning_effort** (str) One of `unspecified`, `minimal`, `low`, `medium`, `high`, `auto`
 
-A model name not in the region's list fails `poly validate`. A model whose name can't be
-resolved by that region's list is pulled as its IDs instead (`provider` and `model` for `asr`,
-`provider_model_id` for `llm`), and those keep working.
+A model name must be in the region's list, and only one model in the list may have it, or
+`poly validate` fails. With no saved list, run `poly library refresh` first. A model is pulled
+as the IDs Agent Studio stores (`provider` and `model` for `asr`, `provider_model_id` for `llm`)
+when there's no saved list, the list doesn't have it, or more than one model has its name. The
+IDs keep working.
 
 #### Removing settings
 

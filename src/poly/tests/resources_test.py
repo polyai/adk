@@ -5254,6 +5254,22 @@ class FlowStepModelNamesTest(unittest.TestCase):
         self.assertEqual(pretty["asr"], {"provider": "deepgram", "model": "nova-9"})
         self.assertEqual(pretty["llm"]["provider_model_id"], "custom-model")
 
+    def test_models_sharing_a_name_are_written_as_ids(self):
+        """When two models have the same name, the IDs are written so the push can't pick
+        the wrong one."""
+        library = make_library()
+        library.asr_models.append(dataclasses.replace(library.asr_models[0], model="nova-3-medical"))
+        library.llm_models.append(dataclasses.replace(library.llm_models[0], provider_model_id="other"))
+        step = self._step(
+            asr=ASRConfig(provider="deepgram", model="nova-3"),
+            llm=LLMConfig(provider_model_id="polywhirl-3-5"),
+        )
+        pretty = self._pretty(step, library)
+
+        self.assertEqual(pretty["asr"], {"provider": "deepgram", "model": "nova-3"})
+        self.assertEqual(pretty["llm"]["provider_model_id"], "polywhirl-3-5")
+        self.assertNotIn("name", pretty["llm"])
+
     def test_without_a_library_ids_are_written(self):
         """With no library, overrides are written exactly as before."""
         step = self._step(
@@ -5373,12 +5389,18 @@ class ModelOverrideValidationTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Unknown language model 'Typo'"):
             LLMConfig(name="Typo").validate(library=self.library)
 
-    def test_llm_name_without_a_library_warns(self):
-        """A language model name can't be checked without the library, so validate warns."""
-        with self.assertLogs("poly.resources.flows", level="WARNING") as logs:
+    def test_llm_name_without_a_library_says_to_refresh_it(self):
+        """With no library a name can't become an ID, and the error says why."""
+        with self.assertRaisesRegex(ValueError, "no model library is saved.*poly library refresh"):
             LLMConfig(name="PolyAI Raven 3.5").validate()
 
-        self.assertIn("without the model library", logs.output[0])
+    def test_llm_name_shared_by_two_models_is_an_error(self):
+        """A name more than one model has can't pick one, so validate asks for the ID."""
+        library = make_library()
+        library.llm_models.append(dataclasses.replace(library.llm_models[0], provider_model_id="other"))
+
+        with self.assertRaisesRegex(ValueError, "More than one language model.*provider_model_id"):
+            LLMConfig(name="PolyAI Raven 3.5").validate(library=library)
 
     def test_unresolved_llm_name_cannot_become_a_proto(self):
         """A name that never resolved can't be pushed, even with validation skipped."""
@@ -5394,7 +5416,7 @@ class ModelOverrideValidationTest(unittest.TestCase):
 
     def test_llm_id_missing_from_the_library_only_warns(self):
         """An ID the list doesn't have, such as a deprecated model, warns but validates."""
-        with self.assertLogs("poly.resources.flows", level="WARNING") as logs:
+        with self.assertLogs("poly.library", level="WARNING") as logs:
             LLMConfig(provider_model_id="old-model").validate(library=self.library)
 
         self.assertIn("old-model", logs.output[0])
@@ -5408,12 +5430,10 @@ class ModelOverrideValidationTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Unknown ASR model 'Typo'"):
             ASRConfig(name="Typo").validate(library=self.library)
 
-    def test_asr_name_without_a_library_warns(self):
-        """An ASR name can't be checked without the library, so validate warns."""
-        with self.assertLogs("poly.resources.flows", level="WARNING") as logs:
+    def test_asr_name_without_a_library_says_to_refresh_it(self):
+        """With no library a name can't become IDs, and the error says why."""
+        with self.assertRaisesRegex(ValueError, "no model library is saved.*poly library refresh"):
             ASRConfig(name="Deepgram Nova 3").validate()
-
-        self.assertIn("without the model library", logs.output[0])
 
     def test_unresolved_asr_name_cannot_become_a_proto(self):
         """A name that never resolved can't be pushed, even with validation skipped."""
@@ -5435,7 +5455,7 @@ class ModelOverrideValidationTest(unittest.TestCase):
 
     def test_asr_pair_missing_from_the_library_only_warns(self):
         """A pair the list doesn't have warns but validates."""
-        with self.assertLogs("poly.resources.flows", level="WARNING") as logs:
+        with self.assertLogs("poly.library", level="WARNING") as logs:
             ASRConfig(provider="deepgram", model="nova-9").validate(library=self.library)
 
         self.assertIn("nova-9", logs.output[0])
