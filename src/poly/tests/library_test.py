@@ -4,6 +4,8 @@ Copyright PolyAI Limited
 """
 
 import os
+import subprocess
+import sys
 import threading
 import unittest
 from datetime import UTC, datetime, timedelta
@@ -278,3 +280,17 @@ class LLMModelTest(unittest.TestCase):
         model = LLMModel.from_api_response(LLM_RESPONSE[0])
 
         self.assertEqual(model.name, "PolyAI Raven 3.5")
+
+
+class LibraryImportTest(unittest.TestCase):
+    """poly.library is imported by the resources, so it mustn't import them back at load."""
+
+    def test_each_module_imports_first_in_a_new_interpreter(self):
+        """Programs that use the ADK can import any of these modules first."""
+        for module in ("poly.library", "poly.resources", "poly.project"):
+            with self.subTest(module):
+                result = subprocess.run(
+                    [sys.executable, "-c", f"import {module}"], capture_output=True, text=True
+                )
+
+                self.assertEqual(result.returncode, 0, result.stderr)

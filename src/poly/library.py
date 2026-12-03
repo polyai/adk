@@ -8,7 +8,6 @@ from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Optional
 
 from poly.constants import POLY_HOME_DIR
-from poly.utils.locked_file import open_locked, read_locked
 
 if TYPE_CHECKING:
     from poly.handlers.interface import AgentStudioInterface
@@ -143,6 +142,9 @@ class Library:
         library_path = os.path.join(LIBRARY_DIR, f"{region}.json")
         if not os.path.exists(library_path):
             raise FileNotFoundError(f"Library for region '{region}' not found.")
+        # Imported here because poly.utils imports the resources, which import this module.
+        from poly.utils.locked_file import read_locked
+
         try:
             data = json.loads(read_locked(library_path).decode("utf-8"))
             return cls(
@@ -169,6 +171,8 @@ class Library:
             },
             indent=4,
         )
+        from poly.utils.locked_file import open_locked
+
         os.makedirs(LIBRARY_DIR, exist_ok=True)
         with open_locked(os.path.join(LIBRARY_DIR, f"{self.region}.json")) as f:
             f.write(content.encode("utf-8"))
