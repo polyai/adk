@@ -9,11 +9,13 @@ Chat settings configure the agent's behavior on the web chat channel. They are d
 
 ## Language model
 
-The model that runs the agent in web chat, in `llm`.
+The model that runs the agent in web chat, in `llm`. Once set, it can't be removed; set another model instead.
 
 ### Fields
-- **name** (str): The model's name, as `poly library llm` lists it. It must work in web chat. A
-  model whose name can't be resolved by that region's list is pulled as `model_id` instead.
+- **name** (str): The model's name, as `poly library llm` lists it. It must work in web chat, and
+  only one model in the list may have it. A model is pulled as the `model_id` Agent Studio
+  stores when there's no saved list, the list doesn't have it, or more than one model has its
+  name.
 
 ### Example
 ```yaml

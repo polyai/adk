@@ -88,7 +88,7 @@ llm:
   name: PolyAI Raven 3.5
 ~~~
 
-If a model's name can't be resolved by that region's list, `poly pull` writes its `model_id` instead, and that keeps working.
+`poly pull` writes the `model_id` Agent Studio stores, instead of a name, when there's no saved list for the region, the list doesn't have the model, or more than one model in the list has its name. The ID keeps working.
 
 An end-to-end model handles speech itself, so the voice channel's ASR model and speech end delay don't apply with one. See [speech recognition](./speech_recognition.md#asr-settings).
 
@@ -261,7 +261,8 @@ background_ambience:
 
 ## Validation
 
-- `llm` takes either a `name` or a `model_id`, not both. A `name` must be in the region's list, which [`poly library llm`](../cli/library.md#poly-library-llm) shows; with no saved list, `poly validate` warns that it can't check the name, and `poly push` refuses it. A `model_id` that isn't in the list only warns.
+- `llm` takes either a `name` or a `model_id`, not both. A `name` must be in the region's list, which [`poly library llm`](../cli/library.md#poly-library-llm) shows, and only one model in the list may have it. With no saved list, `poly validate` and `poly push` refuse the name and say to run `poly library refresh`. A `model_id` that isn't in the list only warns.
+- `llm` can't be removed once it exists; set the model the channel should use instead.
 - `filler_phrases.initial_interval_seconds` must be at least 0.5, and `interval_seconds` at least 1. An enabled `filler_phrases` needs at least one phrase.
 - `background_ambience` can't be removed once it exists; set `enabled: false` instead.
 - `background_ambience` needs a `preset`, and `loudness` must be between -70 and -20. A preset Agent Studio doesn't know is a warning, not an error.

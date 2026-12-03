@@ -16,8 +16,9 @@ voice/speech_recognition/
 The voice channel's ASR model and turn-taking. Update only: the file can't be created or deleted.
 
 `asr_model` is optional: left out, the voice channel uses Auto, and removing it resets it on the
-next push. Give the model's `name`, as `poly library asr` lists it. A model whose name can't be
-resolved by that region's list is pulled as `provider` and `model` instead, and those keep working.
+next push. Give the model's `name`, as `poly library asr` lists it. A model is pulled as the
+`provider` and `model` Agent Studio stores when there's no saved list, the list doesn't have it,
+or more than one model has its name.
 
 `speech_end_delay_ms` is optional: left out, it uses the platform default, and removing it
 resets it on the next push.

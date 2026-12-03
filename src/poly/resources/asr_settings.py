@@ -21,7 +21,12 @@ from poly.handlers.protobuf.channels_pb2 import (
     VoiceChannel_UpdateBargeInConfig,
     VoiceChannel_UpdateVadConfig,
 )
-from poly.library import Library
+from poly.library import (
+    Library,
+    asr_reference_from_name,
+    asr_reference_to_name,
+    validate_asr_reference,
+)
 from poly.resources.resource import ResourceMapping, SubResource, YamlResource, register_resource
 
 if TYPE_CHECKING:
@@ -35,7 +40,7 @@ SPEECH_END_DELAY_MS_MAX = 1500
 
 
 @dataclass
-class ASRModel:
+class VoiceASRModel:
     """Representation of an ASR model, either by name or by provider and model."""
 
     # The actual ASR model provider and model name.
@@ -56,26 +61,15 @@ class ASRModel:
         return output
 
     def validate(self, library: Optional[Library] = None):
-        """Validate the ASR configuration against the model library, when there is one."""
-        if self.name and (self.provider or self.model):
-            raise ValueError("ASR model takes either name, or provider and model, not both.")
-        if self.name:
-            if library is None:
-                logger.warning(f"Can't check ASR model '{self.name}' without the model library.")
-                return
-            raise ValueError(f"Unknown ASR model '{self.name}'.")
-        if library and self.provider and self.model:
-            if not library.get_asr_model_by_provider_and_model(self.provider, self.model):
-                logger.warning(
-                    f"ASR model {self.model} from '{self.provider}' isn't in the model library.",
-                )
+        """Validate the ASR model against the model library, when there is one."""
+        validate_asr_reference(library, self.name, self.provider, self.model)
 
 
 @dataclass
 class ASRModelConfig(SubResource):
     """ASR model configuration for the voice channel's ASR."""
 
-    asr_model: Optional[ASRModel] = None
+    asr_model: Optional[VoiceASRModel] = None
 
     @property
     def command_type(self) -> str:
@@ -235,7 +229,7 @@ class AsrSettings(YamlResource):
     resets it to the platform default. barge_in is always pulled and can't be removed.
     """
 
-    asr_model: Optional[ASRModel]
+    asr_model: Optional[VoiceASRModel]
     speech_end_delay_ms: Optional[int]
     barge_in: Optional[BargeIn]
 
@@ -244,7 +238,7 @@ class AsrSettings(YamlResource):
         *,
         resource_id: str,
         name: str,
-        asr_model: Union[ASRModel, dict, None] = None,
+        asr_model: Union[VoiceASRModel, dict, None] = None,
         speech_end_delay_ms: Optional[int] = None,
         barge_in: Union[BargeIn, dict, None] = None,
     ):
@@ -252,7 +246,7 @@ class AsrSettings(YamlResource):
         self.name = name
         self.speech_end_delay_ms = speech_end_delay_ms
         self.barge_in = _as_section(barge_in, BargeIn, "barge_in")
-        self.asr_model = _as_section(asr_model, ASRModel, "asr_model")
+        self.asr_model = _as_section(asr_model, VoiceASRModel, "asr_model")
 
     @classmethod
     def from_projection(cls, projection: dict) -> dict[str, "AsrSettings"]:
@@ -285,7 +279,7 @@ class AsrSettings(YamlResource):
             barge_in = BargeIn(enabled=legacy_enabled)
 
         if asr_config := voice.get("asrConfig"):
-            asr_model = ASRModel(
+            asr_model = VoiceASRModel(
                 provider=asr_config.get("providerId"),
                 model=asr_config.get("modelId"),
             )
@@ -371,14 +365,8 @@ class AsrSettings(YamlResource):
         **kwargs,
     ) -> dict:
         """Return dict with resource IDs replaced by names."""
-        # Replace library resource IDs with names
-        if library:
-            if asr_model := d.get("asr_model"):
-                asr_model_name = library.get_asr_model_by_provider_and_model(
-                    asr_model.get("provider"), asr_model.get("model")
-                )
-                if asr_model_name:
-                    d["asr_model"] = {"name": asr_model_name.name}
+        if asr_model := d.get("asr_model"):
+            d["asr_model"] = asr_reference_to_name(asr_model, library)
         return d
 
     @classmethod
@@ -391,16 +379,8 @@ class AsrSettings(YamlResource):
         **kwargs,
     ) -> dict:
         """Replace resource names with IDs in a parsed YAML dict."""
-
         if asr_model := yaml_dict.get("asr_model"):
-            name = asr_model.get("name")
-            has_ids = "provider" in asr_model or "model" in asr_model
-            if name and not has_ids and library:
-                if asr_model_obj := library.get_asr_model_by_name(name):
-                    del asr_model["name"]
-                    asr_model["provider"] = asr_model_obj.provider
-                    asr_model["model"] = asr_model_obj.model
-
+            yaml_dict["asr_model"] = asr_reference_from_name(asr_model, library)
         return yaml_dict
 
     @property

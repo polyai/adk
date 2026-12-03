@@ -45,10 +45,10 @@ from poly.resources.api_integration import (
     ApiIntegrationOperation,
 )
 from poly.resources.asr_settings import (
-    ASRModel,
     ASRModelConfig,
     AsrSettings,
     BargeIn,
+    VoiceASRModel,
     VoiceBargeInConfig,
 )
 from poly.resources.channel_settings import (
@@ -5527,7 +5527,7 @@ class AsrModelLibraryTest(unittest.TestCase):
         )
         settings = self._settings(asr_model=yaml_dict["asr_model"])
 
-        self.assertEqual(settings.asr_model, ASRModel(name="Typo"))
+        self.assertEqual(settings.asr_model, VoiceASRModel(name="Typo"))
         with self.assertRaisesRegex(ValueError, "Unknown ASR model 'Typo'"):
             settings.validate(library=self.library)
 
@@ -5538,20 +5538,18 @@ class AsrModelLibraryTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "not both"):
             settings.validate(library=self.library)
 
-    def test_name_without_a_library_warns(self):
-        """With no library the name can't be checked, so validate warns."""
+    def test_name_without_a_library_says_to_refresh_it(self):
+        """With no library the name can't become IDs, and the error says why."""
         settings = self._settings(asr_model={"name": "Deepgram Nova 3"})
 
-        with self.assertLogs("poly.resources.asr_settings", level="WARNING") as logs:
+        with self.assertRaisesRegex(ValueError, "no model library is saved.*poly library refresh"):
             settings.validate()
-
-        self.assertIn("without the model library", logs.output[0])
 
     def test_pair_missing_from_the_library_warns(self):
         """A pair the list doesn't have warns but validates."""
         settings = self._settings(asr_model={"provider": "deepgram", "model": "nova-9"})
 
-        with self.assertLogs("poly.resources.asr_settings", level="WARNING"):
+        with self.assertLogs("poly.library", level="WARNING"):
             settings.validate(library=self.library)
 
     def test_asr_model_with_end_to_end_voice_model_is_refused(self):
@@ -5612,6 +5610,34 @@ class ChannelLLMSettingsTests(unittest.TestCase):
         """Without the channels slice there's nothing to pull."""
         self.assertEqual(VoiceLLMSettings.from_projection({}), {})
         self.assertEqual(ChatLLMSettings.from_projection({}), {})
+
+    def test_channel_with_no_model_pulls_nothing(self):
+        """An empty stored model ID isn't pulled, so it can't show up as a local delete."""
+        projection = {
+            "channels": {
+                "voice": {"config": {"llmSettings": {"modelId": ""}}},
+                "webChat": {"config": {}},
+            }
+        }
+
+        self.assertEqual(VoiceLLMSettings.from_projection(projection), {})
+        self.assertEqual(ChatLLMSettings.from_projection(projection), {})
+
+    def test_setting_a_model_on_a_channel_without_one_sends_the_update(self):
+        """A new llm section pushes as the update command, since Agent Studio has no create."""
+        settings = self._settings(model_id="MODEL-1")
+
+        self.assertEqual(settings.create_command_type, "channel_update_llm_settings")
+        self.assertEqual(settings.build_create_proto(), settings.build_update_proto())
+
+    def test_removing_a_channels_model_is_refused(self):
+        """Agent Studio can't unset a channel's model, so a removed llm section is an error."""
+        errors = VoiceLLMSettings.validate_creates_and_deletes(
+            {}, {VoiceLLMSettings: {"voice_llm_settings": self._settings(model_id="MODEL-1")}}
+        )
+
+        self.assertEqual(len(errors), 1)
+        self.assertIn("llm can't be removed", errors[0])
 
     def test_known_model_id_is_written_by_name(self):
         """Pull writes a model ID the library knows as the model's name."""
@@ -5679,14 +5705,14 @@ class ChannelLLMSettingsTests(unittest.TestCase):
                 library=self.library
             )
 
-    def test_name_without_a_library_warns(self):
-        """With no library a name can't be checked, so validate warns."""
-        with self.assertLogs("poly.resources.channel_settings", level="WARNING"):
+    def test_name_without_a_library_says_to_refresh_it(self):
+        """With no library a name can't become an ID, and the error says why."""
+        with self.assertRaisesRegex(ValueError, "no model library is saved.*poly library refresh"):
             self._settings(model_name="PolyAI Raven 3.5").validate()
 
     def test_model_id_missing_from_the_library_warns(self):
         """An ID the list doesn't have warns but validates."""
-        with self.assertLogs("poly.resources.channel_settings", level="WARNING"):
+        with self.assertLogs("poly.library", level="WARNING"):
             self._settings(model_id="MODEL-9").validate(library=self.library)
 
     def test_web_chat_refuses_a_model_without_web_chat_support(self):
@@ -9685,7 +9711,7 @@ class AsrSettingsTests(unittest.TestCase):
     def test_unresolved_asr_model_name_cannot_be_pushed(self):
         """A name that never resolved to a provider and model can't become a command."""
         config = ASRModelConfig(
-            resource_id="asr_settings", name="asr_model", asr_model=ASRModel(name="Typo")
+            resource_id="asr_settings", name="asr_model", asr_model=VoiceASRModel(name="Typo")
         )
 
         with self.assertRaisesRegex(ValueError, "Unknown ASR model 'Typo'"):
@@ -16920,7 +16946,7 @@ class AsrSettingsFromProjection(unittest.TestCase):
 
         asr = AsrSettings.from_projection(projection)["asr_settings"]
 
-        self.assertEqual(asr.asr_model, ASRModel(provider="deepgram", model="nova-3"))
+        self.assertEqual(asr.asr_model, VoiceASRModel(provider="deepgram", model="nova-3"))
 
     def test_no_asr_config_pulls_no_asr_model(self):
         """A voice channel on Auto has no asrConfig, and pulls no asr_model."""
