@@ -49,5 +49,6 @@ class _LLMClient:
         correlation_id: str | None = None,
         base_url: str = ...,
         timeout: int = 8,
+        token: str | None = None,
     ) -> None: ...
     def chat_completion(self, request: _ChatCompletionRequest) -> _ChatCompletionResponse: ...

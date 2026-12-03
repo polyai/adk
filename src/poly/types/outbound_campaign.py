@@ -63,6 +63,7 @@ class OutboundContact(_Record):
     contact_id: str
     enrolment_id: str | None
     phone: str
+    name: str | None
     first_name: str | None
     last_name: str | None
     external_id: str | None
