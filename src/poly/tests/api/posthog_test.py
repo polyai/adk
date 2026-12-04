@@ -5,6 +5,7 @@ Copyright PolyAI Limited
 
 import json
 import os
+import sys
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -329,7 +330,7 @@ class GetUserIdentityTest(unittest.TestCase):
     def test_username_is_the_last_fallback(self):
         """If the install id cannot be stored, the OS username is used."""
         with (
-            patch.object(posthog_module, "TELEMETRY_FILE_PATH", "/nonexistent-dir/\0/t.json"),
+            patch.object(posthog_module.os, "makedirs", side_effect=PermissionError),
             patch("getpass.getuser", return_value="ada"),
         ):
             self.assertEqual(get_user_identity(), "ada")
@@ -354,7 +355,9 @@ class GetUserIdentityTest(unittest.TestCase):
         self.assertEqual(stored["studio"], "key-1")
         self.assertEqual(stored["us-1"], "key-2")
         self.assertEqual(stored["identities"]["studio"]["email"], "ada@example.com")
-        self.assertEqual(oct(os.stat(credentials_module.CREDENTIALS_FILE_PATH).st_mode)[-3:], "600")
+        if sys.platform != "win32":  # Windows has no POSIX file modes.
+            mode = os.stat(credentials_module.CREDENTIALS_FILE_PATH).st_mode
+            self.assertEqual(oct(mode)[-3:], "600")
 
 
 class IdentifySigninTest(unittest.TestCase):
