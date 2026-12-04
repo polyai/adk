@@ -20,7 +20,7 @@ class VariablesMap(_message.Message):
     def __init__(self, variables: _Optional[_Mapping[str, bool]] = ...) -> None: ...
 
 class VariableReferences(_message.Message):
-    __slots__ = ("functions", "delay_responses", "flow_steps", "flow_no_code_steps", "flow_functions", "topics", "behaviours", "greetings", "roles", "personalities", "sms", "start_functions", "end_functions")
+    __slots__ = ("functions", "delay_responses", "flow_steps", "flow_no_code_steps", "flow_functions", "topics", "behaviours", "greetings", "roles", "personalities", "sms", "start_functions", "end_functions", "on_handoff_functions")
     class FunctionsEntry(_message.Message):
         __slots__ = ("key", "value")
         KEY_FIELD_NUMBER: _ClassVar[int]
@@ -112,6 +112,13 @@ class VariableReferences(_message.Message):
         key: str
         value: bool
         def __init__(self, key: _Optional[str] = ..., value: bool = ...) -> None: ...
+    class OnHandoffFunctionsEntry(_message.Message):
+        __slots__ = ("key", "value")
+        KEY_FIELD_NUMBER: _ClassVar[int]
+        VALUE_FIELD_NUMBER: _ClassVar[int]
+        key: str
+        value: bool
+        def __init__(self, key: _Optional[str] = ..., value: bool = ...) -> None: ...
     FUNCTIONS_FIELD_NUMBER: _ClassVar[int]
     DELAY_RESPONSES_FIELD_NUMBER: _ClassVar[int]
     FLOW_STEPS_FIELD_NUMBER: _ClassVar[int]
@@ -125,6 +132,7 @@ class VariableReferences(_message.Message):
     SMS_FIELD_NUMBER: _ClassVar[int]
     START_FUNCTIONS_FIELD_NUMBER: _ClassVar[int]
     END_FUNCTIONS_FIELD_NUMBER: _ClassVar[int]
+    ON_HANDOFF_FUNCTIONS_FIELD_NUMBER: _ClassVar[int]
     functions: _containers.ScalarMap[str, bool]
     delay_responses: _containers.ScalarMap[str, bool]
     flow_steps: _containers.ScalarMap[str, bool]
@@ -138,7 +146,8 @@ class VariableReferences(_message.Message):
     sms: _containers.ScalarMap[str, bool]
     start_functions: _containers.ScalarMap[str, bool]
     end_functions: _containers.ScalarMap[str, bool]
-    def __init__(self, functions: _Optional[_Mapping[str, bool]] = ..., delay_responses: _Optional[_Mapping[str, bool]] = ..., flow_steps: _Optional[_Mapping[str, bool]] = ..., flow_no_code_steps: _Optional[_Mapping[str, bool]] = ..., flow_functions: _Optional[_Mapping[str, bool]] = ..., topics: _Optional[_Mapping[str, bool]] = ..., behaviours: _Optional[_Mapping[str, bool]] = ..., greetings: _Optional[_Mapping[str, bool]] = ..., roles: _Optional[_Mapping[str, bool]] = ..., personalities: _Optional[_Mapping[str, bool]] = ..., sms: _Optional[_Mapping[str, bool]] = ..., start_functions: _Optional[_Mapping[str, bool]] = ..., end_functions: _Optional[_Mapping[str, bool]] = ...) -> None: ...
+    on_handoff_functions: _containers.ScalarMap[str, bool]
+    def __init__(self, functions: _Optional[_Mapping[str, bool]] = ..., delay_responses: _Optional[_Mapping[str, bool]] = ..., flow_steps: _Optional[_Mapping[str, bool]] = ..., flow_no_code_steps: _Optional[_Mapping[str, bool]] = ..., flow_functions: _Optional[_Mapping[str, bool]] = ..., topics: _Optional[_Mapping[str, bool]] = ..., behaviours: _Optional[_Mapping[str, bool]] = ..., greetings: _Optional[_Mapping[str, bool]] = ..., roles: _Optional[_Mapping[str, bool]] = ..., personalities: _Optional[_Mapping[str, bool]] = ..., sms: _Optional[_Mapping[str, bool]] = ..., start_functions: _Optional[_Mapping[str, bool]] = ..., end_functions: _Optional[_Mapping[str, bool]] = ..., on_handoff_functions: _Optional[_Mapping[str, bool]] = ...) -> None: ...
 
 class Variable(_message.Message):
     __slots__ = ("id", "name", "created_by", "created_at", "updated_by", "updated_at", "references")

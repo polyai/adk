@@ -10,6 +10,7 @@ FUNCTION_TYPE_TO_VAR_REF_FIELD: dict[str, str] = {
     "global": "functions",
     "start": "start_functions",
     "end": "end_functions",
+    "on_handoff": "on_handoff_functions",
     "transition": "flow_functions",
     "function_step": "flow_steps",
 }

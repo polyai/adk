@@ -11,6 +11,7 @@ Functions are Python files that add deterministic logic to your agent. They can 
 functions/                          # Global functions
 ├── start_function.py               # Optional - runs once at call start
 ├── end_function.py                 # Optional - runs once at call end
+├── on_handoff.py                   # Optional - runs when the agent hands off
 └── {function_name}.py              # Called by LLM via {{fn:function_name}}
 flows/{flow_name}/
 ├── functions/
@@ -28,6 +29,7 @@ flows/{flow_name}/
 | **Function step** | `flows/{flow}/function_steps/` | `def name(conv: Conversation, flow: Flow)` | Stepped into by conditions |
 | **Start** | `functions/start_function.py` | `def start_function(conv: Conversation)` | Runs automatically |
 | **End** | `functions/end_function.py` | `def end_function(conv: Conversation)` | Runs automatically |
+| **On-handoff** | `functions/on_handoff.py` | `def on_handoff(conv: Conversation, reason)` | Runs automatically |
 
 ## File structure rules
 
@@ -47,7 +49,7 @@ flows/{flow_name}/
   `delay_before_responses_start` and `silence_after_each_response` are integers from 0 to 10, and each `delay_responses` duration is an integer of 0 or more.
 
 Function steps do not support `@func_parameter` or `@func_description`.
-Start and end functions do not support `@func_parameter` or `@func_latency_control`.
+Start, end and on-handoff functions do not support `@func_parameter` or `@func_latency_control`.
 
 Function and parameter names use only letters, digits and underscores, don't start with a digit, and aren't Python reserved words.
 
@@ -113,6 +115,12 @@ The called function must exist (a global one for `conv.functions`, one in the sa
 - Runs **once at call end**, after the conversation completes.
 - Signature: `def end_function(conv: Conversation):`
 - Typical use: aggregate `conv.metric_events`, write summary metrics (e.g. `CALL_OUTCOME`), optionally trigger post-call webhooks when `conv.env == "live"`.
+
+### On-handoff function (`on_handoff.py`)
+- Runs **when the agent hands off**, after it picks a handoff reason and before anything is said.
+- Signature: `def on_handoff(conv: Conversation, reason):` - `reason` is a dict with `key`, `name`, `destination` and `utterance`; check `reason["key"]`. Annotations are optional.
+- Return `None` to let the handoff reasons in `config/handoffs.yaml` decide, `{"utterance": "..."}` to say that instead of transferring, or `conv.call_handoff(...)` to transfer somewhere else.
+- A project has at most one. Pulling a project without one writes no file; adding the file creates it.
 
 ## Utility modules
 If a function file isn't intended to be called by the LLM, it still needs a main function matching the filename. Decorate it and have it return a "utility module" message. Do not decorate helper functions.

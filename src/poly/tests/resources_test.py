@@ -23,6 +23,11 @@ from jsonschema import ValidationError
 import poly.resources.resource_utils as resource_utils
 from poly.handlers.protobuf.handoff_pb2 import HANDOFF_CHANNEL_CALL
 from poly.handlers.protobuf.knowledge_base_pb2 import KnowledgeBase_DeleteTopic
+from poly.handlers.protobuf.on_handoff_function_pb2 import (
+    OnHandoffFunction_Create,
+    OnHandoffFunction_Delete,
+    OnHandoffFunction_Update,
+)
 from poly.handlers.protobuf.variant_pb2 import Variant_UpdateVariant
 from poly.resources.agent_settings import (
     SettingsPersona,
@@ -159,6 +164,7 @@ from poly.tests.testing_utils import (
     mock_read_from_file,
     mock_variant_attributes_file,
 )
+from poly.utils.variable_references import compute_variable_references
 
 TEST_CODE = """import random
 
@@ -1104,7 +1110,9 @@ def test_code(conv: Conversation, test_param: int):
                     description="desc",
                     code="",
                     parameters=[
-                        FunctionParameters(id="p1", name="booking_ref", description="d", type="string"),
+                        FunctionParameters(
+                            id="p1", name="booking_ref", description="d", type="string"
+                        ),
                         FunctionParameters(id="p2", name="surname", description="d", type="string"),
                     ],
                     latency_control=FunctionLatencyControl(),
@@ -1363,7 +1371,8 @@ def test_code(conv: Conversation, test_param: int):
                 with self.assertRaises(ValueError) as cm:
                     func.validate()
                 self.assertIn(
-                    "Start and end functions do not support @func_parameter", str(cm.exception)
+                    "Start, end and on-handoff functions do not support @func_parameter",
+                    str(cm.exception),
                 )
 
     def test_validate_start_and_end_functions_with_latency_control_raise(self):
@@ -1384,7 +1393,7 @@ def test_code(conv: Conversation, test_param: int):
                 with self.assertRaises(ValueError) as cm:
                     func.validate()
                 self.assertIn(
-                    "Start and end functions do not support @func_latency_control",
+                    "Start, end and on-handoff functions do not support @func_latency_control",
                     str(cm.exception),
                 )
 
@@ -1405,7 +1414,9 @@ def test_code(conv: Conversation, test_param: int):
             )
         with self.assertRaises(ValueError) as cm:
             func.validate()
-        self.assertIn("Start and end functions do not support @func_parameter", str(cm.exception))
+        self.assertIn(
+            "Start, end and on-handoff functions do not support @func_parameter", str(cm.exception)
+        )
 
     def test_extract_decorators_reads_negative_latency_values(self):
         """A negative number is read as written, so validation can reject it."""
@@ -7771,7 +7782,8 @@ class HandoffReasonTests(unittest.TestCase):
         }
         pretty = HandoffReason.to_pretty_dict(stored, resource_mappings=_reason_mappings())
         self.assertEqual(
-            pretty["call"], {"transfer_to": "Front desk", "wording": "Hold on, {{vrbl:caller_name}}."}
+            pretty["call"],
+            {"transfer_to": "Front desk", "wording": "Hold on, {{vrbl:caller_name}}."},
         )
         self.assertEqual(pretty["chat"], {"message": "Sorry, {{vrbl:caller_name}}."})
         self.assertEqual(
@@ -11789,7 +11801,9 @@ class TestCaseTests(unittest.TestCase):
             name=test_case.name,
         )
         self.assertEqual(again.assertions.function_calls[0].name, "builtin_handoff")
-        self.assertEqual(again.assertions.build_update_proto(), test_case.assertions.build_update_proto())
+        self.assertEqual(
+            again.assertions.build_update_proto(), test_case.assertions.build_update_proto()
+        )
 
     def test_validate_rejects_unknown_function_assertion(self):
         with self.assertRaises(ValueError) as cm:
@@ -15442,6 +15456,147 @@ class ChildTopicFromProjection(unittest.TestCase):
     def test_empty_projection_yields_no_child_topics(self):
         """An empty projection should return an empty dict."""
         self.assertEqual(ChildTopic.from_projection({}), {})
+
+
+class OnHandoffFunctionTests(unittest.TestCase):
+    """functions/on_handoff.py is the on-handoff slot, never a regular function."""
+
+    CODE = "def on_handoff(conv: Conversation, reason):\n    return None\n"
+
+    def _on_handoff(self, code: str = CODE, **kwargs) -> Function:
+        return Function(
+            resource_id="FN-HANDOFF",
+            name="on_handoff",
+            description="",
+            code=code,
+            parameters=kwargs.pop("parameters", []),
+            latency_control=kwargs.pop("latency_control", FunctionLatencyControl()),
+            function_type=FunctionType.ON_HANDOFF,
+            **kwargs,
+        )
+
+    def test_file_path_picks_the_on_handoff_type(self):
+        """Only functions/on_handoff.py is the on-handoff function."""
+        self.assertEqual(
+            Function.get_function_type(os.path.join("functions", "on_handoff.py")),
+            FunctionType.ON_HANDOFF,
+        )
+        self.assertEqual(
+            Function.get_function_type(os.path.join("functions", "on_handoff_helpers.py")),
+            FunctionType.GLOBAL,
+        )
+        self.assertEqual(
+            Function.get_function_type(
+                os.path.join("flows", "booking", "functions", "on_handoff.py")
+            ),
+            FunctionType.TRANSITION,
+        )
+
+    def test_has_no_resource_prefix(self):
+        """Like start and end, the slot's id is not a generated fn- id."""
+        self.assertIsNone(Function.get_resource_prefix(os.path.join("functions", "on_handoff.py")))
+
+    def test_read_local_resource(self):
+        """Reading the file gives an on-handoff function at the same path."""
+        with mock_read_from_file(FUNCTION_HEADER + "\n\n" + self.CODE):
+            func = Function.read_local_resource(
+                file_path=os.path.join("functions", "on_handoff.py"),
+                resource_id="FN-HANDOFF",
+                resource_name="on_handoff",
+                resource_mappings=[],
+                known_parameters=[],
+            )
+        self.assertEqual(func.function_type, FunctionType.ON_HANDOFF)
+        self.assertEqual(func.file_path, os.path.join("functions", "on_handoff.py"))
+
+    def test_from_projection_reads_the_slot(self):
+        """The onHandoffFunction slot becomes an on-handoff function."""
+        functions = Function.from_projection(
+            {
+                "specialFunctions": {
+                    "onHandoffFunction": {
+                        "id": "FN-HANDOFF",
+                        "name": "on_handoff",
+                        "description": "",
+                        "code": self.CODE,
+                    }
+                }
+            }
+        )
+        self.assertEqual(functions["FN-HANDOFF"].function_type, FunctionType.ON_HANDOFF)
+        self.assertEqual(
+            functions["FN-HANDOFF"].file_path, os.path.join("functions", "on_handoff.py")
+        )
+
+    def test_from_projection_without_the_slot_yields_nothing(self):
+        """No slot, no function."""
+        self.assertEqual(Function.from_projection({"specialFunctions": {}}), {})
+
+    def test_commands_target_the_slot(self):
+        """Create, update and delete use the on-handoff commands."""
+        func = self._on_handoff()
+        self.assertEqual(func.command_type, "on_handoff_function")
+        self.assertEqual(func.create_command_type, "create_on_handoff_function")
+
+        create = func.build_create_proto()
+        self.assertIsInstance(create, OnHandoffFunction_Create)
+        self.assertEqual(
+            (create.id, create.name, create.code), ("FN-HANDOFF", "on_handoff", self.CODE)
+        )
+
+        update = func.build_update_proto()
+        self.assertIsInstance(update, OnHandoffFunction_Update)
+        self.assertEqual((update.id, update.code), ("FN-HANDOFF", self.CODE))
+
+        self.assertEqual(func.build_delete_proto(), OnHandoffFunction_Delete(id="FN-HANDOFF"))
+
+    def test_variable_references_use_the_on_handoff_field(self):
+        """State variables read by on_handoff are recorded under on_handoff_functions."""
+        func = self._on_handoff(variable_references={"VAR-1": True})
+        self.assertEqual(
+            compute_variable_references({Function: {func.resource_id: func}}, []),
+            {"VAR-1": {"on_handoff_functions": {"FN-HANDOFF": True}}},
+        )
+
+    def test_validate_accepts_annotated_and_bare_signatures(self):
+        """Agent Studio scaffolds the function without annotations."""
+        for code in (self.CODE, "def on_handoff(conv, reason):\n    return None\n"):
+            with self.subTest(code=code):
+                self.assertIsNone(self._on_handoff(code=code).validate())
+
+    def test_validate_rejects_other_signatures(self):
+        """The runtime calls on_handoff(conv, reason), so nothing else will do."""
+        for code in (
+            "def on_handoff(conv: Conversation):\n    return None\n",
+            "def on_handoff(conv: Conversation, reason: str, extra: str):\n    return None\n",
+            "def handoff(conv: Conversation, reason: str):\n    return None\n",
+        ):
+            with self.subTest(code=code):
+                with self.assertRaises(ValueError) as cm:
+                    self._on_handoff(code=code).validate()
+                self.assertIn(
+                    "Function definition 'def on_handoff(conv: Conversation, reason)'",
+                    str(cm.exception),
+                )
+
+    def test_validate_rejects_parameters_and_latency_control(self):
+        """The slot takes no LLM parameters and no delay messages."""
+        with self.assertRaises(ValueError) as cm:
+            self._on_handoff(
+                parameters=[FunctionParameters(name="caller", description="Caller", type="string")]
+            ).validate()
+        self.assertIn("on-handoff functions do not support @func_parameter", str(cm.exception))
+
+        with self.assertRaises(ValueError) as cm:
+            self._on_handoff(
+                latency_control=FunctionLatencyControl(
+                    enabled=True,
+                    delay_responses=[FunctionDelayResponse(message="One moment.", duration=1)],
+                )
+            ).validate()
+        self.assertIn(
+            "on-handoff functions do not support @func_latency_control", str(cm.exception)
+        )
 
 
 class FunctionFromProjection(unittest.TestCase):

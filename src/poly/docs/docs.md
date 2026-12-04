@@ -57,6 +57,7 @@ Each project defines an AI voice or webchat agent. Resources in the project (flo
 ├── functions/                          # Global functions (shared across flows)
 │   ├── start_function.py               # Optional - runs at call start
 │   ├── end_function.py                 # Optional - runs at call end
+│   ├── on_handoff.py                   # Optional - runs when the agent hands off
 │   └── {function_name}.py
 ├── topics/                             # Knowledge base topics
 │   └── {topic_name}.yaml
