@@ -2,6 +2,25 @@
 
 <!-- version list -->
 
+## v0.95.1 (2026-12-04)
+
+### Chores
+
+- Update licenses.json for google-crc32c 1.9.1 ([#458](https://github.com/polyai/adk/pull/458),
+  [`cf2f25e`](https://github.com/polyai/adk/commit/cf2f25ea5c595694728d22d1fb8b4f70c617fe5f))
+
+### Continuous Integration
+
+- Add a sync commit type that releases a patch ([#455](https://github.com/polyai/adk/pull/455),
+  [`2613bb9`](https://github.com/polyai/adk/commit/2613bb902d5aca5f447beda0e21aa6dbbdca97a3))
+
+### Sync
+
+- Experimental config schema and runtime stubs with production
+  ([#456](https://github.com/polyai/adk/pull/456),
+  [`502985a`](https://github.com/polyai/adk/commit/502985aa4b402119089c2840483fa114f2d7ac12))
+
+
 ## v0.95.0 (2026-12-03)
 
 ### Features
