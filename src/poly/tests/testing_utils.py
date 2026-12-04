@@ -143,7 +143,7 @@ def mock_variant_attributes_file(file_content, base_path="."):
             yield
 
 
-CAMPAIGN_TRIGGER_CODE = "def map_contacts(contacts, outbound_campaign):\n    return {}\n"
+CAMPAIGN_TRIGGER_CODE = "def map_contacts(contacts: list[dict], outbound_campaign: OutboundCampaign):\n    return {}\n"
 
 
 def campaign_function(name: str, code: str = "", description: str = "") -> dict:
