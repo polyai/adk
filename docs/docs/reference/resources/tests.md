@@ -223,6 +223,22 @@ Each rule has:
 
 Once a list's rules are exhausted (no trailing `-1` rule), further calls to that operation fall through to the real API.
 
+For an operation on an [MCP integration](./api_integrations.md#mcp-integrations), a rule mocks the tool's result: `status` is `200`, there are no `headers`, and `body` is the result, with `content` (a list of text blocks), `structuredContent` (a mapping) and `isError` (`true` when the tool reports a failure), each optional.
+
+~~~yaml
+api_mocks:
+  weather:
+    get_forecast:
+      - respond:
+          status: 200
+          body:
+            content:
+              - type: text
+                text: Sunny, 21°C
+            structuredContent:
+              summary: sunny
+~~~
+
 !!! info "Operation names aren't cross-checked at push time"
 
     The integration name must match an existing `api_integration` resource; `poly push` rejects an unknown one. Operation names are not validated against the integration's configured operations — instead, renaming or deleting the underlying operation automatically cascades to any mocks that reference it, the same way the platform handles the rest of the integration/operations relationship.

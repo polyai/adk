@@ -58,6 +58,7 @@ from poly.migration_utils import (
     run_migrations,
 )
 from poly.resources import (
+    ApiIntegration,
     AsrSettings,
     BaseFlowStep,
     ChildTopic,
@@ -2840,6 +2841,11 @@ class AgentStudioProject:
             additional_kwargs["known_published"] = bool(
                 saved_node and saved_node.campaign_published
             )
+
+        if resource_class == ApiIntegration and original_resource:
+            if not isinstance(original_resource, ApiIntegration):
+                raise TypeError(f"Original resource is not an ApiIntegration: {original_resource}")
+            additional_kwargs["known_kind"] = original_resource.kind
 
         if resource_class == MCPServer and original_resource:
             if not isinstance(original_resource, MCPServer):

@@ -9103,6 +9103,128 @@ class ApiIntegrationTest(unittest.TestCase):
         _, [update], _ = edited.get_new_updated_deleted_subresources(old)
         self.assertEqual(update.build_update_proto().schema_source, "observed")
 
+    def test_from_projection_reads_kind_and_mcp_annotations(self):
+        """An MCP integration keeps its kind and its tools' annotations; `{}` means none."""
+        projection = {
+            "apiIntegrations": {
+                "apiIntegrations": {
+                    "entities": {
+                        "int-mcp": {
+                            "name": "weather",
+                            "kind": "mcp",
+                            "operations": {
+                                "op-1": {
+                                    "id": "op-1",
+                                    "name": "get_forecast",
+                                    "method": "POST",
+                                    "resource": "get-forecast",
+                                    "mcpAnnotations": {"readOnlyHint": True, "title": "Forecast"},
+                                },
+                                "op-2": {
+                                    "id": "op-2",
+                                    "name": "alerts",
+                                    "method": "POST",
+                                    "resource": "alerts",
+                                    "mcpAnnotations": {},
+                                },
+                            },
+                        },
+                        "int-rest": {"name": "crm", "operations": {}},
+                    }
+                }
+            }
+        }
+        integrations = ApiIntegration.from_projection(projection)
+        mcp = integrations["int-mcp"]
+        self.assertEqual(mcp.kind, "mcp")
+        by_name = {op.name: op for op in mcp.operations}
+        self.assertEqual(
+            by_name["get_forecast"].mcp_annotations, {"readOnlyHint": True, "title": "Forecast"}
+        )
+        self.assertIsNone(by_name["alerts"].mcp_annotations)
+        self.assertEqual(integrations["int-rest"].kind, "rest")
+
+    def test_yaml_writes_kind_only_for_mcp_and_round_trips(self):
+        """A REST file never gains a `kind` key; an MCP one keeps it and its annotations."""
+        rest = _integration_with(_operation())
+        self.assertNotIn("kind", rest.to_yaml_dict())
+        mcp = ApiIntegration(
+            resource_id="int-1",
+            name="weather",
+            kind="mcp",
+            operations=[
+                _operation(
+                    method="POST",
+                    resource="get-forecast",
+                    mcp_annotations={"readOnlyHint": True},
+                )
+            ],
+        )
+        data = mcp.to_yaml_dict()
+        self.assertEqual(list(data)[:3], ["name", "description", "kind"])
+        self.assertEqual(data["kind"], "mcp")
+        self.assertEqual(data["operations"][0]["mcp_annotations"], {"readOnlyHint": True})
+        reread = ApiIntegration.from_yaml_dict(data, resource_id="int-1", name="weather")
+        self.assertEqual(reread.to_yaml_dict(), data)
+
+    def test_create_protos_carry_kind_and_mcp_annotations(self):
+        """kind is sent for an MCP integration only; annotations only when there are some."""
+        self.assertEqual(_integration_with(_operation()).build_create_proto().kind, "")
+        mcp = ApiIntegration(resource_id="int-1", name="weather", kind="mcp")
+        self.assertEqual(mcp.build_create_proto().kind, "mcp")
+        annotated = _operation(method="POST", resource="t", mcp_annotations={"title": "T"})
+        self.assertEqual(dict(annotated.build_create_proto().mcp_annotations), {"title": "T"})
+        self.assertFalse(_operation().build_create_proto().HasField("mcp_annotations"))
+
+    def test_update_clears_removed_mcp_annotations_on_an_mcp_tool_only(self):
+        """Removing annotations from an MCP tool sends `{}`; a REST update never sends the field."""
+
+        def mcp_integration(annotations):
+            return ApiIntegration(
+                resource_id="int-1",
+                name="weather",
+                kind="mcp",
+                operations=[_operation(method="POST", resource="t", mcp_annotations=annotations)],
+            )
+
+        _, [update], _ = mcp_integration(None).get_new_updated_deleted_subresources(
+            mcp_integration({"readOnlyHint": True})
+        )
+        proto = update.build_update_proto()
+        self.assertTrue(proto.HasField("mcp_annotations"))
+        self.assertEqual(dict(proto.mcp_annotations), {})
+
+        rest_update = _operation(description="new").build_update_proto()
+        self.assertFalse(rest_update.HasField("mcp_annotations"))
+
+    def test_annotation_change_is_an_update(self):
+        """Editing a tool's annotations alone is a change to push."""
+        old = _integration_with(_operation(mcp_annotations={"readOnlyHint": True}))
+        new = _integration_with(_operation(mcp_annotations={"readOnlyHint": False}))
+        _, updated, _ = new.get_new_updated_deleted_subresources(old)
+        self.assertEqual([op.name for op in updated], ["get"])
+
+    def test_kind_change_is_refused(self):
+        """kind is fixed at creation, so a file whose kind differs from the pulled one is invalid."""
+        integration = ApiIntegration.from_yaml_dict(
+            {"name": "weather", "kind": "mcp"},
+            resource_id="int-1",
+            name="weather",
+            known_kind="rest",
+        )
+        with self.assertRaisesRegex(ValueError, "kind can't change from 'rest' to 'mcp'"):
+            integration.validate()
+
+    def test_kind_matching_the_pulled_one_is_valid(self):
+        """The pulled kind written back unchanged passes."""
+        integration = ApiIntegration.from_yaml_dict(
+            {"name": "weather", "kind": "mcp"},
+            resource_id="int-1",
+            name="weather",
+            known_kind="mcp",
+        )
+        integration.validate()
+
 
 class VariableTest(unittest.TestCase):
     """Basic tests for the Variable resource."""
@@ -11051,6 +11173,65 @@ class TestApiIntegrationValidate(unittest.TestCase):
                         _operation(request_query_schema={"type": "string", "pattern": pattern})
                     ]
                 ).validate()
+
+    def _mcp_tool(self, **kwargs) -> ApiIntegrationOperation:
+        defaults = {"name": "get_forecast", "method": "POST", "resource": "get-forecast"}
+        defaults.update(kwargs)
+        return _operation(**defaults)
+
+    def test_mcp_tool_passes_validation(self):
+        """A tool name is not a URL path, and its input and output are the REST schema keys."""
+        self._make_integration(
+            kind="mcp",
+            operations=[
+                self._mcp_tool(
+                    request_body_schema={"type": "object"},
+                    response_schemas={"default": {"type": "object"}},
+                    mcp_annotations={"title": "Forecast", "readOnlyHint": True, "custom": [1]},
+                )
+            ],
+        ).validate()
+
+    def test_mcp_rules_raise_value_error(self):
+        """The platform's rules for an MCP integration's operations fail locally first."""
+        cases = {
+            "always POST": [self._mcp_tool(method="GET")],
+            "no request_query_schema": [self._mcp_tool(request_query_schema={"type": "object"})],
+            "under response_schemas 'default' only": [
+                self._mcp_tool(response_schemas={"200": {"type": "object"}})
+            ],
+            "one operation per tool": [
+                self._mcp_tool(),
+                self._mcp_tool(resource_id="op-2", name="forecast_again"),
+            ],
+            "'readOnlyHint' must be true or false": [
+                self._mcp_tool(mcp_annotations={"readOnlyHint": "yes"})
+            ],
+            "'title' must be text": [self._mcp_tool(mcp_annotations={"title": 3})],
+            "mcp_annotations must be a mapping": [self._mcp_tool(mcp_annotations=["x"])],
+            "longer than 4096": [self._mcp_tool(mcp_annotations={"title": "x" * 5000})],
+        }
+        for fragment, operations in cases.items():
+            with self.subTest(fragment=fragment):
+                integration = self._make_integration(kind="mcp", operations=operations)
+                with self.assertRaisesRegex(ValueError, re.escape(fragment)):
+                    integration.validate()
+
+    def test_unknown_kind_raises_value_error(self):
+        """kind is `rest` or `mcp`."""
+        with self.assertRaisesRegex(ValueError, "kind 'graphql' invalid"):
+            self._make_integration(kind="graphql").validate()
+
+    def test_rest_operation_with_mcp_annotations_raises_value_error(self):
+        """Annotations belong to MCP tools; a REST operation is refused with them."""
+        self._assert_invalid(
+            _operation(mcp_annotations={"readOnlyHint": True}),
+            "only an MCP integration's operations have mcp_annotations",
+        )
+
+    def test_rest_resource_still_needs_a_url_path(self):
+        """A tool name is only accepted as `resource` on an MCP integration."""
+        self._assert_invalid(_operation(resource="get-forecast"), "is not a valid URL path")
 
 
 class SafetyFiltersTests(unittest.TestCase):

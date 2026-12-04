@@ -47,6 +47,7 @@ All integrations for the project live in this one file, listed under the `api_in
 |---|---|---|
 | `name` | Yes | Identifier for the API. Becomes the runtime namespace: `conv.api.<name>`. At least 2 characters, matching `^[a-z_][a-z0-9_]*$` — lowercase letters, digits, and underscores, starting with a letter or underscore. |
 | `description` | No | Free-text note on what the API is used for. |
+| `kind` | No | `mcp` for an integration whose operations are an MCP server's tools — see [MCP integrations](#mcp-integrations). Left out for an HTTP API. Set when the integration is created and can't be changed afterwards. |
 | `environments` | Yes | Per-environment base URL and auth type — see below. |
 | `operations` | No | List of HTTP operations this API exposes — see below. |
 
@@ -80,6 +81,56 @@ Each entry is one HTTP endpoint:
 The optional fields are omitted from the file when empty, and removing one from the file clears it in Agent Studio on the next push.
 
 Schemas are nested YAML, not JSON strings, so quote values YAML would otherwise type for you: `type: "null"`, a `pattern` or `const` that looks like a date or a number. Schemas written in Agent Studio or imported from an OpenAPI document pull down unchanged and push back as they were.
+
+### MCP integrations
+
+An integration with `kind: mcp` points at an [MCP](https://modelcontextprotocol.io){ target="_blank" rel="noopener" } server that speaks Streamable HTTP. Each environment's `base_url` is the server's URL, and `auth_type` works as it does for an HTTP API. Its operations are the server's tools, written with the same fields:
+
+| Field | On an MCP integration |
+|---|---|
+| `method` | Always `POST`. |
+| `resource` | The tool's name, as the server lists it. |
+| `request_body_schema` | The tool's input schema. |
+| `response_schemas` | The tool's output schema, under `default` only. |
+| `request_query_schema` | Not allowed. |
+| `mcp_annotations` | Optional. The tool's annotations as the server lists them, such as `title`, `readOnlyHint` and `destructiveHint`. Only an MCP integration's operations have them. |
+
+~~~yaml
+api_integrations:
+  - name: weather
+    description: Forecasts from the weather MCP server
+    kind: mcp
+    environments:
+      sandbox:
+        base_url: https://mcp.weather.example.com/mcp
+        auth_type: apiKey
+      pre-release:
+        base_url: https://mcp.weather.example.com/mcp
+        auth_type: apiKey
+      live:
+        base_url: https://mcp.weather.example.com/mcp
+        auth_type: apiKey
+    operations:
+      - name: get_forecast
+        description: Forecast for a city
+        method: POST
+        resource: get-forecast
+        request_body_schema:
+          type: object
+          required: [city]
+          properties:
+            city:
+              type: string
+        response_schemas:
+          default:
+            type: object
+            properties:
+              summary:
+                type: string
+        mcp_annotations:
+          title: Get forecast
+          readOnlyHint: true
+~~~
 
 ### Example
 
@@ -134,6 +185,7 @@ api_integrations:
 - **Return value** — a `requests.Response`-like object; use `.status_code`, `.text`, and `.json()` as normal.
 - **Extra request data** — pass `params`, `json`, `headers`, etc. as keyword arguments, same as a standard HTTP client.
 - **Authentication** — configured per environment at the API level; credentials are managed by Agent Studio and never appear in the YAML or in function/flow code.
+- **Calling an MCP tool** — `conv.connectors.<api_name>.<operation_name>(...)`. Every keyword argument is one of the tool's arguments, and positional arguments are refused. It returns an `McpToolResult`: `.text` (the text content), `.structured` (the structured content), `.is_error` (the tool reported a failure) and `.raise_for_error()`. A JSON-RPC error from the server raises `McpError`. MCP integrations aren't available on `conv.api`.
 
 ~~~python
 response = conv.api.salesforce.get_contact("123")
@@ -148,6 +200,13 @@ response = conv.api.salesforce.update_contact(
 )
 ~~~
 
+~~~python
+result = conv.connectors.weather.get_forecast(city="Paris")
+if result.is_error:
+    return {"content": "The forecast isn't available right now."}
+return {"content": result.text}
+~~~
+
 ## Validation
 
 - `name` is required, at least 2 characters, and must match `^[a-z_][a-z0-9_]*$`.
@@ -156,7 +215,7 @@ response = conv.api.salesforce.update_contact(
 - `base_url` cannot be empty when `auth_type` is not `none`.
 - `auth_type` must be one of `none`, `basic`, `apiKey`, `oauth2`, `oauth2_client_credentials`,
   `jwt_client_assertion`.
-- Every operation needs a `name` matching `^[a-z_][a-z0-9_]*$`, a `method` from the supported set, and a `resource` path matching a valid URL-path pattern (optionally with `{param}` placeholders).
+- Every operation needs a `name` matching `^[a-z_][a-z0-9_]*$`, a `method` from the supported set, and a `resource` path matching a valid URL-path pattern (optionally with `{param}` placeholders). On an MCP integration, `resource` is a tool name instead.
 - Each operation `name` must be unique within its integration.
 - An operation's `description` is at most 1000 characters.
 - Header names are HTTP tokens (letters, digits and ``!#$%&'*+-^_`|~``), unique ignoring case, and never `Authorization` or `Host`. Values are text, so quote one YAML would otherwise read as a number, date, list or mapping (`X-Version: '1.10'`); `true` and `false` are sent as written. Values are ASCII with no line breaks or control characters, don't start or end with a space, and are at most 4096 characters. An operation has at most 50 headers.
@@ -164,6 +223,9 @@ response = conv.api.salesforce.update_contact(
 - `request_body_schema` is not allowed on `GET` or `DELETE` operations.
 - `response_schemas` keys match `^([1-5]\d{2}|[1-5]XX|default)$`.
 - `schema_source` is one of `default`, `manual`, `observed`, `openapi`.
+- `kind`, if set, is `rest` or `mcp`. It can't change on an existing integration: `poly push` refuses before sending anything, so delete the integration and create a new one.
+- On an MCP integration, every operation's `method` is `POST`, each tool appears in one operation only, there is no `request_query_schema`, and `response_schemas` has only `default`.
+- `mcp_annotations` is only allowed on an MCP integration's operations. It's a mapping whose `title` is text and whose `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint` are `true` or `false`, at most 4096 characters as JSON.
 - `$ref`, `$id` and `$schema` values must be valid URIs. The ADK does not check this locally; Agent Studio refuses them on push.
 - A `pattern` must compile as a JavaScript regular expression with the `u` flag. Agent Studio checks this on push; `poly validate` does not, since Python's regex syntax differs.
 

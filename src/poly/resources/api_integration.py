@@ -42,6 +42,22 @@ OPERATION_RESOURCE_PATTERN = re.compile(
 )
 
 AVAILABLE_OPERATIONS = {"GET", "POST", "PATCH", "PUT", "DELETE"}
+
+# An MCP integration's operations are its server's tools: `resource` is the tool name,
+# `request_body_schema` its input and `response_schemas['default']` its output.
+REST_KIND = "rest"
+MCP_KIND = "mcp"
+INTEGRATION_KINDS = {REST_KIND, MCP_KIND}
+MCP_METHOD = "POST"
+MCP_RESPONSE_KEY = "default"
+MCP_ANNOTATIONS_MAX_LENGTH = 4096
+MCP_ANNOTATION_TYPES = {
+    "title": str,
+    "readOnlyHint": bool,
+    "destructiveHint": bool,
+    "idempotentHint": bool,
+    "openWorldHint": bool,
+}
 AVAILABLE_AUTH_TYPES = {
     "none",
     "basic",
@@ -336,6 +352,8 @@ class ApiIntegrationOperation(SubResource):
     # Where the schemas came from (default | manual | observed | openapi), an audit label
     # the platform requires whenever a schema is set. "" when the operation has none.
     schema_source: str = ""
+    # An MCP tool's `annotations` from `tools/list`, verbatim. None when there are none.
+    mcp_annotations: Optional[dict] = None
 
     @property
     def has_schemas(self) -> bool:
@@ -351,8 +369,8 @@ class ApiIntegrationOperation(SubResource):
             return None
         return self.schema_source or HAND_WRITTEN_SCHEMA_SOURCE
 
-    def validate(self) -> None:
-        """Validate the operation's fields."""
+    def validate(self, kind: str = REST_KIND) -> None:
+        """Validate the operation's fields under its integration's `kind`."""
         if not self.name:
             raise ValueError("Operation name cannot be empty.")
         if not NAME_PATTERN.fullmatch(self.name):
@@ -370,13 +388,57 @@ class ApiIntegrationOperation(SubResource):
             )
         if not self.resource:
             raise ValueError(f"Operation '{self.name}': resource cannot be empty.")
-        if not OPERATION_RESOURCE_PATTERN.fullmatch(self.resource):
+        if kind == MCP_KIND:
+            self._validate_mcp_tool()
+        elif not OPERATION_RESOURCE_PATTERN.fullmatch(self.resource):
             raise ValueError(
                 f"Operation '{self.name}': resource '{self.resource}' is not a valid URL path."
             )
         self._validate_description()
         self._validate_headers()
         self._validate_schemas()
+        self._validate_mcp_annotations(kind)
+
+    def _validate_mcp_tool(self) -> None:
+        label = f"Operation '{self.name}': "
+        if self.method != MCP_METHOD:
+            raise ValueError(
+                f"{label}an MCP integration's operations are always {MCP_METHOD}, "
+                f"not {self.method}."
+            )
+        if self.request_query_schema is not None:
+            raise ValueError(f"{label}an MCP tool takes no request_query_schema.")
+        if isinstance(self.response_schemas, dict) and set(self.response_schemas) - {
+            MCP_RESPONSE_KEY
+        }:
+            raise ValueError(
+                f"{label}an MCP tool's output schema goes under response_schemas "
+                f"'{MCP_RESPONSE_KEY}' only."
+            )
+
+    def _validate_mcp_annotations(self, kind: str) -> None:
+        if self.mcp_annotations is None:
+            return
+        label = f"Operation '{self.name}': "
+        if kind != MCP_KIND:
+            raise ValueError(f"{label}only an MCP integration's operations have mcp_annotations.")
+        if not isinstance(self.mcp_annotations, dict):
+            raise ValueError(f"{label}mcp_annotations must be a mapping.")
+        for key, expected in MCP_ANNOTATION_TYPES.items():
+            value = self.mcp_annotations.get(key)
+            if value is not None and not isinstance(value, expected):
+                raise ValueError(
+                    f"{label}mcp_annotations '{key}' must be "
+                    f"{'true or false' if expected is bool else 'text'}."
+                )
+        try:
+            length = len(_schema_text(self.mcp_annotations))
+        except (TypeError, ValueError) as error:
+            raise ValueError(f"{label}mcp_annotations is not valid JSON ({error}).") from error
+        if length > MCP_ANNOTATIONS_MAX_LENGTH:
+            raise ValueError(
+                f"{label}mcp_annotations is longer than {MCP_ANNOTATIONS_MAX_LENGTH} characters."
+            )
 
     def _validate_description(self) -> None:
         label = f"Operation '{self.name}': "
@@ -473,6 +535,7 @@ class ApiIntegrationOperation(SubResource):
             and self.request_body_schema == other.request_body_schema
             and self.response_schemas == other.response_schemas
             and self._effective_schema_source() == other._effective_schema_source()
+            and self.mcp_annotations == other.mcp_annotations
         )
 
     def to_yaml_dict(self) -> dict:
@@ -495,6 +558,8 @@ class ApiIntegrationOperation(SubResource):
             data["response_schemas"] = copy.deepcopy(self.response_schemas)
         if self.has_schemas and self.schema_source:
             data["schema_source"] = self.schema_source
+        if self.mcp_annotations is not None:
+            data["mcp_annotations"] = copy.deepcopy(self.mcp_annotations)
         return data
 
     def _response_schema_texts(self) -> dict[str, str]:
@@ -519,6 +584,8 @@ class ApiIntegrationOperation(SubResource):
         source = self._effective_schema_source()
         if source:
             proto.schema_source = source
+        if self.mcp_annotations:
+            proto.mcp_annotations.update(self.mcp_annotations)
         return proto
 
     def build_update_proto(self) -> ApiIntegrationOperation_Update:
@@ -545,6 +612,10 @@ class ApiIntegrationOperation(SubResource):
         source = self._effective_schema_source()
         if source:
             proto.schema_source = source
+        # Sent empty to clear; only an MCP integration's operations carry it.
+        if self.mcp_annotations is not None:
+            proto.mcp_annotations.SetInParent()
+            proto.mcp_annotations.update(self.mcp_annotations)
         return proto
 
     def build_delete_proto(self) -> ApiIntegrationOperation_Delete:
@@ -577,6 +648,10 @@ class ApiIntegrationOperation(SubResource):
         source = data.get("schema_source")
         if source is not None and str(source) == HAND_WRITTEN_SCHEMA_SOURCE:
             source = None
+        # The platform keeps `{}` once annotations are cleared; both mean none.
+        mcp_annotations = data.get("mcp_annotations")
+        if mcp_annotations == {}:
+            mcp_annotations = None
         operation = cls(
             resource_id=data.get("resource_id") or data.get("id", ""),
             name=data.get("name", ""),
@@ -588,6 +663,7 @@ class ApiIntegrationOperation(SubResource):
             request_body_schema=_parse_schema(data.get("request_body_schema")),
             response_schemas=response_schemas,
             schema_source="" if source is None else str(source),
+            mcp_annotations=mcp_annotations,
         )
         if not operation.has_schemas:
             # The platform labels every operation, schemas or not; without one the label
@@ -604,8 +680,12 @@ class ApiIntegration(MultiResourceYamlResource):
     top_level_name: ClassVar[str] = "api_integrations"
     resource_id_prefix: ClassVar[str] = "API-INTEGRATION"
     description: str = ""
+    # `rest` or `mcp`, fixed when the integration is created.
+    kind: str = REST_KIND
     environments: ApiIntegrationEnvironments = field(default_factory=ApiIntegrationEnvironments)
     operations: list[ApiIntegrationOperation] = field(default_factory=list)
+    # The kind last pulled, for a file read over a pulled integration.
+    saved_kind: Optional[str] = field(default=None, init=False, repr=False, compare=False)
 
     @classmethod
     def from_projection(cls, projection: dict) -> dict[str, "ApiIntegration"]:
@@ -631,6 +711,7 @@ class ApiIntegration(MultiResourceYamlResource):
                 resource_id=integration_id,
                 name=integration_data.get("name", ""),
                 description=integration_data.get("description", ""),
+                kind=integration_data.get("kind") or REST_KIND,
                 environments=environments,
                 operations=operations,
             )
@@ -642,12 +723,14 @@ class ApiIntegration(MultiResourceYamlResource):
         resource_id: str,
         name: str = "",
         description: str = "",
+        kind: str = REST_KIND,
         environments: ApiIntegrationEnvironments | dict | None = None,
         operations: list[ApiIntegrationOperation | dict] | None = None,
     ):
         self.resource_id = resource_id
         self.name = name
         self.description = description
+        self.kind = kind
         self.environments: ApiIntegrationEnvironments = (
             ApiIntegrationEnvironments.from_dict(environments)
             if isinstance(environments, dict)
@@ -665,18 +748,23 @@ class ApiIntegration(MultiResourceYamlResource):
 
     def to_yaml_dict(self) -> dict:
         """Serialize to a dict for YAML; key order is stable for merge-friendly output."""
-        return {
-            "name": self.name,
-            "description": self.description,
-            "environments": self.environments.to_yaml_dict(),
-            "operations": [
-                op.to_yaml_dict() for op in sorted(self.operations, key=lambda op: op.name)
-            ],
-        }
+        data = {"name": self.name, "description": self.description}
+        if self.kind != REST_KIND:
+            data["kind"] = self.kind
+        data["environments"] = self.environments.to_yaml_dict()
+        data["operations"] = [
+            op.to_yaml_dict() for op in sorted(self.operations, key=lambda op: op.name)
+        ]
+        return data
 
     @classmethod
     def from_yaml_dict(
-        cls, yaml_dict: dict, resource_id: str, name: str, **kwargs
+        cls,
+        yaml_dict: dict,
+        resource_id: str,
+        name: str,
+        known_kind: Optional[str] = None,
+        **kwargs,
     ) -> "ApiIntegration":
         env_data = yaml_dict.get("environments")
         environments = (
@@ -689,13 +777,16 @@ class ApiIntegration(MultiResourceYamlResource):
         operations = [
             replace(ApiIntegrationOperation.from_dict(o), resource_id="") for o in ops_data
         ]
-        return cls(
+        integration = cls(
             resource_id=resource_id,
             name=yaml_dict.get("name") or name,
             description=yaml_dict.get("description", ""),
+            kind=yaml_dict.get("kind") or REST_KIND,
             environments=environments,
             operations=operations,
         )
+        integration.saved_kind = known_kind
+        return integration
 
     def validate(
         self,
@@ -716,14 +807,27 @@ class ApiIntegration(MultiResourceYamlResource):
                 f"{INTEGRATION_NAME_MIN} characters."
             )
 
+        if self.kind not in INTEGRATION_KINDS:
+            raise ValueError(
+                f"API integration '{self.name}': kind '{self.kind}' invalid, "
+                f"must be one of {sorted(INTEGRATION_KINDS)}."
+            )
+        if self.saved_kind and self.saved_kind != self.kind:
+            raise ValueError(
+                f"API integration '{self.name}': kind can't change from "
+                f"'{self.saved_kind}' to '{self.kind}'. Delete the integration and "
+                "create a new one."
+            )
+
         for env_name in ("sandbox", "pre_release", "live"):
             config = getattr(self.environments, env_name, None)
             if config is not None:
                 config.validate(env_name=env_name)
 
         seen: set[str] = set()
+        seen_tools: set[str] = set()
         for op in self.operations:
-            op.validate()
+            op.validate(self.kind)
 
             if op.name in seen:
                 raise ValueError(
@@ -731,6 +835,13 @@ class ApiIntegration(MultiResourceYamlResource):
                     "Operation names must be unique within an integration."
                 )
             seen.add(op.name)
+            if self.kind == MCP_KIND:
+                if op.resource in seen_tools:
+                    raise ValueError(
+                        f"Duplicate tool '{op.resource}'. An MCP integration has one "
+                        "operation per tool."
+                    )
+                seen_tools.add(op.resource)
 
     @property
     def command_type(self) -> str:
@@ -741,12 +852,15 @@ class ApiIntegration(MultiResourceYamlResource):
         return "update_api_integration"
 
     def build_create_proto(self) -> ApiIntegration_Create:
-        return ApiIntegration_Create(
+        proto = ApiIntegration_Create(
             id=self.resource_id,
             name=self.name,
             description=self.description,
             environments=self.environments.to_proto(),
         )
+        if self.kind != REST_KIND:
+            proto.kind = self.kind
+        return proto
 
     def build_update_proto(self) -> ApiIntegration_Update:
         return ApiIntegration_Update(
@@ -794,6 +908,8 @@ class ApiIntegration(MultiResourceYamlResource):
             op_with_parent = replace(
                 op_obj, resource_id=effective_id, integration_id=self.resource_id
             )
+            if self.kind == MCP_KIND and op_with_parent.mcp_annotations is None:
+                op_with_parent = replace(op_with_parent, mcp_annotations={})
             if old is None:
                 new_ops.append(op_with_parent)
             else:
