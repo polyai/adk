@@ -63,6 +63,10 @@ Every node except `wait` has a **function** with a `name` (a Python name) and a 
 - `writeback` with `target: csv`: `outbound_contacts`, `outbound_campaign`
 - any other node: `outbound_contact`, `outbound_campaign`
 
+Parameters are passed by name, so only the names have to match. A pull writes the `def` line as
+Agent Studio's read-only editor header displays it, with each parameter annotated (e.g.
+`outbound_contact: OutboundContact`).
+
 Every file in `functions/` must belong to a node with a function, named after it: after renaming a node, rename its file too. A code edit goes out as an update of its node.
 
 ## Example

@@ -86,7 +86,9 @@ Every node except `wait` and `end` has a `function`, and an `end` node may have 
 | `writeback` with `target: csv` | `outbound_contacts`, `outbound_campaign` |
 | Any other `call`, `sms`, `conditional`, `writeback` or `end` | `outbound_contact`, `outbound_campaign` |
 
-A webhook trigger runs no function.
+A webhook trigger runs no function. Parameters are passed by name, so only the names have
+to match. A pull writes the `def` line as Agent Studio's read-only editor header displays
+it, with each parameter annotated (e.g. `outbound_contact: OutboundContact`).
 
 Node positions on the Agent Studio canvas are not in the file. A node keeps its position, and a new node is placed next to the node that routes to it.
 

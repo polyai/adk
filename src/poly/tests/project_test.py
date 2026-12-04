@@ -74,7 +74,11 @@ from poly.resources.flows import (
     StepType,
 )
 from poly.resources.function import FunctionParameters, FunctionType
-from poly.resources.outbound_campaign import NODE_FIELDS
+from poly.resources.outbound_campaign import (
+    NODE_FIELDS,
+    function_parameters,
+    restore_def_line,
+)
 from poly.resources.resource import MultiResourceYamlResource, _parse_multi_resource_path
 from poly.resources.test_suite import TestCaseAgentMemory, TestCaseApiOperationMock
 from poly.tests.library_test import ASR_RESPONSE, LLM_RESPONSE, make_library
@@ -9240,7 +9244,7 @@ class PullRemoteRenameTest(unittest.TestCase):
 class OutboundCampaignSyncTest(unittest.TestCase):
     """Pull, push and diff of a campaign in a real temp project."""
 
-    TRIGGER_CODE = "def map_contacts(contacts, outbound_campaign):\n    return {}\n"
+    TRIGGER_CODE = "def map_contacts(contacts: list[dict], outbound_campaign: OutboundCampaign):\n    return {}\n"
 
     def setUp(self):
         patch.object(AgentStudioProject, "save_config").start()
@@ -9578,7 +9582,7 @@ class OutboundCampaignSyncTest(unittest.TestCase):
         )
 
     def test_new_function_file_adds_code_to_its_node(self):
-        code = "def call_args(outbound_contact, outbound_campaign):\n    return {}\n"
+        code = "def call_args(outbound_contact: OutboundContact, outbound_campaign: OutboundCampaign):\n    return {}\n"
         self._write_function("first_call", code)
 
         [(command_type, payload)] = self._push()
@@ -10310,7 +10314,9 @@ class OutboundCampaignSyncTest(unittest.TestCase):
         }
         self._write_yaml(data)
         self._write_function(
-            "first_call", "def sms_args(outbound_contact, outbound_campaign):\n    return {}\n"
+            "first_call",
+            "def sms_args(outbound_contact: OutboundContact, outbound_campaign: OutboundCampaign):"
+            "\n    return {}\n",
         )
 
     def _retype_end_to_wait(self) -> None:
@@ -10342,7 +10348,9 @@ class OutboundCampaignSyncTest(unittest.TestCase):
         self._node(data, "Trigger")["routes"] = [{"next": "First Call"}]
         self._write_yaml(data)
         self._write_function(
-            "first_call", "def call_args(outbound_contact, outbound_campaign):\n    return {}\n"
+            "first_call",
+            "def call_args(outbound_contact: OutboundContact, outbound_campaign: OutboundCampaign):"
+            "\n    return {}\n",
         )
 
     def test_pushed_change_leaves_nothing_to_push(self):
@@ -10408,7 +10416,9 @@ class OutboundCampaignSyncTest(unittest.TestCase):
         self._write_yaml(data, folder)
         self._write_function(
             "save_rows",
-            "def export_rows(outbound_contacts, outbound_campaign):\n    return {}\n",
+            "def export_rows("
+            "outbound_contacts: list[OutboundContact], outbound_campaign: OutboundCampaign"
+            "):\n    return {}\n",
             folder,
         )
         code = {
@@ -10524,13 +10534,20 @@ class OutboundCampaignSyncTest(unittest.TestCase):
             projection_json=self._projection_from_state({node.node_id: new_label})
         )
 
+        # Pull restores the def line Agent Studio displays on the code it pushed.
+        restored = restore_def_line(
+            node.data["function"]["name"], node.code, function_parameters(node.data)
+        )
         new_stem = resource_utils.clean_name(new_label)
         self.assertEqual(conflicts, [])
         self.assertFalse(os.path.exists(old_path))
-        self.assertEqual(self._read(folder, "functions", f"{new_stem}.py"), edited)
+        self.assertEqual(
+            self._read(folder, "functions", f"{new_stem}.py"),
+            restored + "\n\ndef local_helper():\n    pass\n",
+        )
         renamed = self.project.resources[OutboundCampaignNode][node.resource_id]
         self.assertEqual(renamed.name, new_label)
-        self.assertEqual(renamed.code, node.code)
+        self.assertEqual(renamed.code, restored)
         _, modified, new, deleted = self.project.project_status()
         self.assertEqual(
             modified,
@@ -10584,7 +10601,7 @@ class OutboundCampaignSyncTest(unittest.TestCase):
         self.assertEqual(commands, [])
         self.assertIn("call_args must take exactly", message)
 
-    CALL_CODE = "def call_args(outbound_contact, outbound_campaign):\n    return {}\n"
+    CALL_CODE = "def call_args(outbound_contact: OutboundContact, outbound_campaign: OutboundCampaign):\n    return {}\n"
 
     def _pull_with_call_code(self) -> None:
         projection = campaign_projection()
@@ -10711,7 +10728,10 @@ class OutboundCampaignSyncTest(unittest.TestCase):
         affected, errors = self.project.format_files([trigger_file])
 
         self.assertEqual((affected, errors), ([trigger_file], []))
-        self.assertEqual(self._read("reminders", "functions", "trigger.py"), self.TRIGGER_CODE)
+        self.assertEqual(
+            self._read("reminders", "functions", "trigger.py"),
+            "def map_contacts(contacts, outbound_campaign):\n    return {}\n",
+        )
 
     def _rename_locally(self, old: str, new: str) -> dict:
         data = self._yaml()
@@ -10832,7 +10852,10 @@ class OutboundCampaignSyncTest(unittest.TestCase):
 
     def test_code_merge_by_saved_local_and_remote_code(self):
         """Each row: saved code, local code (None: no file), remote code, then the outcome."""
-        a = "def call_args(outbound_contact, outbound_campaign):\n    return 'a'\n"
+        a = (
+            "def call_args(outbound_contact: OutboundContact, outbound_campaign: OutboundCampaign):"
+            "\n    return 'a'\n"
+        )
         b = a.replace("'a'", "'b'")
         c = a.replace("'a'", "'c'")
         rows = [
