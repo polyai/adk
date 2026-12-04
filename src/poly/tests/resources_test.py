@@ -13676,6 +13676,64 @@ class TestCaseApiMocksTests(unittest.TestCase):
         # Also valid with no resource_mappings at all (integrations unknown).
         test_case.validate()
 
+    def test_validate_accepts_an_mcp_tool_result_mock(self):
+        """An MCP tool's mock is status 200, no headers, and the tool's result as the body."""
+        result = {
+            "content": [{"type": "text", "text": "Pages"}],
+            "structuredContent": {"pages": 2},
+            "isError": False,
+        }
+        test_case = self._test_case(
+            api_mocks=self._api_mocks(
+                {"wiki": {"read": [ApiResponseRule(respond=ApiResponse(status=200, body=result))]}}
+            )
+        )
+
+        test_case.validate(
+            resource_mappings=[self._integration_mapping("wiki")], mcp_integrations={"wiki"}
+        )
+
+    def test_validate_rejects_an_mcp_mock_that_is_not_a_tool_result(self):
+        cases = {
+            "always 200": ApiResponse(status=201, body={}),
+            "has no headers": ApiResponse(status=200, body={}, headers={"x": "y"}),
+            "the body must be the tool's result": ApiResponse(status=200, body="plain text"),
+            "has only content": ApiResponse(status=200, body={"pages": []}),
+            "list of text blocks": ApiResponse(
+                status=200, body={"content": [{"type": "image", "data": "x"}]}
+            ),
+            "true or false": ApiResponse(status=200, body={"isError": "no"}),
+        }
+        for message, respond in cases.items():
+            with self.subTest(message=message):
+                test_case = self._test_case(
+                    api_mocks=self._api_mocks(
+                        {"wiki": {"read": [ApiResponseRule(respond=respond)]}}
+                    )
+                )
+                with self.assertRaises(ValueError) as ctx:
+                    test_case.validate(mcp_integrations={"wiki"})
+                self.assertIn(message, str(ctx.exception))
+
+    def test_validate_holds_only_mcp_integrations_to_the_tool_result_shape(self):
+        test_case = self._test_case(
+            api_mocks=self._api_mocks(
+                {
+                    "crm": {
+                        "get_customer": [
+                            ApiResponseRule(
+                                respond=ApiResponse(
+                                    status=404, body={"error": "missing"}, headers={"x": "y"}
+                                )
+                            )
+                        ]
+                    }
+                }
+            )
+        )
+
+        test_case.validate(mcp_integrations={"wiki"})
+
     def test_validate_rejects_bad_status(self):
         for bad_status in (0, 999, "200", True, False):
             with self.subTest(status=bad_status):

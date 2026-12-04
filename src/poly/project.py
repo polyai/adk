@@ -80,6 +80,7 @@ from poly.resources import (
     TestCase,
     Topic,
 )
+from poly.resources.api_integration import MCP_KIND
 from poly.resources.channel_settings import VoiceLLMSettings
 from poly.resources.outbound_campaign import (
     campaign_folder_of,
@@ -3781,6 +3782,13 @@ class AgentStudioProject:
             # Functions check their calls to other functions against those functions' parameters
             if issubclass(resource_type, Function):
                 additional_kwargs["functions"] = resources_dict.get(Function, {})
+            # Test cases check an MCP tool's mocks against the tool result shape
+            if issubclass(resource_type, TestCase):
+                additional_kwargs["mcp_integrations"] = {
+                    integration.name
+                    for integration in resources_dict.get(ApiIntegration, {}).values()
+                    if integration.kind == MCP_KIND
+                }
             for resource_id, resource in resources.items():
                 try:
                     kwargs = {}

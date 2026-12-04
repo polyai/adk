@@ -11552,6 +11552,72 @@ class ApiIntegrationSyncTest(unittest.TestCase):
     def _integration(self, data: dict, name: str) -> dict:
         return next(i for i in data["api_integrations"] if i["name"] == name)
 
+    def _pull_with_mcp_mock(self) -> str:
+        """Pulls again with a test case mocking the MCP tool; returns the test case file's path."""
+        projection = _api_integration_projection()
+        projection["testing"] = {
+            "testCases": {
+                "entities": {
+                    "TEST-forecast": {
+                        "name": "Forecast test",
+                        "scenario": "Caller asks for the forecast.",
+                        "channel": "chat.polyai",
+                        "language": "en-GB",
+                        "apiMocks": {
+                            "weather_tools": {
+                                "get_forecast": [
+                                    {
+                                        "respond": {
+                                            "status": 200,
+                                            "body": json.dumps(
+                                                {"content": [{"type": "text", "text": "Sunny"}]}
+                                            ),
+                                        }
+                                    }
+                                ]
+                            }
+                        },
+                    }
+                }
+            }
+        }
+        conflicts, _ = self.project.pull_project(projection_json=projection)
+        self.assertEqual(conflicts, [])
+        return os.path.join(self.root, "test_suite", "forecast_test.yaml")
+
+    def test_mcp_tool_mock_round_trips(self):
+        """A pulled MCP tool mock is written as the tool result and pushes nothing back."""
+        path = self._pull_with_mcp_mock()
+        with open(path, encoding="utf-8") as file:
+            case = resource_utils.load_yaml(file.read())
+
+        [rule] = case["api_mocks"]["weather_tools"]["get_forecast"]
+        self.assertEqual(
+            rule["respond"],
+            {"status": 200, "body": {"content": [{"type": "text", "text": "Sunny"}]}},
+        )
+        success, message, _ = self.project.push_project(dry_run=True)
+        self.assertTrue(success)
+        self.assertEqual(message, "No changes detected")
+
+    def test_mcp_tool_mock_that_is_not_a_tool_result_fails_validation(self):
+        """A REST-shaped mock on an MCP tool stops the push before anything is sent."""
+        path = self._pull_with_mcp_mock()
+        with open(path, encoding="utf-8") as file:
+            case = resource_utils.load_yaml(file.read())
+        case["api_mocks"]["weather_tools"]["get_forecast"][0]["respond"] = {
+            "status": 201,
+            "body": {"forecast": "Sunny"},
+        }
+        with open(path, "w", encoding="utf-8") as file:
+            file.write(resource_utils.dump_yaml(case))
+
+        success, message, commands = self.project.push_project(dry_run=True)
+
+        self.assertFalse(success)
+        self.assertIn("an MCP tool's mock response is always 200", message)
+        self.assertEqual(commands, [])
+
     def test_pull_writes_kind_and_annotations_only_for_the_mcp_integration(self):
         """The REST integration's entry is unchanged; the MCP one carries kind and annotations."""
         data = self._yaml()
