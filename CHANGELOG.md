@@ -2,6 +2,86 @@
 
 <!-- version list -->
 
+## v0.97.0 (2026-12-04)
+
+### Features
+
+- Set the voice channel's ASR model and the voice and web chat language models by name
+  ([#441](https://github.com/polyai/adk/pull/441),
+  [`f03b147`](https://github.com/polyai/adk/commit/f03b147d7a83cf052d918e4a7c6fc6c43c89d4e4))
+
+
+## v0.96.0 (2026-12-04)
+
+### Features
+
+- Write flow step ASR and LLM overrides by model name
+  ([#436](https://github.com/polyai/adk/pull/436),
+  [`4b867d7`](https://github.com/polyai/adk/commit/4b867d7babe10f6a2f71138a7dc7b942216e4c1d))
+
+
+## v0.95.1 (2026-12-04)
+
+### Chores
+
+- Update licenses.json for google-crc32c 1.9.1 ([#458](https://github.com/polyai/adk/pull/458),
+  [`cf2f25e`](https://github.com/polyai/adk/commit/cf2f25ea5c595694728d22d1fb8b4f70c617fe5f))
+
+### Continuous Integration
+
+- Add a sync commit type that releases a patch ([#455](https://github.com/polyai/adk/pull/455),
+  [`2613bb9`](https://github.com/polyai/adk/commit/2613bb902d5aca5f447beda0e21aa6dbbdca97a3))
+
+### Sync
+
+- Experimental config schema and runtime stubs with production
+  ([#456](https://github.com/polyai/adk/pull/456),
+  [`502985a`](https://github.com/polyai/adk/commit/502985aa4b402119089c2840483fa114f2d7ac12))
+
+
+## v0.95.0 (2026-12-03)
+
+### Features
+
+- Add poly library to list language and ASR models ([#435](https://github.com/polyai/adk/pull/435),
+  [`20c53ea`](https://github.com/polyai/adk/commit/20c53eab8e96e468010160b030a38d2c27a6f1de))
+
+
+## v0.94.0 (2026-12-02)
+
+### Bug Fixes
+
+- Lock the status file while a poly command reads or writes it
+  ([#431](https://github.com/polyai/adk/pull/431),
+  [`a8f253d`](https://github.com/polyai/adk/commit/a8f253df72841123d0e6bbf5718374b89878d5b4))
+
+### Chores
+
+- Pin pip-licenses to 5.5.5 to keep licenses.json stable
+  ([#453](https://github.com/polyai/adk/pull/453),
+  [`7253483`](https://github.com/polyai/adk/commit/7253483e6ac906ac8c0c41cca154604d6089500e))
+
+### Features
+
+- Raise PlatformAPIError when a platform API call fails
+  ([#424](https://github.com/polyai/adk/pull/424),
+  [`401def3`](https://github.com/polyai/adk/commit/401def3070ae77d3669fe6bf8fa91f7d874ed526))
+
+
+## v0.93.2 (2026-12-02)
+
+### Bug Fixes
+
+- Match pronunciation rules by content when pushing ([#452](https://github.com/polyai/adk/pull/452),
+  [`fc40fea`](https://github.com/polyai/adk/commit/fc40fea582cf0be3a6033d211135e092c20a529c))
+
+### Refactoring
+
+- Share the key prefix/suffix match between poly login and poly apikey
+  ([#443](https://github.com/polyai/adk/pull/443),
+  [`430b9d9`](https://github.com/polyai/adk/commit/430b9d92046afee30dc94600cc498ff305ffd07e))
+
+
 ## v0.93.1 (2026-11-30)
 
 ### Bug Fixes

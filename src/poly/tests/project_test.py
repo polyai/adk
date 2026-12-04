@@ -13,7 +13,7 @@ import shutil
 import tempfile
 import unittest
 from copy import deepcopy
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Optional
 from unittest.mock import MagicMock, patch
 
@@ -21,6 +21,7 @@ from google.protobuf.json_format import MessageToDict
 
 import poly.resources.resource_utils as resource_utils
 from poly.handlers.interface import AgentStudioInterface
+from poly.handlers.platform_api import PlatformAPIError
 from poly.handlers.protobuf.commands_pb2 import Command
 from poly.handlers.sdk import SourcererAPIError
 from poly.project import STATUS_FILE, AgentStudioProject, DeploymentMode
@@ -65,6 +66,7 @@ from poly.resources import (
     VoiceVadConfig,
 )
 from poly.resources.api_integration import HAND_WRITTEN_SCHEMA_SOURCE
+from poly.resources.channel_settings import VoiceLLMSettings
 from poly.resources.flows import (
     ASRBiasing,
     Condition,
@@ -76,6 +78,7 @@ from poly.resources.function import FunctionParameters, FunctionType
 from poly.resources.outbound_campaign import NODE_FIELDS
 from poly.resources.resource import MultiResourceYamlResource, _parse_multi_resource_path
 from poly.resources.test_suite import TestCaseAgentMemory, TestCaseApiOperationMock
+from poly.tests.library_test import ASR_RESPONSE, LLM_RESPONSE, make_library
 from poly.tests.testing_utils import (
     campaign_entity,
     campaign_function,
@@ -2299,7 +2302,7 @@ class PushProjectTest(unittest.TestCase):
 
     def test_push_project_rejected_by_the_platform_returns_its_reason(self):
         """A rejected push returns the platform's reason, not a list of resources."""
-        self.mock_api_handler.send_queued_commands.side_effect = ValueError(
+        self.mock_api_handler.send_queued_commands.side_effect = PlatformAPIError(
             "API error: Topic name is not unique"
         )
         project_data = deepcopy(PROJECT_DATA)
@@ -3226,6 +3229,47 @@ class PullProjectTest(unittest.TestCase):
         files_with_conflicts, _ = project.pull_project(force=False)
         self.assertEqual(files_with_conflicts, [])
         self.assertEqual(project.resources, original_resources)
+
+    def test_pull_from_the_api_refreshes_the_library(self):
+        """A pull that calls the API also loads the region's model lists."""
+        project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+        project.library = None
+        self.mock_api_handler.pull_resources.return_value = (deepcopy(project.resources), [], {})
+        self.mock_api_handler.get_asr_models.return_value = ASR_RESPONSE
+        self.mock_api_handler.get_llm_models.return_value = LLM_RESPONSE
+
+        project.pull_project(force=False)
+
+        self.assertEqual(project.library.region, "us-1")
+        self.assertEqual(project.library.get_asr_model_by_id("ASR-1").name, "Deepgram Nova 3")
+        self.mock_api_handler.get_llm_models.assert_called_once_with("us-1")
+
+    def test_pull_succeeds_when_the_library_fetch_fails(self):
+        """A failing model-list route doesn't stop the pull itself."""
+        project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+        project.library = None
+        original_resources = deepcopy(project.resources)
+        self.mock_api_handler.pull_resources.return_value = (original_resources, [], {})
+        self.mock_api_handler.get_asr_models.side_effect = RuntimeError("list route down")
+
+        with self.assertLogs("poly.project", level="WARNING"):
+            files_with_conflicts, _ = project.pull_project(force=False)
+
+        self.assertEqual(files_with_conflicts, [])
+        self.assertEqual(project.resources, original_resources)
+        self.assertIsNone(project.library)
+
+    def test_pull_from_a_projection_leaves_the_library_alone(self):
+        """A pull from a supplied projection makes no list calls."""
+        project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+        project.library = None
+        self.mock_api_handler.pull_resources.return_value = (deepcopy(project.resources), [], {})
+
+        project.pull_project(force=False, projection_json={"supplied": True})
+
+        self.assertIsNone(project.library)
+        self.mock_api_handler.get_asr_models.assert_not_called()
+        self.mock_api_handler.get_llm_models.assert_not_called()
 
     def test_pull_project_not_loaded_resources_force_save(self):
         """When a resource type was not in the loaded dict, pull incorporates the incoming
@@ -4486,6 +4530,144 @@ class ResolveTestsTest(unittest.TestCase):
             self.project.resolve_tests(files=["no_such_test.yaml"])
 
 
+
+class RefreshLibraryTest(unittest.TestCase):
+    """Tests for AgentStudioProject.refresh_library: when the project refetches its library."""
+
+    def setUp(self):
+        self.mock_api_handler = patch.object(
+            AgentStudioProject, "api_handler", new_callable=MagicMock
+        ).start()
+        self.mock_api_handler.get_asr_models.return_value = ASR_RESPONSE
+        self.mock_api_handler.get_llm_models.return_value = LLM_RESPONSE
+        self.mock_asr = self.mock_api_handler.get_asr_models
+        self.mock_llm = self.mock_api_handler.get_llm_models
+        self.project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+        self.project.library = None
+
+    def tearDown(self):
+        patch.stopall()
+
+    def _set_library_age(self, age: timedelta) -> None:
+        library = make_library(self.project.region)
+        library.last_refreshed = datetime.now(UTC) - age
+        self.project.library = library
+
+    def test_missing_library_is_fetched_for_the_project_region(self):
+        """With no library loaded, the project fetches its region's lists through its handler."""
+        library = self.project.refresh_library()
+
+        self.assertIs(self.project.library, library)
+        self.mock_asr.assert_called_once_with(self.project.region)
+        self.assertEqual(len(library.asr_models), len(ASR_RESPONSE))
+
+    def test_recent_library_is_not_refetched(self):
+        """A library refreshed less than a day ago is reused without calling the API."""
+        self._set_library_age(timedelta(hours=23))
+        current = self.project.library
+
+        self.assertIs(self.project.refresh_library(), current)
+        self.mock_asr.assert_not_called()
+        self.mock_llm.assert_not_called()
+
+    def test_day_old_library_is_refetched(self):
+        """A library older than a day is replaced with fresh lists."""
+        self._set_library_age(timedelta(days=1, minutes=1))
+
+        library = self.project.refresh_library()
+
+        self.mock_asr.assert_called_once_with(self.project.region)
+        self.assertFalse(library.is_stale)
+
+    def test_force_refresh_refetches_a_recent_library(self):
+        """force_refresh fetches the lists even when the library is fresh."""
+        self._set_library_age(timedelta(minutes=5))
+
+        self.project.refresh_library(force_refresh=True)
+
+        self.mock_asr.assert_called_once()
+        self.mock_llm.assert_called_once()
+
+    def test_failed_refresh_keeps_the_old_library_and_warns(self):
+        """When a due refresh fails, the stale library is kept and a warning is logged."""
+        self._set_library_age(timedelta(days=2))
+        stale = self.project.library
+        self.mock_asr.side_effect = RuntimeError("list route down")
+
+        with self.assertLogs("poly.project", level="WARNING") as logs:
+            library = self.project.refresh_library()
+
+        self.assertIs(library, stale)
+        self.assertIs(self.project.library, stale)
+        self.assertIn("list route down", logs.output[0])
+
+    def test_failed_first_fetch_leaves_no_library(self):
+        """With nothing saved, a failed fetch leaves the project without a library."""
+        self.mock_llm.side_effect = RuntimeError("list route down")
+
+        with self.assertLogs("poly.project", level="WARNING"):
+            self.assertIsNone(self.project.refresh_library())
+
+    def test_failed_forced_refresh_raises(self):
+        """A forced refresh reports the failure instead of keeping the old library."""
+        self._set_library_age(timedelta(minutes=5))
+        self.mock_asr.side_effect = RuntimeError("list route down")
+
+        with self.assertRaisesRegex(RuntimeError, "list route down"):
+            self.project.refresh_library(force_refresh=True)
+
+    def test_test_project_loads_the_test_library(self):
+        """The fixture project picks up the test library, so its files can use model names."""
+        project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+
+        self.assertIsNotNone(project.library)
+        self.assertFalse(project.library.is_stale)
+        self.assertEqual(
+            project.library.get_llm_model_by_name("PolyAI Raven 3.5").provider_model_id,
+            "polywhirl-3-5",
+        )
+
+    def test_saved_library_is_loaded_with_the_project(self):
+        """A project loaded after a refresh picks up the saved library for its region."""
+        self.project.refresh_library()
+
+        reloaded = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+
+        self.assertEqual(reloaded.library, self.project.library)
+
+
+
+class ValidateEndToEndVoiceModelTest(unittest.TestCase):
+    """validate_resources gives asr_settings.yaml the voice language model to check against."""
+
+    def _resources(self, voice_model_id: str) -> dict:
+        asr = AsrSettings(resource_id="asr_settings", name="asr_settings", speech_end_delay_ms=800)
+        voice_llm = VoiceLLMSettings(
+            resource_id="voice_llm_settings", name="voice_llm_settings", model_id=voice_model_id
+        )
+        return {
+            AsrSettings: {"asr_settings": asr},
+            VoiceLLMSettings: {"voice_llm_settings": voice_llm},
+        }
+
+    def test_end_to_end_voice_model_refuses_asr_settings(self):
+        """A speech end delay alongside an end-to-end voice model is reported."""
+        errors = AgentStudioProject.validate_resources(
+            self._resources("MODEL-2"), resource_mappings=[], library=make_library()
+        )
+
+        self.assertEqual(len(errors), 1)
+        self.assertIn("speech_end_delay_ms doesn't apply", errors[0])
+        self.assertIn("asr_settings.yaml", errors[0])
+
+    def test_traditional_voice_model_allows_asr_settings(self):
+        """With a voice model that isn't end to end, the same settings are valid."""
+        errors = AgentStudioProject.validate_resources(
+            self._resources("MODEL-1"), resource_mappings=[], library=make_library()
+        )
+
+        self.assertEqual(errors, [])
+
 class FetchProjectTest(unittest.TestCase):
     """Tests for the fetch_project method."""
 
@@ -5107,6 +5289,133 @@ class PushReconcileTest(unittest.TestCase):
             self.assertIn("content: Edited remotely", f.read())
         self.assertEqual(set(queued["updated_resources"][Topic]), {"TOPIC-Topic 1"})
         self.assertEqual(set(queued["updated_resources"][SMSTemplate]), {"SMS_TEMPLATE-123"})
+
+
+class PronunciationAlignmentTest(unittest.TestCase):
+    """Pushing pronunciation rules matches them to pulled rules by content, not by index."""
+
+    PATH = os.path.join("voice", "response_control", "pronunciations.yaml")
+    DR = {"regex": "\\bDr\\.", "replacement": "Doctor", "case_sensitive": True}
+    MR = {"regex": "\\bMr\\.", "replacement": "Mister", "case_sensitive": True}
+    MS = {"regex": "\\bMs\\.", "replacement": "Miz", "case_sensitive": True}
+
+    def setUp(self):
+        self.mock_api_handler = patch.object(
+            AgentStudioProject, "api_handler", new_callable=MagicMock
+        ).start()
+        self.mock_api_handler.queue_resources = MagicMock(return_value=[])
+        self.mock_api_handler.send_queued_commands = MagicMock(return_value=True)
+        patch.object(AgentStudioProject, "save_config").start()
+        self.fetch_parent = patch.object(
+            AgentStudioProject, "_fetch_parent_resources", return_value={}
+        ).start()
+        patch("poly.utils.save_imports").start()
+        patch("poly.utils.export_decorators").start()
+        self.addCleanup(patch.stopall)
+        MultiResourceYamlResource._file_cache.clear()
+        self.addCleanup(MultiResourceYamlResource._file_cache.clear)
+        self.root = _copy_test_project(self)
+
+    def _write_rules(self, *rules: dict) -> None:
+        with open(os.path.join(self.root, self.PATH), "w", encoding="utf-8") as f:
+            f.write(resource_utils.dump_yaml({"pronunciations": list(rules)}))
+
+    def _rule_path(self, index: int) -> str:
+        return os.path.join(self.PATH, "pronunciations", str(index))
+
+    def _project(self) -> AgentStudioProject:
+        return AgentStudioProject.from_dict(deepcopy(PROJECT_DATA), self.root)
+
+    def _push(self) -> dict[str, dict[str, Pronunciation]]:
+        """Push and return the queued pronunciation changes by kind."""
+        project = self._project()
+        self.mock_api_handler.pull_resources.return_value = (deepcopy(project.resources), [], {})
+        success, message, _ = project.push_project(force=True)
+        self.assertTrue(success, message)
+        queued = self.mock_api_handler.queue_resources.call_args.kwargs
+        return {
+            kind: queued[f"{kind}_resources"].get(Pronunciation, {})
+            for kind in ("new", "updated", "deleted")
+        }
+
+    def _status_paths(self) -> tuple[list[str], list[str], list[str]]:
+        _, *changes = self._project().project_status()
+        modified, new, deleted = (
+            sorted(os.path.relpath(path, self.root) for path in paths) for paths in changes
+        )
+        return modified, new, deleted
+
+    def test_insert_creates_one_rule_and_moves_the_next(self):
+        self._write_rules(self.DR, self.MS, self.MR)
+
+        queued = self._push()
+
+        (new_rule,) = queued["new"].values()
+        self.assertEqual((new_rule.regex, new_rule.position), ("\\bMs\\.", 1))
+        self.assertEqual(list(queued["updated"]), ["PRONUNCIATION-mr_abbreviation"])
+        moved = queued["updated"]["PRONUNCIATION-mr_abbreviation"]
+        self.assertEqual((moved.replacement, moved.position), ("Mister", 2))
+        self.assertEqual(queued["deleted"], {})
+
+    def test_deleting_the_first_rule_deletes_it_by_id(self):
+        self._write_rules(self.MR)
+
+        queued = self._push()
+
+        self.assertEqual(queued["new"], {})
+        self.assertEqual(list(queued["deleted"]), ["PRONUNCIATION-dr_abbreviation"])
+        moved = queued["updated"]["PRONUNCIATION-mr_abbreviation"]
+        self.assertEqual((moved.replacement, moved.position), ("Mister", 0))
+
+    def test_swapping_rules_only_moves_them(self):
+        self._write_rules(self.MR, self.DR)
+
+        queued = self._push()
+
+        self.assertEqual(queued["new"], {})
+        self.assertEqual(queued["deleted"], {})
+        positions = {rule_id: rule.position for rule_id, rule in queued["updated"].items()}
+        self.assertEqual(
+            positions,
+            {"PRONUNCIATION-mr_abbreviation": 0, "PRONUNCIATION-dr_abbreviation": 1},
+        )
+
+    def test_status_reports_the_insert_and_the_moved_rule(self):
+        self._write_rules(self.DR, self.MS, self.MR)
+
+        self.assertEqual(self._status_paths(), ([self._rule_path(2)], [self._rule_path(1)], []))
+
+    def test_unchanged_rules_push_nothing(self):
+        self._write_rules(self.DR, self.MR)
+
+        self.assertEqual(self._status_paths(), ([], [], []))
+
+    def test_rule_the_parent_added_is_created_with_the_parents_id(self):
+        """Merging the branch then sees the same rule on both sides instead of two copies."""
+        parent_rules = deepcopy(self._project().resources[Pronunciation])
+        parent_rules["PRONUNCIATION-ms_on_main"] = Pronunciation(
+            resource_id="PRONUNCIATION-ms_on_main", **self.MS, position=1
+        )
+        parent_rules["PRONUNCIATION-mr_abbreviation"].position = 2
+        self.fetch_parent.return_value = {Pronunciation: parent_rules}
+        self._write_rules(self.DR, self.MS, self.MR)
+
+        queued = self._push()
+
+        self.assertEqual(list(queued["new"]), ["PRONUNCIATION-ms_on_main"])
+        self.assertEqual(queued["new"]["PRONUNCIATION-ms_on_main"].position, 1)
+
+    def test_rule_already_on_the_branch_is_not_reused_from_the_parent(self):
+        """A copy of a rule the branch already has gets a fresh id, not the existing one."""
+        self.fetch_parent.return_value = {
+            Pronunciation: deepcopy(self._project().resources[Pronunciation])
+        }
+        self._write_rules(self.DR, self.MR, self.DR)
+
+        queued = self._push()
+
+        (new_id,) = queued["new"]
+        self.assertNotIn(new_id, self._project().resources[Pronunciation])
 
 
 class TopicTagsSyncTest(unittest.TestCase):

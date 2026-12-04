@@ -9,7 +9,7 @@ from typing import Any, NoReturn, Optional
 
 from google.protobuf.message import Message
 
-from poly.handlers.platform_api import PlatformAPIHandler
+from poly.handlers.platform_api import PlatformAPIError, PlatformAPIHandler
 from poly.handlers.posthog import PosthogHandler
 from poly.handlers.protobuf.commands_pb2 import Command
 from poly.handlers.sdk import SourcererAPIError
@@ -95,30 +95,30 @@ class AgentStudioInterface:
         return None
 
     def _handle_api_error(self, e: Exception) -> NoReturn:
-        """Translate an API HTTP error into a user-facing ValueError.
+        """Raise an API error again with a user-facing message.
 
-        Extracts the error_code from the response body and raises a ValueError
-        with a descriptive message. Always raises.
+        Extracts the error_code from the response body and names the project for the codes
+        that mean it can't be reached. Always raises.
 
         Args:
             e: The HTTPError or SourcererAPIError to translate
 
         Raises:
-            ValueError: Always raised with a user-facing message
+            PlatformAPIError: Always raised with a user-facing message
         """
         error_code = self._extract_error_code(e)
 
         if error_code == "FORBIDDEN":
-            raise ValueError(
+            raise PlatformAPIError(
                 f"Forbidden: you do not have permission to access "
                 f"project '{self.project_id}' in account '{self.account_id}'."
             ) from e
         elif error_code == "DEPLOYMENT_NOT_FOUND":
-            raise ValueError(
+            raise PlatformAPIError(
                 f"Project '{self.project_id}' not found in account '{self.account_id}'."
             ) from e
         else:
-            raise ValueError(f"API error: {e}") from e
+            raise PlatformAPIError(f"API error: {e}") from e
 
     @property
     def branch_id(self) -> Optional[str]:
@@ -588,7 +588,7 @@ class AgentStudioInterface:
             bool: True once the commands are sent, or when there was nothing to send
 
         Raises:
-            ValueError: If the batch could not be sent or the platform rejected it
+            PlatformAPIError: If the batch could not be sent or the platform rejected it
         """
         import requests
 
@@ -621,28 +621,24 @@ class AgentStudioInterface:
 
     def validate_outbound_campaign(self, campaign_id: str) -> dict[str, Any]:
         """Validate a campaign on the current branch."""
-        import requests
-
         self.sync_client.assert_branch_exists()
         try:
             return PlatformAPIHandler.validate_outbound_campaign(
                 self.region, self.account_id, self.project_id, self.branch_id, campaign_id
             )
-        except requests.exceptions.RequestException as e:
+        except PlatformAPIError as e:
             raise SourcererAPIError.from_request_error(e) from e
         except ValueError as e:
             raise SourcererAPIError(str(e)) from e
 
     def dry_run_outbound_campaign(self, campaign_id: str, body: dict[str, Any]) -> dict[str, Any]:
         """Dry-run a campaign on the current branch. Nothing is sent or stored."""
-        import requests
-
         self.sync_client.assert_branch_exists()
         try:
             return PlatformAPIHandler.dry_run_outbound_campaign(
                 self.region, self.account_id, self.project_id, self.branch_id, campaign_id, body
             )
-        except requests.exceptions.RequestException as e:
+        except PlatformAPIError as e:
             raise SourcererAPIError.from_request_error(e) from e
         except ValueError as e:
             raise SourcererAPIError(str(e)) from e
@@ -651,26 +647,22 @@ class AgentStudioInterface:
         self, campaign_id: str, body: dict[str, Any]
     ) -> dict[str, Any]:
         """Start a real test step of the live campaign."""
-        import requests
-
         try:
             return PlatformAPIHandler.start_outbound_campaign_test_step(
                 self.region, self.account_id, self.project_id, campaign_id, body
             )
-        except requests.exceptions.RequestException as e:
+        except PlatformAPIError as e:
             raise SourcererAPIError.from_request_error(e) from e
         except ValueError as e:
             raise SourcererAPIError(str(e)) from e
 
     def get_outbound_campaign_test_step(self, campaign_id: str, step_id: str) -> dict[str, Any]:
         """Read a test step of the live campaign."""
-        import requests
-
         try:
             return PlatformAPIHandler.get_outbound_campaign_test_step(
                 self.region, self.account_id, self.project_id, campaign_id, step_id
             )
-        except requests.exceptions.RequestException as e:
+        except PlatformAPIError as e:
             raise SourcererAPIError.from_request_error(e) from e
         except ValueError as e:
             raise SourcererAPIError(str(e)) from e
@@ -1621,18 +1613,15 @@ class AgentStudioInterface:
             dict: The created metric record.
 
         Raises:
-            ValueError: If the metric already exists, or the API call fails.
+            ValueError: If the metric already exists.
+            PlatformAPIError: If the API call fails for any other reason.
         """
-        import requests
-
         try:
             return PlatformAPIHandler.create_custom_metric(region, account_id, project_id, data)
-        except requests.HTTPError as e:
+        except PlatformAPIError as e:
             if e.response is not None and e.response.status_code == 409:
                 raise ValueError(f"Metric '{data.get('name')}' already exists.") from e
-            raise ValueError(
-                f"Failed to create metric: {e.response.text if e.response else e}"
-            ) from e
+            raise
 
     @staticmethod
     def set_custom_metric_api_flag(
@@ -1682,20 +1671,17 @@ class AgentStudioInterface:
             dict: The updated metric record.
 
         Raises:
-            ValueError: If the metric does not exist, or the API call fails.
+            ValueError: If the metric does not exist.
+            PlatformAPIError: If the API call fails for any other reason.
         """
-        import requests
-
         try:
             return PlatformAPIHandler.update_custom_metric(
                 region, account_id, project_id, metric_name, data
             )
-        except requests.HTTPError as e:
+        except PlatformAPIError as e:
             if e.response is not None and e.response.status_code == 404:
                 raise ValueError(f"Metric '{metric_name}' not found.") from e
-            raise ValueError(
-                f"Failed to update metric: {e.response.text if e.response else e}"
-            ) from e
+            raise
 
     @staticmethod
     def export_custom_metrics(
@@ -2080,3 +2066,27 @@ class AgentStudioInterface:
     def get_transcript(region: str, conversation_id: str, project_id: str) -> dict:
         """Fetch one conversation's full transcript."""
         return PlatformAPIHandler.get_transcript(region, conversation_id, project_id)
+
+    @staticmethod
+    def get_llm_models(region: str) -> list[dict]:
+        """Get the list of available LLM models.
+
+        Args:
+            region: The region name.
+
+        Returns:
+            list[dict]: The available LLM models.
+        """
+        return PlatformAPIHandler.get_llm_models(region)
+
+    @staticmethod
+    def get_asr_models(region: str) -> list[dict]:
+        """Get the list of available ASR models.
+
+        Args:
+            region: The region name.
+
+        Returns:
+            list[dict]: The available ASR models.
+        """
+        return PlatformAPIHandler.get_asr_models(region)

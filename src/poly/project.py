@@ -48,7 +48,9 @@ from poly.handlers.campaigns import CampaignHandler
 from poly.handlers.interface import (
     AgentStudioInterface,
 )
+from poly.handlers.platform_api import PlatformAPIError
 from poly.handlers.sdk import SourcererAPIError
+from poly.library import Library
 from poly.migration_utils import (
     MigrationFlag,
     get_all_migration_flags,
@@ -56,6 +58,7 @@ from poly.migration_utils import (
     run_migrations,
 )
 from poly.resources import (
+    AsrSettings,
     BaseFlowStep,
     ChildTopic,
     Document,
@@ -76,6 +79,7 @@ from poly.resources import (
     TestCase,
     Topic,
 )
+from poly.resources.channel_settings import VoiceLLMSettings
 from poly.resources.outbound_campaign import (
     campaign_folder_of,
     route_targets,
@@ -88,6 +92,7 @@ from poly.resources.resource import (
 )
 from poly.utils import prepush
 from poly.utils.commands import queue_set_default_commands
+from poly.utils.locked_file import open_locked, read_locked
 from poly.version import __version__ as ADK_VERSION
 
 logger = logging.getLogger(__name__)
@@ -452,6 +457,7 @@ class AgentStudioProject:
     _migration_flags: set[MigrationFlag] = None
     rtc_metadata: Optional[dict[str, dict]] = None
     _deployment_mode: Optional[DeploymentMode] = None
+    library: Optional[Library] = None
 
     # Store resources that were not loaded from the status file
     # So they aren't considered locally deleted when pushing/pulling
@@ -552,10 +558,7 @@ class AgentStudioProject:
                 f"Status file not found at {status_file_path}, initialising with no resources"
             )
         else:
-            with open(status_file_path, "rb") as f:
-                encoded = f.read()
-
-            json_bytes = base64.b64decode(encoded)
+            json_bytes = base64.b64decode(read_locked(status_file_path))
             status_dict = json.loads(json_bytes.decode("utf-8"))
 
         loaded_flags = load_migration_flags(status_dict.get("migration_flags", []))
@@ -575,8 +578,18 @@ class AgentStudioProject:
         else:
             last_updated = datetime.now()
 
+        # Load library
+        region = config_dict.get("region", "")
+        try:
+            library = Library.load_library_from_file(region=region)
+        except ValueError as e:
+            logger.error(f"Error loading library for region '{region}': {e}")
+            library = None
+        except FileNotFoundError:
+            library = None
+
         return cls(
-            region=config_dict.get("region", ""),
+            region=region,
             account_id=config_dict.get("account_id", ""),
             project_id=config_dict.get("project_id", ""),
             resources=resources,
@@ -590,6 +603,7 @@ class AgentStudioProject:
             _not_loaded_resources=not_loaded_resources,
             _migration_flags=migration_flags,
             rtc_metadata=status_dict.get("rtc_metadata"),
+            library=library,
         )
 
     def to_dict(self) -> dict:
@@ -629,6 +643,16 @@ class AgentStudioProject:
             data, resources, migrated=migration_flags != loaded_flags
         ) or cls.compute_file_structure_info(resources)
 
+        # Load library
+        region = data.get("region", "")
+        try:
+            library = Library.load_library_from_file(region=region)
+        except ValueError as e:
+            logger.error(f"Error loading library for region '{region}': {e}")
+            library = None
+        except FileNotFoundError:
+            library = None
+
         return cls(
             region=data.get("region", ""),
             account_id=data.get("account_id", ""),
@@ -644,6 +668,7 @@ class AgentStudioProject:
             _not_loaded_resources=not_loaded_resources,
             slim_resources=slim_resources,
             rtc_metadata=data.get("rtc_metadata"),
+            library=library,
         )
 
     @staticmethod
@@ -753,12 +778,14 @@ class AgentStudioProject:
             project.resources, slim_resources, projection = project.api_handler.pull_resources(
                 projection_json=projection_json
             )
-        except ValueError:
+        except (ValueError, PlatformAPIError):
             if os.path.exists(project_path):
                 shutil.rmtree(project_path)
             if os.path.exists(account_path) and not os.listdir(account_path):
                 shutil.rmtree(account_path)
             raise
+
+        library = project.refresh_library()
 
         project._check_no_duplicate_resource_paths(project.resources)
 
@@ -778,6 +805,7 @@ class AgentStudioProject:
             resource.save(
                 project_path,
                 resource_mappings=resource_mappings,
+                library=library,
                 resource_name=resource.name,
                 format=format,
                 save_to_cache=is_multi,
@@ -808,8 +836,9 @@ class AgentStudioProject:
         encoded = base64.b64encode(json_bytes)
         os.makedirs(os.path.dirname(status_file_path), exist_ok=True)
 
-        with open(status_file_path, "wb") as f:
+        with open_locked(status_file_path) as f:
             f.write(encoded)
+            f.truncate()
 
         if write_project_yaml:
             config_file_path = os.path.join(self.root_path, PROJECT_CONFIG_FILE)
@@ -851,6 +880,7 @@ class AgentStudioProject:
 
         if projection_json is None:
             self.branch_id = self.api_handler.branch_id
+            self.refresh_library()
 
         self.save_config()
         return resources, projection
@@ -962,9 +992,10 @@ class AgentStudioProject:
         incoming_resources, slim_resources, projection = self.api_handler.pull_resources(
             projection_json=projection_json
         )
-        # Only update branch id if we used the API to pull the resources
+        # Only update branch id and library if we used the API to pull the resources
         if projection_json is None:
             self.branch_id = self.api_handler.branch_id
+            self.refresh_library()
 
         self._check_no_duplicate_resource_paths(incoming_resources)
         # -------
@@ -1246,6 +1277,7 @@ class AgentStudioProject:
                         self.root_path,
                         resource_name=resource.name,
                         resource_mappings=original_resource_mappings,
+                        library=self.library,
                         format=format,
                         save_to_cache=True,
                     )
@@ -1280,6 +1312,7 @@ class AgentStudioProject:
                     self.root_path,
                     resource_name=resource.name,
                     resource_mappings=incoming_resource_mappings,
+                    library=self.library,
                     format=format,
                     save_to_cache=True,
                 )
@@ -1328,6 +1361,7 @@ class AgentStudioProject:
                             self.root_path,
                             resource_name=local_resource.name,
                             resource_mappings=incoming_resource_mappings,
+                            library=self.library,
                             format=format,
                             save_to_cache=True,
                         )
@@ -1500,6 +1534,7 @@ class AgentStudioProject:
                         self.root_path,
                         resource_name=incoming_resource.name,
                         resource_mappings=incoming_resource_mappings,
+                        library=self.library,
                         format=format,
                     )
                     continue
@@ -1516,6 +1551,7 @@ class AgentStudioProject:
                     original_content = original_resource.to_pretty(
                         resource_name=original_resource.name,
                         resource_mappings=original_resource_mappings,
+                        library=self.library,
                     )
                     local_file_path = original_resource.get_path(self.root_path)
                 else:
@@ -1529,6 +1565,7 @@ class AgentStudioProject:
                     local_content = local_resource.to_pretty(
                         resource_name=incoming_resource.name,
                         resource_mappings=incoming_resource_mappings,
+                        library=self.library,
                     )
                 except FileNotFoundError:
                     # If local file doesn't exist:
@@ -1543,6 +1580,7 @@ class AgentStudioProject:
                             self.root_path,
                             resource_name=incoming_resource.name,
                             resource_mappings=incoming_resource_mappings,
+                            library=self.library,
                             format=format,
                         )
                     continue
@@ -1553,6 +1591,7 @@ class AgentStudioProject:
                 incoming_content = incoming_resource.to_pretty(
                     resource_name=incoming_resource.name,
                     resource_mappings=incoming_resource_mappings,
+                    library=self.library,
                 )
 
                 # If formatting is requested, format the original and incoming contents
@@ -1856,13 +1895,7 @@ class AgentStudioProject:
                     new_resources.setdefault(resource_type, {})[resource_id] = resource
                     continue
 
-                original_resource_hash = self.file_structure_info.get(resource.file_path, {}).get(
-                    "hash"
-                )
-
-                has_changed = resource.is_modified(original_resource_hash)
-
-                if has_changed:
+                if self._kept_resource_changed(resource, resource.file_path):
                     updated_resources.setdefault(resource_type, {})[resource_id] = resource
 
         for resource_mapping in deleted_resource_mappings:
@@ -1894,6 +1927,7 @@ class AgentStudioProject:
                 resource_mappings=resource_mappings,
                 new_resources=new_resources,
                 deleted_resources=deleted_resources,
+                library=self.library,
             )
             if validation_errors:
                 error_messages = "\n".join(validation_errors)
@@ -1905,8 +1939,7 @@ class AgentStudioProject:
         if not dry_run:
             try:
                 self.api_handler.send_queued_commands()
-            # The interface raises API failures as ValueError.
-            except ValueError as e:
+            except PlatformAPIError as e:
                 self.branch_id = self.api_handler.branch_id
                 return False, f"{e}\nNothing was pushed.", commands
             self.branch_id = self.api_handler.branch_id
@@ -2202,11 +2235,6 @@ class AgentStudioProject:
         local_resources_mappings.extend(self.slim_resources)
 
         for kept_local_resource_mapping in kept_resources_mappings:
-            original_hash = self.file_structure_info.get(
-                os.path.relpath(kept_local_resource_mapping.file_path, self.root_path),
-                {},
-            ).get("hash")
-
             try:
                 local_resource = self.read_local_resource(
                     resource=kept_local_resource_mapping,
@@ -2216,8 +2244,10 @@ class AgentStudioProject:
                 files_with_conflicts.extend(e.file_paths)
                 continue
 
-            modified = local_resource.is_modified(original_hash)
-            if modified:
+            if self._kept_resource_changed(
+                local_resource,
+                os.path.relpath(kept_local_resource_mapping.file_path, self.root_path),
+            ):
                 modified_files.append(kept_local_resource_mapping.file_path)
 
         # dedupe: several resources can share one conflicted multi-resource file
@@ -2243,6 +2273,7 @@ class AgentStudioProject:
                 resource.save(
                     self.root_path,
                     resource_mappings=resource_mappings,
+                    library=self.library,
                     save_to_cache=isinstance(resource, MultiResourceYamlResource),
                 )
                 reverted_files.append(resource.get_path(self.root_path))
@@ -2275,10 +2306,6 @@ class AgentStudioProject:
             if not all_files and file_paths and local_resource_mapping.file_path not in file_paths:
                 continue
 
-            original_hash = self.file_structure_info.get(
-                os.path.relpath(local_resource_mapping.file_path, self.root_path), {}
-            ).get("hash")
-
             try:
                 local_resource = self.read_local_resource(
                     resource=local_resource_mapping, resource_mappings=local_resources_mappings
@@ -2287,8 +2314,10 @@ class AgentStudioProject:
                 conflict_files.extend(e.file_paths)
                 continue
 
-            modified = local_resource.is_modified(original_hash)
-            if not modified:
+            if not self._kept_resource_changed(
+                local_resource,
+                os.path.relpath(local_resource_mapping.file_path, self.root_path),
+            ):
                 continue
 
             original_resource = self.resources.get(type(local_resource), {}).get(
@@ -2315,6 +2344,7 @@ class AgentStudioProject:
                     resource.get_path(self.root_path),
                     resource_name=resource.name,
                     resource_mappings=local_resources_mappings,
+                    library=self.library,
                 ),
             )
 
@@ -2517,20 +2547,27 @@ class AgentStudioProject:
 
             if before_resource and after_resource:
                 before_pretty = before_resource.to_pretty(
-                    resource_mappings=before_resource_mappings
+                    resource_mappings=before_resource_mappings,
+                    library=self.library,
                 )
-                after_pretty = after_resource.to_pretty(resource_mappings=after_resource_mappings)
+                after_pretty = after_resource.to_pretty(
+                    resource_mappings=after_resource_mappings,
+                    library=self.library,
+                )
                 if before_pretty != after_pretty:
                     diffs[before_resource.file_path] = resource_utils.get_diff(
                         before_pretty, after_pretty
                     )
             elif before_resource and not after_resource:
                 before_pretty = before_resource.to_pretty(
-                    resource_mappings=before_resource_mappings
+                    resource_mappings=before_resource_mappings,
+                    library=self.library,
                 )
                 diffs[before_resource.file_path] = resource_utils.get_diff(before_pretty, "")
             elif not before_resource and after_resource:
-                after_pretty = after_resource.to_pretty(resource_mappings=after_resource_mappings)
+                after_pretty = after_resource.to_pretty(
+                    resource_mappings=after_resource_mappings, library=self.library
+                )
                 diffs[after_resource.file_path] = resource_utils.get_diff("", after_pretty)
 
         if not diffs:
@@ -2678,8 +2715,11 @@ class AgentStudioProject:
 
             if parent_r and branch_r:
                 if parent_r.to_pretty(
-                    resource_mappings=before_resource_mappings
-                ) != branch_r.to_pretty(resource_mappings=after_resource_mappings):
+                    resource_mappings=before_resource_mappings,
+                    library=self.library,
+                ) != branch_r.to_pretty(
+                    resource_mappings=after_resource_mappings, library=self.library
+                ):
                     modified_files.append(branch_r.file_path)
             elif branch_r and not parent_r:
                 new_files.append(branch_r.file_path)
@@ -2815,6 +2855,7 @@ class AgentStudioProject:
                 resource_id=resource.resource_id,
                 resource_name=resource.resource_name,
                 resource_mappings=resource_mappings,
+                library=self.library,
                 **additional_kwargs,
             )
         except FileNotFoundError as e:
@@ -2829,6 +2870,21 @@ class AgentStudioProject:
             ) from e
 
         return resource
+
+    def _kept_resource_changed(self, local_resource: Resource, file_path: str) -> bool:
+        """Return whether a kept resource differs from the last pull.
+
+        `file_path` is relative to the project root. A pronunciation rule is compared with
+        the pulled rule it matched, whose index may differ, and counts as changed when its
+        index did, so its new position is pushed.
+        """
+        if isinstance(local_resource, Pronunciation):
+            pulled = self.resources.get(Pronunciation, {}).get(local_resource.resource_id)
+            if pulled is not None:
+                if pulled.position != local_resource.position:
+                    return True
+                file_path = pulled.file_path
+        return local_resource.is_modified(self.file_structure_info.get(file_path, {}).get("hash"))
 
     def find_new_kept_deleted(
         self,
@@ -2921,6 +2977,7 @@ class AgentStudioProject:
             os.path.join(self.root_path, file_path) for file_path in self.file_structure_info.keys()
         )
         discovered_files = set()
+        local_pronunciations: list[tuple[str, str, Pronunciation]] = []
 
         for resource_type, resource_files in discovered_resources.items():
             # Build a map of resource name to resource instance for current resources
@@ -2972,6 +3029,10 @@ class AgentStudioProject:
                         resource_mappings=[],
                     )
                     resource_name = resource.name
+
+                if resource_type is Pronunciation:
+                    local_pronunciations.append((file_path, resource_name, resource))
+                    continue
 
                 if file_path in known_files:
                     resource_info = self.file_structure_info.get(
@@ -3045,7 +3106,58 @@ class AgentStudioProject:
         # they must not be counted as deleted just because discovery skipped them.
         conflict_prefixes = tuple(f"{cf}{os.sep}" for cf in (conflict_files or []))
 
-        deleted_file_paths = known_files - discovered_files
+        # Pronunciation paths are list indexes, so after a rule is inserted, deleted or moved
+        # an index holds a different rule than at the last pull. Rules are matched by content
+        # instead, and a pulled rule is deleted when no local rule matched it.
+        local_pronunciations.sort(key=lambda entry: entry[2].position)
+        pulled_pronunciations = sorted(
+            self.resources.get(Pronunciation, {}).values(), key=lambda rule: rule.position
+        )
+        pronunciation_ids = Pronunciation.match_pulled(
+            pulled_pronunciations, [rule for _, _, rule in local_pronunciations]
+        )
+        # A new rule with the content of a rule the parent has and this branch doesn't takes
+        # that rule's id, so merging into the parent doesn't add the rule twice.
+        branch_ids = {rule.resource_id for rule in pulled_pronunciations}
+        parent_ids_by_hash: dict[str, list[str]] = {}
+        for parent_rule in sorted(
+            (r for r in parent_lookup.values() if isinstance(r, Pronunciation)),
+            key=lambda rule: rule.position,
+        ):
+            if parent_rule.resource_id not in branch_ids:
+                parent_ids_by_hash.setdefault(parent_rule.compute_hash(), []).append(
+                    parent_rule.resource_id
+                )
+
+        for (file_path, resource_name, rule), resource_id in zip(
+            local_pronunciations, pronunciation_ids
+        ):
+            mappings = kept_resource_mappings if resource_id else new_resource_mappings
+            if not resource_id:
+                same_on_parent = parent_ids_by_hash.get(rule.compute_hash())
+                resource_id = (
+                    same_on_parent.pop(0) if same_on_parent else self.generate_uuid(Pronunciation)
+                )
+            mappings.append(
+                ResourceMapping(
+                    resource_id=resource_id,
+                    resource_type=Pronunciation,
+                    resource_name=resource_name,
+                    file_path=file_path,
+                    flow_name=None,
+                    resource_prefix=Pronunciation.get_resource_prefix(file_path=file_path),
+                )
+            )
+
+        matched_pronunciation_ids = set(filter(None, pronunciation_ids))
+        pronunciation_paths = {
+            os.path.join(self.root_path, rule.file_path) for rule in pulled_pronunciations
+        }
+        deleted_file_paths = (known_files - discovered_files - pronunciation_paths) | {
+            os.path.join(self.root_path, rule.file_path)
+            for rule in pulled_pronunciations
+            if rule.resource_id not in matched_pronunciation_ids
+        }
         for file_path in deleted_file_paths:
             if file_path in (conflict_files or []) or file_path.startswith(conflict_prefixes):
                 continue
@@ -3295,7 +3407,7 @@ class AgentStudioProject:
             dict: API response with conversation_id and initial greeting.
 
         Raises:
-            requests.HTTPError: If any API call fails.
+            PlatformAPIError: If any API call fails.
             ValueError: If the branch chat info response is incomplete.
         """
         if environment == "draft":
@@ -3352,7 +3464,7 @@ class AgentStudioProject:
         Raises:
             NotImplementedError: If a non-draft environment is requested.
             ValueError: If the branch call info response is incomplete.
-            requests.HTTPError: If the API call fails.
+            PlatformAPIError: If the API call fails.
         """
         if environment != "draft":
             raise NotImplementedError(
@@ -3393,7 +3505,7 @@ class AgentStudioProject:
             dict: API response with the agent's reply.
 
         Raises:
-            requests.HTTPError: If the API call fails.
+            PlatformAPIError: If the API call fails.
         """
         if environment == "draft":
             return AgentStudioInterface.send_draft_chat_message(
@@ -3431,7 +3543,7 @@ class AgentStudioProject:
             dict: API response.
 
         Raises:
-            requests.HTTPError: If the API call fails.
+            PlatformAPIError: If the API call fails.
         """
         return AgentStudioInterface.end_chat(
             region=self.region,
@@ -3616,6 +3728,7 @@ class AgentStudioProject:
             resource_mappings=resource_mappings,
             new_resources=new_resources,
             deleted_resources=deleted_resources,
+            library=self.library,
         )
 
     @staticmethod
@@ -3624,6 +3737,7 @@ class AgentStudioProject:
         resource_mappings: list[ResourceMapping],
         new_resources: Optional[ResourceMap] = None,
         deleted_resources: Optional[ResourceMap] = None,
+        library: Optional[Library] = None,
     ) -> list[str]:
         """Validate all resources in the project.
 
@@ -3632,6 +3746,7 @@ class AgentStudioProject:
             resource_mappings: The mappings to resolve references with.
             new_resources: The resources the push would create, to check deletes against.
             deleted_resources: The saved resources the push would delete.
+            library: The region's model lists, to check model references against.
 
         Returns:
             list[str]: A list of validation error messages.
@@ -3662,9 +3777,17 @@ class AgentStudioProject:
                 additional_kwargs["functions"] = resources_dict.get(Function, {})
             for resource_id, resource in resources.items():
                 try:
+                    kwargs = {}
+                    if isinstance(resource, AsrSettings):
+                        kwargs["voice_llm_settings"] = next(
+                            iter(resources_dict.get(VoiceLLMSettings, {}).values()), None
+                        )
+
                     resource.validate(
                         resource_mappings=resource_mappings,
+                        library=library,
                         **additional_kwargs,
+                        **kwargs,
                     )
                 except ValueError as e:
                     # ValueError already contains context, just add file path if missing
@@ -5081,7 +5204,6 @@ class AgentStudioProject:
         Returns:
             dict with success status.
         """
-        import requests
 
         last_response = None
         if schema is not None and not data_only:
@@ -5092,7 +5214,7 @@ class AgentStudioProject:
                     client_env=env,
                     schema=schema,
                 )
-            except requests.HTTPError as e:
+            except PlatformAPIError as e:
                 return {"success": False, "error": str(e), "step": "schema"}
 
         if variables is not None and not schema_only:
@@ -5103,7 +5225,7 @@ class AgentStudioProject:
                     client_env=env,
                     variables=variables,
                 )
-            except requests.HTTPError as e:
+            except PlatformAPIError as e:
                 if last_response and last_response.get("lastUpdated"):
                     self.set_rtc_last_updated(env, last_response["lastUpdated"])
                 return {
@@ -6098,3 +6220,28 @@ class AgentStudioProject:
             return datetime.strptime(deployment["created_at"], "%a, %d %b %Y %H:%M:%S %Z")
 
         return max(deployments, key=created_at, default=None)
+
+    def refresh_library(self, force_refresh: bool = False) -> Library:
+        """Load the library for the current region.
+
+        The library will be refreshed if:
+        - No library has been loaded
+        - The force_refresh flag is set to True
+        - The library was last refreshed more than a day ago
+
+        Args:
+            force_refresh (bool): Whether to force a refresh of the library.
+
+        Returns:
+            Library: The refreshed library object.
+        """
+        if not self.library or force_refresh or self.library.is_stale:
+            try:
+                library = Library.load_library_from_api(self.region, self.api_handler)
+                self.library = library
+            except Exception as e:
+                if not force_refresh:
+                    logger.warning(f"Failed to refresh library: {e}")
+                else:
+                    raise
+        return self.library

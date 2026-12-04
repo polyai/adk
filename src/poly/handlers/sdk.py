@@ -23,6 +23,8 @@ from .protobuf.commands_pb2 import Command, CommandBatch
 if TYPE_CHECKING:
     import requests
 
+    from poly.handlers.platform_api import PlatformAPIError
+
 logger = logging.getLogger(__name__)
 
 # Suppress protobuf version warnings - must be done before any protobuf imports
@@ -46,7 +48,9 @@ class SourcererAPIError(Exception):
         self.server_message = server_message
 
     @classmethod
-    def from_request_error(cls, e: requests.exceptions.RequestException) -> "SourcererAPIError":
+    def from_request_error(
+        cls, e: "requests.exceptions.RequestException | PlatformAPIError"
+    ) -> "SourcererAPIError":
         """Build the error for a failed request, keeping the platform's status, code and message.
 
         The platform answers errors as JSON with `error_code` and `error_message`. A body that

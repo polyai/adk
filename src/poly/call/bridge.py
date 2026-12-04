@@ -39,7 +39,7 @@ from aiortc import (
 from aiortc.mediastreams import MediaStreamTrack
 
 from poly.call.session import CallSession
-from poly.handlers.platform_api import PlatformAPIHandler
+from poly.handlers.platform_api import PlatformAPIError, PlatformAPIHandler
 
 logger = logging.getLogger(__name__)
 
@@ -174,7 +174,9 @@ def _provision(session: CallSession, caller: str) -> BridgeCredentials:
         payload = PlatformAPIHandler.create_call(
             session.region, session.auth_token, build_provision_body(session, caller)
         )
-    except requests.HTTPError as exc:
+    except PlatformAPIError as exc:
+        if exc.response is None:
+            raise
         if _is_unsupported_agent(exc.response):
             raise BridgeError(
                 "This agent's voice setup can't be called from the ADK yet. "
@@ -194,7 +196,9 @@ def _signaling_post(
         return PlatformAPIHandler.post_call_signaling(
             session.region, bridge_path(path), token, body
         )
-    except requests.HTTPError as exc:
+    except PlatformAPIError as exc:
+        if exc.response is None:
+            raise
         raise BridgeError(f"The call service rejected the {step} step ({_status(exc)})") from exc
     except ValueError as exc:
         raise BridgeError(f"The call service's reply to the {step} step could not be read") from exc
@@ -202,11 +206,11 @@ def _signaling_post(
 
 def _delete_call(session: CallSession, creds: BridgeCredentials) -> None:
     """Tear the call down. The bridge also reaps it when the events socket drops."""
-    with contextlib.suppress(requests.RequestException, ValueError):
+    with contextlib.suppress(PlatformAPIError, ValueError):
         PlatformAPIHandler.delete_call(session.region, creds.call_id, creds.token)
 
 
-def _status(exc: requests.HTTPError) -> str:
+def _status(exc: PlatformAPIError) -> str:
     return str(exc.response.status_code) if exc.response is not None else "no response"
 
 
@@ -326,7 +330,7 @@ async def run_bridge_call(
     """
     try:
         creds = await asyncio.to_thread(_provision, session, caller)
-    except requests.RequestException as exc:
+    except PlatformAPIError as exc:
         raise BridgeError(f"Could not reach the call service: {exc}") from exc
 
     pc = RTCPeerConnection(ice_configuration(creds.ice_servers))
@@ -370,7 +374,7 @@ async def run_bridge_call(
 
         await _pull_agent_audio(pc, session, creds)
         await _follow_call(pc, session, creds, failed, stop)
-    except requests.RequestException as exc:
+    except PlatformAPIError as exc:
         raise BridgeError(f"Lost contact with the call service: {exc}") from exc
     except (websockets.WebSocketException, OSError, TimeoutError) as exc:
         # The events socket: refused, unreachable, timed out on open, or closed before

@@ -133,11 +133,11 @@ class SecretsCommand(BaseCommand):
 
     @staticmethod
     def _project_names(project: "AgentStudioProject", *, required: bool = False) -> dict[str, str]:
-        from requests import HTTPError
+        from poly.handlers.platform_api import PlatformAPIError
 
         try:
             return project.get_account_projects()
-        except HTTPError as error:
+        except PlatformAPIError as error:
             if error.response is None or error.response.status_code != 403:
                 raise
             if required:

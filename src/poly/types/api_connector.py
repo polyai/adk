@@ -59,6 +59,8 @@ class OAuth2Config:
 
 class HTTPOAuth2(AuthBase):
     should_retry: bool
+    default_token_ttl: Any
+    token_expiry_margin: Any
     config: Any
     access_token: Any
 
@@ -112,6 +114,7 @@ class ApiIntegrations:
         janus_token: str | None = None,
         consumed: dict[str, dict[str, int]] | None = None,
         conversation_logger: ConversationLogger | None = None,
+        connector_kwargs: dict[str, Any] | None = None,
     ) -> None: ...
     def flush_logs(self) -> None: ...
     def __getattr__(self, api_name: str) -> ApiConnector: ...
