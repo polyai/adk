@@ -69,6 +69,8 @@ PY_TO_SCHEMA: dict[str, SchemaType] = {
 
 SCHEMA_TO_PY = {v: k for k, v in PY_TO_SCHEMA.items()}
 
+_FUNCTIONS_ATTRIBUTE = re.compile(r"\.[\s\\]*functions\b")
+
 
 @dataclass(frozen=True)
 class FunctionMetadata:
@@ -772,8 +774,9 @@ class Function(Resource):
 
         # Check for syntax errors
         try:
-            compile(self.code, self.name, "exec")
+            compile(utils.parse_python(self.code), self.name, "exec")
         except SyntaxError as e:
+            e.filename = self.name
             logger.debug(f"Syntax error validating code={self.code!r}")
             raise ValueError(f"Syntax error in function code: {e}")
 
@@ -909,6 +912,9 @@ class Function(Resource):
         `conv` and `flow` first, so the call's own arguments must fit the rest of its `def`,
         which is the called function's `@func_parameter`s.
         """
+        if not _FUNCTIONS_ATTRIBUTE.search(self.code):
+            return
+
         for node in ast.walk(utils.parse_python(self.code)):
             if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
                 continue
