@@ -117,7 +117,7 @@
   {
     "License": "Apache-2.0",
     "Name": "google-crc32c",
-    "URL": "https://github.com/googleapis/python-crc32c"
+    "URL": "https://github.com/googleapis/google-cloud-python/tree/main/packages/google-crc32c"
   },
   {
     "License": "MIT",
