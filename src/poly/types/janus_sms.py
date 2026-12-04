@@ -16,4 +16,5 @@ def send_sms_via_janus(
     body: str,
     base_url: str = ...,
     timeout: int = 8,
+    janus_token: str | None = None,
 ) -> str: ...

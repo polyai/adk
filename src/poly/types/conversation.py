@@ -77,6 +77,9 @@ class TranslationEntry(TypedDict):
     localized_texts: dict[str, str]
 
 
+PLG_CLUSTER: str = ...
+
+
 class SMSIntegrationNotFound(Exception):
     def __init__(self, secret_name: str, integration: str) -> None: ...
 
@@ -399,18 +402,12 @@ class ReadOnlyDict(dict):
     setdefault = __readonly__
     update = __readonly__
 
-    def __init__(self, *args, **kwargs) -> None: ...
-
 
 class TranslationReplacementProxy:
     def __init__(
         self, translations_config: dict[str, TranslationEntry] | None, language_code: str | None
     ) -> None: ...
     def __getattr__(self, name): ...
-
-
-class RealtimeConfig(ReadOnlyDict):
-    def __init__(self, **kwargs) -> None: ...
 
 
 @dataclass
@@ -474,6 +471,7 @@ class Conversation:
         history: list[UserInput | AgentResponse] | None = None,
         transcript_alternatives: list[str] | None = None,
         handoffs: dict[str, HandoffConfig] | None = None,
+        default_handoff: str | None = None,
         integration_attributes: dict[str, Any] | None = None,
         outbound_campaign: dict[str, Any] | None = None,
         memory: Memory | None = None,
@@ -510,6 +508,7 @@ class Conversation:
         clock: Clock | None = None,
         api_overrides: dict | None = None,
         test_metadata: dict[str, Any] | None = None,
+        memory_fields: dict[str, Any] | None = None,
     ) -> Conversation: ...
     @property
     def id(self) -> str: ...
@@ -573,6 +572,14 @@ class Conversation:
     def api(self) -> ApiExecutor: ...
     @property
     def connectors(self) -> ConnectorExecutor: ...
+    def get_ehr_token(
+        self,
+        vendor: Literal["epic", "ecw"],
+        token_url: str,
+        client_id: str,
+        scope: str = "",
+        timeout: float | tuple[float, float] = ...,
+    ) -> dict[str, Any]: ...
     @property
     def generic_external_events(self) -> list[dict]: ...
     @property
