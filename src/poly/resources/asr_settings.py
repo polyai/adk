@@ -322,6 +322,11 @@ class AsrSettings(YamlResource):
             asr_model=yaml_dict.get("asr_model"),
         )
 
+    @property
+    def refers_to(self) -> set[tuple[str, str]]:
+        """ASR settings reference nothing else in the project."""
+        return set()
+
     def validate(
         self,
         library: Library = None,

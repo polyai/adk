@@ -697,6 +697,11 @@ class ApiIntegration(MultiResourceYamlResource):
             operations=operations,
         )
 
+    @property
+    def refers_to(self) -> set[tuple[str, str]]:
+        """API integrations reference nothing else in the project."""
+        return set()
+
     def validate(
         self,
         resource_mappings: list[ResourceMapping] | None = None,

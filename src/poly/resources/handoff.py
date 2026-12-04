@@ -278,6 +278,11 @@ class Handoff(MultiResourceYamlResource):
             skip_test_call_transfers=not self.transfer_test_calls,
         )
 
+    @property
+    def refers_to(self) -> set[tuple[str, str]]:
+        """Handoffs reference nothing else in the project."""
+        return set()
+
     def validate(self, **kwargs) -> None:
         if not self.name:
             raise ValueError("Handoff name is required")
@@ -541,6 +546,11 @@ class HandoffReason(MultiResourceYamlResource):
     chat: Optional[ReasonOutcome]
     top_level_name: ClassVar[str] = "reasons"
 
+    @property
+    def refers_to(self) -> None:
+        """References aren't declared for this type yet, so its files are always read."""
+        return None
+
     def __init__(
         self,
         *,
@@ -802,6 +812,11 @@ class HandoffTransferMessage(MultiResourceYamlResource):
     top_level_name: ClassVar[str] = "transfer_message"
     _singleton: ClassVar[bool] = True
     RESOURCE_ID: ClassVar[str] = "handoff_transfer_message"
+
+    @property
+    def refers_to(self) -> None:
+        """References aren't declared for this type yet, so its files are always read."""
+        return None
 
     def __init__(
         self,
