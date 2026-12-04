@@ -58,6 +58,7 @@ from poly.migration_utils import (
     run_migrations,
 )
 from poly.resources import (
+    ApiIntegration,
     AsrSettings,
     BaseFlowStep,
     ChildTopic,
@@ -79,6 +80,7 @@ from poly.resources import (
     TestCase,
     Topic,
 )
+from poly.resources.api_integration import MCP_KIND
 from poly.resources.channel_settings import VoiceLLMSettings
 from poly.resources.outbound_campaign import (
     campaign_folder_of,
@@ -2841,6 +2843,11 @@ class AgentStudioProject:
                 saved_node and saved_node.campaign_published
             )
 
+        if resource_class == ApiIntegration and original_resource:
+            if not isinstance(original_resource, ApiIntegration):
+                raise TypeError(f"Original resource is not an ApiIntegration: {original_resource}")
+            additional_kwargs["known_kind"] = original_resource.kind
+
         if resource_class == MCPServer and original_resource:
             if not isinstance(original_resource, MCPServer):
                 raise TypeError(f"Original resource is not an MCPServer: {original_resource}")
@@ -3775,6 +3782,13 @@ class AgentStudioProject:
             # Functions check their calls to other functions against those functions' parameters
             if issubclass(resource_type, Function):
                 additional_kwargs["functions"] = resources_dict.get(Function, {})
+            # Test cases check an MCP tool's mocks against the tool result shape
+            if issubclass(resource_type, TestCase):
+                additional_kwargs["mcp_integrations"] = {
+                    integration.name
+                    for integration in resources_dict.get(ApiIntegration, {}).values()
+                    if integration.kind == MCP_KIND
+                }
             for resource_id, resource in resources.items():
                 try:
                     kwargs = {}

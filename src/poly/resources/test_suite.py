@@ -501,6 +501,48 @@ def _parse_body(body: Any) -> Any:
     return body if parsed is None or isinstance(parsed, str) else parsed
 
 
+MCP_RESULT_KEYS = {"content", "structuredContent", "isError"}
+
+
+def _validate_mcp_response(respond: "ApiResponse", label: str) -> None:
+    """Raise unless `respond` is an MCP tool's mock: status 200, no headers, a tool result body.
+
+    The body is `content` (text blocks only), `structuredContent` (a mapping) and
+    `isError` (a boolean), each optional, as the platform accepts it.
+    """
+    if respond.status != 200:
+        raise ValueError(f"{label}: an MCP tool's mock response is always 200.")
+    if respond.headers:
+        raise ValueError(f"{label}: an MCP tool's mock response has no headers.")
+    body = respond.body
+    if not isinstance(body, dict):
+        raise ValueError(
+            f"{label}: the body must be the tool's result, a mapping with content, "
+            "structuredContent and isError."
+        )
+    unknown = set(body) - MCP_RESULT_KEYS
+    if unknown:
+        raise ValueError(
+            f"{label}: the body has {sorted(unknown)}; a tool's result has only content, "
+            "structuredContent and isError."
+        )
+    content = body.get("content", [])
+    if not isinstance(content, list) or not all(
+        isinstance(block, dict)
+        and set(block) == {"type", "text"}
+        and block["type"] == "text"
+        and isinstance(block["text"], str)
+        for block in content
+    ):
+        raise ValueError(
+            f"{label}: body.content must be a list of text blocks, each {{type: text, text: ...}}."
+        )
+    if "structuredContent" in body and not isinstance(body["structuredContent"], dict):
+        raise ValueError(f"{label}: body.structuredContent must be a mapping.")
+    if "isError" in body and not isinstance(body["isError"], bool):
+        raise ValueError(f"{label}: body.isError must be true or false.")
+
+
 def _same_json(left: Any, right: Any) -> bool:
     """Equality that tells `2` from `2.0`, and `1` from `true`, unlike `==`."""
     if type(left) is not type(right):
@@ -693,12 +735,15 @@ class TestCaseApiMocks:
             for rule in rules
         )
 
-    def validate(self, known_integrations: set[str]) -> None:
+    def validate(
+        self, known_integrations: set[str], mcp_integrations: frozenset[str] = frozenset()
+    ) -> None:
         """Validate the mocked API responses.
 
         `known_integrations` is empty when the project's integrations aren't known
         (e.g. no resource_mappings passed in), in which case the integration-name
-        check is skipped rather than rejecting everything.
+        check is skipped rather than rejecting everything. A rule for an integration in
+        `mcp_integrations` must also be a tool result (see `_validate_mcp_response`).
 
         Operations aren't tracked as standalone resources, so operation names are
         trusted here the same way the platform trusts them when cascading renames.
@@ -730,6 +775,8 @@ class TestCaseApiMocks:
                         raise ValueError(
                             f"{label}: status '{status}' must be an HTTP status code (100-599)."
                         )
+                    if integration_name in mcp_integrations:
+                        _validate_mcp_response(rule.respond, label)
                     if rule.respond.body is not None:
                         _validate_attribute_value(rule.respond.body, f"{label}.body")
                     for header_key in rule.respond.headers:
@@ -1208,7 +1255,7 @@ class TestCase(YamlResource):
         known_integrations = {
             m.resource_name for m in resource_mappings or [] if m.resource_type is ApiIntegration
         }
-        self.api_mocks.validate(known_integrations)
+        self.api_mocks.validate(known_integrations, kwargs.get("mcp_integrations", frozenset()))
 
         # `fn` is a global function, `ft` a flow function. Both are assertable.
         known_functions = {

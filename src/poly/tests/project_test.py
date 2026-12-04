@@ -11199,14 +11199,14 @@ _BOOKING_ERROR = {"type": "object", "properties": {"error": {"type": "string"}}}
 
 
 def _api_integration_projection() -> dict:
-    """One integration with two operations, shaped as the platform serves the projection.
+    """A REST integration and an MCP one, shaped as the platform serves the projection.
 
     Schemas travel as JSON text, and a request schema that is unset has no key at all.
     """
     return {
         "apiIntegrations": {
             "apiIntegrations": {
-                "ids": ["INT-1"],
+                "ids": ["INT-1", "INT-2"],
                 "entities": {
                     "INT-1": {
                         "id": "INT-1",
@@ -11257,7 +11257,37 @@ def _api_integration_projection() -> dict:
                                 "schemaSource": "manual",
                             },
                         },
-                    }
+                    },
+                    "INT-2": {
+                        "id": "INT-2",
+                        "name": "weather_tools",
+                        "description": "Forecasts",
+                        "kind": "mcp",
+                        "environments": {
+                            "sandbox": {"baseUrl": "https://mcp.example.com", "authType": "none"},
+                            "preRelease": {
+                                "baseUrl": "https://mcp.example.com",
+                                "authType": "none",
+                            },
+                            "live": {"baseUrl": "https://mcp.example.com", "authType": "none"},
+                        },
+                        "operations": {
+                            "OP-TOOL": {
+                                "id": "OP-TOOL",
+                                "name": "get_forecast",
+                                "method": "POST",
+                                "resource": "get-forecast",
+                                "description": "Forecast for a city",
+                                "headers": {},
+                                "requestBodySchema": json.dumps(
+                                    {"type": "object", "properties": {"city": {"type": "string"}}}
+                                ),
+                                "responseSchemas": {},
+                                "schemaSource": "observed",
+                                "mcpAnnotations": {"readOnlyHint": True, "title": "Forecast"},
+                            },
+                        },
+                    },
                 },
             }
         }
@@ -11517,6 +11547,111 @@ class ApiIntegrationSyncTest(unittest.TestCase):
 
         self.assertFalse(success)
         self.assertIn("GET requests have no body", message)
+        self.assertEqual(commands, [])
+
+    def _integration(self, data: dict, name: str) -> dict:
+        return next(i for i in data["api_integrations"] if i["name"] == name)
+
+    def _pull_with_mcp_mock(self) -> str:
+        """Pulls again with a test case mocking the MCP tool; returns the test case file's path."""
+        projection = _api_integration_projection()
+        projection["testing"] = {
+            "testCases": {
+                "entities": {
+                    "TEST-forecast": {
+                        "name": "Forecast test",
+                        "scenario": "Caller asks for the forecast.",
+                        "channel": "chat.polyai",
+                        "language": "en-GB",
+                        "apiMocks": {
+                            "weather_tools": {
+                                "get_forecast": [
+                                    {
+                                        "respond": {
+                                            "status": 200,
+                                            "body": json.dumps(
+                                                {"content": [{"type": "text", "text": "Sunny"}]}
+                                            ),
+                                        }
+                                    }
+                                ]
+                            }
+                        },
+                    }
+                }
+            }
+        }
+        conflicts, _ = self.project.pull_project(projection_json=projection)
+        self.assertEqual(conflicts, [])
+        return os.path.join(self.root, "test_suite", "forecast_test.yaml")
+
+    def test_mcp_tool_mock_round_trips(self):
+        """A pulled MCP tool mock is written as the tool result and pushes nothing back."""
+        path = self._pull_with_mcp_mock()
+        with open(path, encoding="utf-8") as file:
+            case = resource_utils.load_yaml(file.read())
+
+        [rule] = case["api_mocks"]["weather_tools"]["get_forecast"]
+        self.assertEqual(
+            rule["respond"],
+            {"status": 200, "body": {"content": [{"type": "text", "text": "Sunny"}]}},
+        )
+        success, message, _ = self.project.push_project(dry_run=True)
+        self.assertTrue(success)
+        self.assertEqual(message, "No changes detected")
+
+    def test_mcp_tool_mock_that_is_not_a_tool_result_fails_validation(self):
+        """A REST-shaped mock on an MCP tool stops the push before anything is sent."""
+        path = self._pull_with_mcp_mock()
+        with open(path, encoding="utf-8") as file:
+            case = resource_utils.load_yaml(file.read())
+        case["api_mocks"]["weather_tools"]["get_forecast"][0]["respond"] = {
+            "status": 201,
+            "body": {"forecast": "Sunny"},
+        }
+        with open(path, "w", encoding="utf-8") as file:
+            file.write(resource_utils.dump_yaml(case))
+
+        success, message, commands = self.project.push_project(dry_run=True)
+
+        self.assertFalse(success)
+        self.assertIn("an MCP tool's mock response is always 200", message)
+        self.assertEqual(commands, [])
+
+    def test_pull_writes_kind_and_annotations_only_for_the_mcp_integration(self):
+        """The REST integration's entry is unchanged; the MCP one carries kind and annotations."""
+        data = self._yaml()
+        self.assertNotIn("kind", self._integration(data, "customer_api"))
+        mcp = self._integration(data, "weather_tools")
+        self.assertEqual(mcp["kind"], "mcp")
+        [tool] = mcp["operations"]
+        self.assertEqual(tool["method"], "POST")
+        self.assertEqual(tool["resource"], "get-forecast")
+        self.assertEqual(tool["mcp_annotations"], {"readOnlyHint": True, "title": "Forecast"})
+
+    def test_removing_mcp_annotations_sends_them_cleared(self):
+        """Deleting a tool's annotations from the file clears them on push."""
+        data = self._yaml()
+        del self._integration(data, "weather_tools")["operations"][0]["mcp_annotations"]
+        self._write_yaml(data)
+
+        [update] = self._push()["update_api_integration_operation"]
+
+        self.assertEqual(update.name, "get_forecast")
+        self.assertTrue(update.HasField("mcp_annotations"))
+        self.assertEqual(dict(update.mcp_annotations), {})
+
+    def test_changing_kind_fails_validation_before_anything_is_sent(self):
+        """kind is fixed when an integration is created, so editing it stops the push."""
+        data = self._yaml()
+        self._integration(data, "customer_api")["kind"] = "mcp"
+        self._write_yaml(data)
+
+        success, message, commands = self.project.push_project(dry_run=True)
+
+        self.assertFalse(success)
+        self.assertIn("Validation errors detected", message)
+        self.assertIn("kind can't change from 'rest' to 'mcp'", message)
         self.assertEqual(commands, [])
 
 
