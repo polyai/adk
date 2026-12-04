@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.97.0 (2026-12-04)
+
+### Features
+
+- Set the voice channel's ASR model and the voice and web chat language models by name
+  ([#441](https://github.com/polyai/adk/pull/441),
+  [`f03b147`](https://github.com/polyai/adk/commit/f03b147d7a83cf052d918e4a7c6fc6c43c89d4e4))
+
+
 ## v0.96.0 (2026-12-04)
 
 ### Features
