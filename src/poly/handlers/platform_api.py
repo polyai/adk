@@ -101,6 +101,8 @@ CALLS_URL = CALL_BRIDGE_URL + "/api/v1/call"
 CALL_URL = CALLS_URL + "/{call_id}"
 CALL_TOKEN_HEADER = "X-Call-Token"
 CALL_REQUEST_TIMEOUT_SECONDS = 15
+LLM_MODELS_API = "/v1/llm-models"
+ASR_MODELS_API = "/v1/asr-models"
 
 
 class PlatformAPIError(Exception):
@@ -2256,3 +2258,29 @@ class PlatformAPIHandler:
         return PlatformAPIHandler.make_request(
             region, endpoint, "GET", params={"project_id": project_id}
         )
+
+    @staticmethod
+    def get_llm_models(region: str) -> list[dict]:
+        """Get the list of available LLM models.
+
+        Args:
+            region: The region name.
+
+        Returns:
+            list[dict]: The available LLM models.
+        """
+        endpoint = LLM_MODELS_API
+        return PlatformAPIHandler.make_request(region, endpoint, "GET")
+
+    @staticmethod
+    def get_asr_models(region: str) -> list[dict]:
+        """Get the list of available ASR models.
+
+        Args:
+            region: The region name.
+
+        Returns:
+            list[dict]: The available ASR models.
+        """
+        endpoint = ASR_MODELS_API
+        return PlatformAPIHandler.make_request(region, endpoint, "GET")
