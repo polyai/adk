@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.96.0 (2026-12-04)
+
+### Features
+
+- Write flow step ASR and LLM overrides by model name
+  ([#436](https://github.com/polyai/adk/pull/436),
+  [`4b867d7`](https://github.com/polyai/adk/commit/4b867d7babe10f6a2f71138a7dc7b942216e4c1d))
+
+
 ## v0.95.1 (2026-12-04)
 
 ### Chores

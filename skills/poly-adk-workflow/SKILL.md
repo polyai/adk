@@ -9,7 +9,7 @@ description: >
 metadata:
   author: PolyAI
   license: Apache-2.0
-  version: 0.95.1
+  version: 0.96.0
   requires:
     bins:
       - poly
