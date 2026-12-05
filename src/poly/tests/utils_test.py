@@ -429,6 +429,15 @@ class CommittedTypeStubTests(unittest.TestCase):
 class CodeUtilsTests(unittest.TestCase):
     """Tests for code manipulation and formatting utilities."""
 
+    def test_format_code_with_ruff_keeps_fixes_when_problems_remain(self):
+        # The unused import can be fixed; the undefined name can't.
+        code = "import os\n\n\ndef f():\n    return undefined_name\n"
+
+        formatted = resource_utils.format_code_with_ruff(code, "f")
+
+        self.assertNotIn("import os", formatted)
+        self.assertIn("return undefined_name", formatted)
+
     def test_restore_function_def_line(self):
         # Test restoring function definition line
         expected_function_def_line = "def test_code(conv: Conversation, param1: str, param2: int):"
