@@ -121,6 +121,10 @@ class Resource(BaseResource, ABC):
     name: str
     slim: bool = field(default=False, repr=False, init=False)
 
+    # Whether format_resource only runs an external formatter and touches no shared state, so
+    # files of this type can be formatted on worker threads.
+    format_on_threads: ClassVar[bool] = False
+
     @staticmethod
     def get_resource_prefix(**kwargs) -> str:
         """

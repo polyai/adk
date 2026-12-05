@@ -694,11 +694,25 @@ def restore_function_def_line(file_content: str, file_name: str) -> str:
     return "".join(lines[:i]) + formatted_one_line_header + "".join(lines[end_line + 1 :])
 
 
-def format_code_with_ruff(code: str, file_name: str) -> str:
-    """Format the given code string using ruff (via current Python; no PATH required).
+@functools.cache
+def _ruff_command() -> list[str]:
+    """Return the command that runs the ruff installed alongside this package.
 
-    Uses the same interpreter as the running process, so ruff must be installed
-    in that environment (e.g. as a dependency of this package).
+    The ruff binary is called directly where it can be found, which saves starting a Python
+    interpreter for every call.
+    """
+    try:
+        from ruff.__main__ import find_ruff_bin
+
+        return [os.fsdecode(find_ruff_bin())]
+    except (ImportError, FileNotFoundError):
+        return [sys.executable, "-m", "ruff"]
+
+
+def format_code_with_ruff(code: str, file_name: str) -> str:
+    """Format the given code string using ruff (no PATH required).
+
+    Uses the ruff installed in the running environment (e.g. as a dependency of this package).
 
     Args:
         code (str): The code to format.
@@ -707,7 +721,7 @@ def format_code_with_ruff(code: str, file_name: str) -> str:
     Returns:
         str: The formatted code.
     """
-    ruff_cmd = [sys.executable, "-m", "ruff"]
+    ruff_cmd = _ruff_command()
 
     # Run ruff format
     process = subprocess.run(
@@ -721,14 +735,15 @@ def format_code_with_ruff(code: str, file_name: str) -> str:
 
     output = process.stdout.decode()
 
-    # Run ruff check --fix to apply any additional fixes
+    # Run ruff check --fix to apply any additional fixes. Exit code 1 means some problems
+    # couldn't be fixed; the fixes it could make are still in its output.
     process = subprocess.run(
         ruff_cmd + ["check", "--fix", "-"],
         input=output.encode(),
         capture_output=True,
     )
 
-    if process.returncode != 0:
+    if process.returncode not in (0, 1):
         logger.error(f"Ruff check --fix failed for {file_name}. " + process.stderr.decode())
         return output  # Return code after format if check fails
     output = process.stdout.decode()

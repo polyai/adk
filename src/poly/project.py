@@ -12,6 +12,7 @@ import shutil
 import time
 import uuid
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, fields
 from datetime import UTC, datetime, timedelta
 from enum import Enum
@@ -3669,23 +3670,38 @@ class AgentStudioProject:
             except Exception as e:  # noqa: BLE001
                 errors.append(f"{file_path}: {e}")
 
-        for resource_mapping in regular_mappings:
-            try:
-                content = resource_mapping.resource_type.read_from_file(resource_mapping.file_path)
-                formatted_content = resource_mapping.resource_type.format_resource(
-                    content,
-                    file_name=resource_mapping.resource_name,
-                )
-                if check_only:
-                    if formatted_content.strip() != content.strip():
+        def read_and_format(resource_mapping: ResourceMapping) -> tuple[str, str]:
+            resource_type = resource_mapping.resource_type
+            content = resource_type.read_from_file(resource_mapping.file_path)
+            formatted = resource_type.format_resource(
+                content, file_name=resource_mapping.resource_name
+            )
+            return content, formatted
+
+        # Types formatted by an external tool spend most of their time waiting on it, so they
+        # are formatted on worker threads while the rest are formatted here in order.
+        with ThreadPoolExecutor() as pool:
+            futures = {
+                index: pool.submit(read_and_format, resource_mapping)
+                for index, resource_mapping in enumerate(regular_mappings)
+                if resource_mapping.resource_type.format_on_threads
+            }
+            for index, resource_mapping in enumerate(regular_mappings):
+                try:
+                    if index in futures:
+                        content, formatted_content = futures[index].result()
+                    else:
+                        content, formatted_content = read_and_format(resource_mapping)
+                    if check_only:
+                        if formatted_content.strip() != content.strip():
+                            affected.append(resource_mapping.file_path)
+                    elif formatted_content.strip() != content.strip():
+                        resource_mapping.resource_type.save_to_file(
+                            formatted_content, resource_mapping.file_path
+                        )
                         affected.append(resource_mapping.file_path)
-                elif formatted_content.strip() != content.strip():
-                    resource_mapping.resource_type.save_to_file(
-                        formatted_content, resource_mapping.file_path
-                    )
-                    affected.append(resource_mapping.file_path)
-            except Exception as e:  # noqa: BLE001
-                errors.append(f"{resource_mapping.file_path}: {e}")
+                except Exception as e:  # noqa: BLE001
+                    errors.append(f"{resource_mapping.file_path}: {e}")
         return (affected, errors)
 
     def validate_project(self) -> list[str]:

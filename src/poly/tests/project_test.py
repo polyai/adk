@@ -4313,6 +4313,44 @@ class RevertChangesOnDiskTest(unittest.TestCase):
             self.assertEqual(written.count(path), 1, path)
 
 
+class FormatFilesOnDiskTest(unittest.TestCase):
+    """format_files against a real copy of the test project."""
+
+    def setUp(self):
+        MultiResourceYamlResource._file_cache.clear()
+        self.addCleanup(MultiResourceYamlResource._file_cache.clear)
+        self.root = _copy_test_project(self)
+        self.project = AgentStudioProject.from_dict(deepcopy(PROJECT_DATA), self.root)
+        self.function_files = [
+            os.path.join(self.root, "functions", f"{name}.py")
+            for name in ("end_function", "format_date", "validate_email")
+        ]
+        for path in self.function_files:
+            with open(path, "a", encoding="utf-8") as f:
+                f.write("\nvalues=[1,2 ,3]\n")
+
+    def _read(self, path: str) -> str:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+
+    def test_format_rewrites_every_function_file(self):
+        affected, errors = self.project.format_files(self.function_files)
+
+        self.assertEqual(errors, [])
+        self.assertCountEqual(affected, self.function_files)
+        for path in self.function_files:
+            self.assertIn("values = [1, 2, 3]", self._read(path), path)
+
+    def test_format_check_reports_without_writing(self):
+        before = {path: self._read(path) for path in self.function_files}
+
+        affected, errors = self.project.format_files(self.function_files, check_only=True)
+
+        self.assertEqual(errors, [])
+        self.assertCountEqual(affected, self.function_files)
+        self.assertEqual({path: self._read(path) for path in self.function_files}, before)
+
+
 class GetRemoteResourcesByNameLocalTest(unittest.TestCase):
     """Tests for the 'local' resolution mode of get_remote_resources_by_name."""
 
