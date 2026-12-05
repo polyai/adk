@@ -232,6 +232,8 @@ class LatencyControl(SubResource):
 class Function(Resource):
     """Dataclass representing an Agent Studio function"""
 
+    format_on_threads = True
+
     description: str
     code: str
     parameters: list[FunctionParameters]
