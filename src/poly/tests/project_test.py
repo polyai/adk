@@ -3602,7 +3602,11 @@ class PullProjectTest(unittest.TestCase):
                 ),
             ):
                 project.pull_project(force=False, format=True)
-            saved = {call.args[1]: call.args[0] for call in self.mock_save_to_file.call_args_list}
+            saved = {
+                call.args[1]: call.args[0]
+                for call in self.mock_save_to_file.call_args_list
+                if call.args[1].startswith(TEST_DIR)
+            }
             return saved, run.call_count
 
         saved_one_at_a_time, runs_one_at_a_time = pull(preformat=False)
