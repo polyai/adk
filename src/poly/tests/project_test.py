@@ -339,7 +339,7 @@ class DiscoverLocalResourcesTest(unittest.TestCase):
         )
 
         # Finds all Functions and Flow Steps
-        self.assertEqual(len(local_resources[Function]), 13)
+        self.assertEqual(len(local_resources[Function]), 14)
         self.assertEqual(len(local_resources[FlowStep]), 9)
         self.assertEqual(len(local_resources[FunctionStep]), 2)
 
@@ -11679,7 +11679,9 @@ class HandoffReasonsPullPushTest(unittest.TestCase):
         )
         self.assertEqual(data["reasons"][1]["call"], {"transfer_to": "Front desk"})
         self.assertEqual(data["reasons"][1]["chat"], "not_offered")
-        self.assertEqual(data["reasons"][2]["call"], {"message": "Open 9 to 5, {{vrbl:caller_name}}."})
+        self.assertEqual(
+            data["reasons"][2]["call"], {"message": "Open 9 to 5, {{vrbl:caller_name}}."}
+        )
         self.assertNotIn("chat", data["reasons"][2])
         self.assertEqual(data["transfer_message"], {"call": "One moment, {{vrbl:caller_name}}."})
 
@@ -11694,9 +11696,7 @@ class HandoffReasonsPullPushTest(unittest.TestCase):
         """No reasons and no message on the platform means neither section in the file."""
         del self.projection["handoff"]["reasons"]
         del self.projection["handoff"]["settings"]
-        self.projection["handoff"]["handoffs"]["entities"]["HANDOFF-2"].pop(
-            "skipTestCallTransfers"
-        )
+        self.projection["handoff"]["handoffs"]["entities"]["HANDOFF-2"].pop("skipTestCallTransfers")
         data = self._pull()
         self.assertEqual(list(data), ["handoffs"])
         self.assertTrue(all("transfer_test_calls" not in h for h in data["handoffs"]))
@@ -11710,7 +11710,9 @@ class HandoffReasonsPullPushTest(unittest.TestCase):
 
         commands = self._edit_and_push(drop)
         self.assertEqual(
-            sorted(c.handoff_reason_delete.id for c in commands if c.type == "handoff_reason_delete"),
+            sorted(
+                c.handoff_reason_delete.id for c in commands if c.type == "handoff_reason_delete"
+            ),
             ["REASON-1", "REASON-2", "REASON-3"],
         )
         (unset,) = [c for c in commands if c.type == "handoff_settings_set_transfer_message"]
@@ -11752,7 +11754,9 @@ class HandoffReasonsPullPushTest(unittest.TestCase):
         commands = self._edit_and_push(add)
         self.assertEqual([c.type for c in commands], ["handoff_create", "handoff_reason_create"])
         create = commands[1].handoff_reason_create
-        self.assertEqual(create.outcomes.call.transfer.destination_id, commands[0].handoff_create.id)
+        self.assertEqual(
+            create.outcomes.call.transfer.destination_id, commands[0].handoff_create.id
+        )
         self.assertEqual(create.outcomes.call.transfer.wording, "Hold on, {{vrbl:VAR-1}}.")
         self.assertTrue(create.outcomes.chat.HasField("not_offered"))
         self.assertFalse(create.HasField("key"))
@@ -11834,6 +11838,132 @@ class HandoffReasonsPullPushTest(unittest.TestCase):
         self.assertEqual(commands, [])
         errors = AgentStudioProject.from_file_path(self.root).validate_project()
         self.assertTrue(any("HANDOFF-GONE" in e and "not a destination" in e for e in errors))
+
+
+class OnHandoffFunctionPullPushTest(unittest.TestCase):
+    """functions/on_handoff.py through a real pull and push, against the on-handoff slot.
+
+    Each test renders a projection to files, edits the file, then dry-run pushes it back
+    against the same projection, entirely offline.
+    """
+
+    ON_HANDOFF = os.path.join("functions", "on_handoff.py")
+    CODE = "def on_handoff(conv: Conversation, reason):\n    return None\n"
+
+    def _projection(self, *, with_on_handoff: bool) -> dict:
+        special_functions = {
+            "startFunction": {
+                "id": "FUNCTION-start",
+                "name": "start_function",
+                "description": "",
+                "code": "def start_function(conv: Conversation):\n    pass\n",
+            }
+        }
+        if with_on_handoff:
+            special_functions["onHandoffFunction"] = {
+                "id": "FUNCTION-on-handoff",
+                "name": "on_handoff",
+                "description": "",
+                "code": self.CODE,
+            }
+        return {"specialFunctions": special_functions}
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        config = {"region": "dev", "account_id": "dummy", "project_id": "dummy"}
+        with open(os.path.join(self.root, "project.yaml"), "w", encoding="utf-8") as f:
+            f.write(resource_utils.dump_yaml({**config, "branch_id": "main"}))
+
+    def _pull(self, projection: dict) -> None:
+        project = AgentStudioProject.from_file_path(self.root)
+        conflicts, _ = project.pull_project(projection_json=projection, force=True)
+        self.assertEqual(conflicts, [])
+
+    def _push(self, projection: dict) -> list[Command]:
+        project = AgentStudioProject.from_file_path(self.root)
+        success, message, commands = project.push_project(projection_json=projection, dry_run=True)
+        self.assertTrue(success, message)
+        return commands
+
+    def _path(self) -> str:
+        return os.path.join(self.root, self.ON_HANDOFF)
+
+    def _write(self, code: str) -> None:
+        with open(self._path(), "w", encoding="utf-8") as f:
+            f.write(code)
+
+    def test_pull_writes_the_on_handoff_function_when_the_slot_is_set(self):
+        """The slot's code lands in functions/on_handoff.py."""
+        self._pull(self._projection(with_on_handoff=True))
+
+        with open(self._path(), encoding="utf-8") as f:
+            content = f.read()
+        self.assertIn("def on_handoff(conv: Conversation, reason):", content)
+
+    def test_pull_writes_no_file_when_the_slot_is_empty(self):
+        """A project without an on-handoff function gets no scaffold."""
+        self._pull(self._projection(with_on_handoff=False))
+
+        self.assertFalse(os.path.exists(self._path()))
+        self.assertTrue(os.path.exists(os.path.join(self.root, "functions", "start_function.py")))
+
+    def test_pull_then_push_changes_nothing(self):
+        """A pulled on-handoff function pushes back with no commands."""
+        projection = self._projection(with_on_handoff=True)
+        self._pull(projection)
+
+        self.assertEqual(self._push(projection), [])
+
+    def test_new_file_creates_the_slot(self):
+        """Adding functions/on_handoff.py creates the on-handoff function, not a global one."""
+        projection = self._projection(with_on_handoff=False)
+        self._pull(projection)
+        self._write(self.CODE)
+
+        (command,) = self._push(projection)
+
+        self.assertEqual(command.type, "create_on_handoff_function")
+        self.assertEqual(command.create_on_handoff_function.name, "on_handoff")
+        self.assertEqual(command.create_on_handoff_function.code, self.CODE)
+
+    def test_editing_the_file_updates_the_slot(self):
+        """An edit is an update on the slot's id."""
+        projection = self._projection(with_on_handoff=True)
+        self._pull(projection)
+        with open(self._path(), encoding="utf-8") as f:
+            content = f.read()
+        self._write(content.replace("return None", "return conv.say('One moment.')"))
+
+        (command,) = self._push(projection)
+
+        self.assertEqual(command.type, "update_on_handoff_function")
+        self.assertEqual(command.update_on_handoff_function.id, "FUNCTION-on-handoff")
+        self.assertIn("One moment.", command.update_on_handoff_function.code)
+
+    def test_deleting_the_file_deletes_the_slot(self):
+        """Removing the file deletes the on-handoff function and leaves start alone."""
+        projection = self._projection(with_on_handoff=True)
+        self._pull(projection)
+        os.remove(self._path())
+
+        (command,) = self._push(projection)
+
+        self.assertEqual(command.type, "delete_on_handoff_function")
+        self.assertEqual(command.delete_on_handoff_function.id, "FUNCTION-on-handoff")
+
+    def test_on_handoff_is_never_pushed_as_a_global_function(self):
+        """No create, update or delete of a regular function comes from on_handoff.py."""
+        projection = self._projection(with_on_handoff=False)
+        self._pull(projection)
+        self._write(self.CODE)
+
+        commands = self._push(projection)
+
+        self.assertFalse(
+            [c for c in commands if c.type.endswith("_function") and "on_handoff" not in c.type]
+        )
+        self.assertFalse([c for c in commands if c.type in ("create_function", "update_function")])
 
 
 if __name__ == "__main__":

@@ -87,7 +87,7 @@ There are four kinds, distinguished by where they live and what invokes them:
 | Kind | Location | Invoked by |
 |---|---|---|
 | Global | `functions/<name>.py` | `{{fn:name}}` from rules, topics, or advanced step prompts |
-| Lifecycle | `functions/start_function.py`, `functions/end_function.py` | The platform, at the start and end of the call |
+| Lifecycle | `functions/start_function.py`, `functions/end_function.py`, `functions/on_handoff.py` | The platform, at the start and end of the call, and when the agent hands off |
 | Flow transition | `flows/<flow>/functions/<name>.py` | `{{ft:name}}`, within that flow only |
 | Function step | `flows/<flow>/function_steps/<name>.py` | Reaching that step in the flow |
 
