@@ -3617,6 +3617,26 @@ class PullProjectTest(unittest.TestCase):
         self.assertEqual(runs_together, 2)
         self.assertGreater(runs_one_at_a_time, 2)
 
+    def test_pull_project_format_skips_functions_unchanged_upstream(self):
+        """A formatted pull doesn't run ruff on, or write, functions that didn't change."""
+        project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+        incoming_resources = deepcopy(project.resources)
+        topic = next(iter(incoming_resources[Topic].values()))
+        topic.content += " Edited remotely."
+        self.mock_api_handler.pull_resources.return_value = (incoming_resources, [], {})
+
+        with (
+            patch.object(resource_utils, "_preformatted", (None, {})),
+            patch.object(resource_utils.subprocess, "run", wraps=subprocess.run) as run,
+        ):
+            files_with_conflicts, _ = project.pull_project(force=False, format=True)
+
+        self.assertEqual(files_with_conflicts, [])
+        self.assertEqual(run.call_count, 0)
+        saved_paths = [call.args[1] for call in self.mock_save_to_file.call_args_list]
+        self.assertFalse([path for path in saved_paths if path.endswith(".py")], saved_paths)
+        self.assertIn(topic.get_path(TEST_DIR), saved_paths)
+
     def test_pull_project_added_locally_and_remote_different(self):
         """Test pulling when a resource was added locally and exists remotely"""
         project_data = deepcopy(PROJECT_DATA)

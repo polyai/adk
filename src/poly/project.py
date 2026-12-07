@@ -1611,6 +1611,11 @@ class AgentStudioProject:
                     library=self.library,
                 )
 
+                # Unchanged upstream, so the merge would give back the local file as it is,
+                # formatted or not, and nothing would be written.
+                if incoming_content == original_content and local_file_path == file_path:
+                    continue
+
                 # If formatting is requested, format the original and incoming contents
                 if format:
                     incoming_content = resource_type.format_resource(
@@ -1694,33 +1699,41 @@ class AgentStudioProject:
     ) -> list[str]:
         """Return the code a formatted pull runs through ruff.
 
-        For each resource formatted with ruff, that is the incoming version and, unless the pull
-        is forced, the original and local versions merged with it.
+        For each resource formatted with ruff, that is the incoming version it saves when the
+        pull is forced or the resource isn't loaded. Otherwise it is the incoming, original and
+        local versions it merges, for resources that changed upstream.
         """
         codes = []
         for resource_type, incoming in incoming_resources.items():
             if not resource_type.formats_with_ruff:
                 continue
             originals = original_resources.get(resource_type) or {}
+            saved_directly = force or (
+                self._not_loaded_resources is not None
+                and resource_type in self._not_loaded_resources
+            )
             for resource_id, incoming_resource in incoming.items():
-                codes.append(
-                    incoming_resource.to_pretty(
-                        resource_name=incoming_resource.name,
-                        resource_mappings=incoming_resource_mappings,
-                        library=self.library,
-                    )
+                incoming_code = incoming_resource.to_pretty(
+                    resource_name=incoming_resource.name,
+                    resource_mappings=incoming_resource_mappings,
+                    library=self.library,
                 )
-                if force:
+                if saved_directly:
+                    codes.append(incoming_code)
                     continue
                 original_resource = originals.get(resource_id)
+                original_code = ""
                 if original_resource is not None:
-                    codes.append(
-                        original_resource.to_pretty(
-                            resource_name=original_resource.name,
-                            resource_mappings=original_resource_mappings,
-                            library=self.library,
-                        )
+                    original_code = original_resource.to_pretty(
+                        resource_name=original_resource.name,
+                        resource_mappings=original_resource_mappings,
+                        library=self.library,
                     )
+                if original_code == incoming_code:
+                    continue  # Unchanged upstream, so the merge doesn't format it
+                codes.append(incoming_code)
+                if original_code:
+                    codes.append(original_code)
                 try:
                     local_resource, _ = self._read_pulled_resource_locally(
                         incoming_resource, original_resource, incoming_resource_mappings
