@@ -11,6 +11,7 @@ import json
 import os
 import shutil
 import tempfile
+import threading
 import unittest
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
@@ -87,6 +88,7 @@ from poly.tests.testing_utils import (
     mock_read_from_file,
 )
 from poly.utils import merge_strings
+from poly.utils.locked_file import open_locked
 
 DIR = os.path.dirname(os.path.abspath(__file__))
 TEST_PROJECT_DIR = os.path.join(DIR, "test_projects")
@@ -4530,7 +4532,6 @@ class ResolveTestsTest(unittest.TestCase):
             self.project.resolve_tests(files=["no_such_test.yaml"])
 
 
-
 class RefreshLibraryTest(unittest.TestCase):
     """Tests for AgentStudioProject.refresh_library: when the project refetches its library."""
 
@@ -4636,7 +4637,6 @@ class RefreshLibraryTest(unittest.TestCase):
         self.assertEqual(reloaded.library, self.project.library)
 
 
-
 class ValidateEndToEndVoiceModelTest(unittest.TestCase):
     """validate_resources gives asr_settings.yaml the voice language model to check against."""
 
@@ -4667,6 +4667,7 @@ class ValidateEndToEndVoiceModelTest(unittest.TestCase):
         )
 
         self.assertEqual(errors, [])
+
 
 class FetchProjectTest(unittest.TestCase):
     """Tests for the fetch_project method."""
@@ -5971,6 +5972,23 @@ class BranchNamesTest(unittest.TestCase):
         self.assertEqual(after.pop("branch_names"), {"main": "main", "branch-abc": "my-feature"})
         before.pop("branch_names")
         self.assertEqual(after, before)
+
+    def test_saving_names_waits_for_another_save_and_keeps_it(self):
+        """A pull saving while names are saved must not be overwritten by the older copy."""
+        self.project.branch_names = {"branch-abc": "my-feature"}
+        pulled = {**self._saved_status(), "project_name": "saved by a pull"}
+        with open_locked(os.path.join(self.root, STATUS_FILE)) as f:
+            saver = threading.Thread(target=self.project._save_branch_names)
+            saver.start()
+            saver.join(0.2)
+            self.assertTrue(saver.is_alive())
+            f.write(base64.b64encode(json.dumps(pulled).encode("utf-8")))
+            f.truncate()
+        saver.join(15)
+
+        saved = self._saved_status()
+        self.assertEqual(saved["project_name"], "saved by a pull")
+        self.assertEqual(saved["branch_names"], {"branch-abc": "my-feature"})
 
     def test_names_survive_reloading_the_project(self):
         self.project.get_branches()
@@ -11765,7 +11783,9 @@ class HandoffReasonsPullPushTest(unittest.TestCase):
         )
         self.assertEqual(data["reasons"][1]["call"], {"transfer_to": "Front desk"})
         self.assertEqual(data["reasons"][1]["chat"], "not_offered")
-        self.assertEqual(data["reasons"][2]["call"], {"message": "Open 9 to 5, {{vrbl:caller_name}}."})
+        self.assertEqual(
+            data["reasons"][2]["call"], {"message": "Open 9 to 5, {{vrbl:caller_name}}."}
+        )
         self.assertNotIn("chat", data["reasons"][2])
         self.assertEqual(data["transfer_message"], {"call": "One moment, {{vrbl:caller_name}}."})
 
@@ -11780,9 +11800,7 @@ class HandoffReasonsPullPushTest(unittest.TestCase):
         """No reasons and no message on the platform means neither section in the file."""
         del self.projection["handoff"]["reasons"]
         del self.projection["handoff"]["settings"]
-        self.projection["handoff"]["handoffs"]["entities"]["HANDOFF-2"].pop(
-            "skipTestCallTransfers"
-        )
+        self.projection["handoff"]["handoffs"]["entities"]["HANDOFF-2"].pop("skipTestCallTransfers")
         data = self._pull()
         self.assertEqual(list(data), ["handoffs"])
         self.assertTrue(all("transfer_test_calls" not in h for h in data["handoffs"]))
@@ -11796,7 +11814,9 @@ class HandoffReasonsPullPushTest(unittest.TestCase):
 
         commands = self._edit_and_push(drop)
         self.assertEqual(
-            sorted(c.handoff_reason_delete.id for c in commands if c.type == "handoff_reason_delete"),
+            sorted(
+                c.handoff_reason_delete.id for c in commands if c.type == "handoff_reason_delete"
+            ),
             ["REASON-1", "REASON-2", "REASON-3"],
         )
         (unset,) = [c for c in commands if c.type == "handoff_settings_set_transfer_message"]
@@ -11838,7 +11858,9 @@ class HandoffReasonsPullPushTest(unittest.TestCase):
         commands = self._edit_and_push(add)
         self.assertEqual([c.type for c in commands], ["handoff_create", "handoff_reason_create"])
         create = commands[1].handoff_reason_create
-        self.assertEqual(create.outcomes.call.transfer.destination_id, commands[0].handoff_create.id)
+        self.assertEqual(
+            create.outcomes.call.transfer.destination_id, commands[0].handoff_create.id
+        )
         self.assertEqual(create.outcomes.call.transfer.wording, "Hold on, {{vrbl:VAR-1}}.")
         self.assertTrue(create.outcomes.chat.HasField("not_offered"))
         self.assertFalse(create.HasField("key"))

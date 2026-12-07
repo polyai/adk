@@ -858,15 +858,18 @@ class AgentStudioProject:
 
         Unlike save_config, this doesn't write the in-memory resources or change the
         last pulled time, so it's safe to call from a read in the middle of any operation.
+        The read and the write happen under one lock, so another command's save can't land
+        between them and be overwritten.
         """
         status_file_path = os.path.join(self.root_path, STATUS_FILE)
         if not os.path.exists(status_file_path):
             return
-        with open(status_file_path, "rb") as f:
+        with open_locked(status_file_path) as f:
             status_dict = json.loads(base64.b64decode(f.read()).decode("utf-8"))
-        status_dict["branch_names"] = self.branch_names
-        with open(status_file_path, "wb") as f:
+            status_dict["branch_names"] = self.branch_names
+            f.seek(0)
             f.write(base64.b64encode(json.dumps(status_dict).encode("utf-8")))
+            f.truncate()
 
     def load_project(
         self,
