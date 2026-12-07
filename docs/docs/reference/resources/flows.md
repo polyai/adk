@@ -97,7 +97,7 @@ Each flow includes a `flow_config.yaml` file that defines the flow itself.
 | Field | Required | Description |
 |---|---|---|
 | `name` | No | Human-readable flow name |
-| `description` | Yes | What the flow does |
+| `description` | No | What the flow does. Can be empty. |
 | `start_step` | Yes | The step to enter when the flow starts |
 
 ### Example
@@ -161,9 +161,10 @@ A condition can:
 
 | Field | Description |
 |---|---|
+| `name` | Label for the condition, 1 to 50 characters and unique within the step |
 | `condition_type` | `step_condition` or `exit_flow_condition` |
 | `description` | When this condition applies |
-| `child_step` | Next step, only for `step_condition` |
+| `child_step` | Next step in the same flow, only for `step_condition` |
 | `required_entities` | Entities that must be collected before the condition can trigger |
 
 ### `child_step` rules
@@ -223,12 +224,18 @@ Steps can also define DTMF behavior, including:
 
 ### ASR override
 
-Override the speech recognition provider or model for this step.
+Override the speech recognition model for this step.
 
 | Field | Description |
 |---|---|
-| `provider` | ASR provider to use for this step |
-| `model` | ASR model to use for this step |
+| `name` | Model to use, by the name [`poly library asr`](../cli/library.md#poly-library-asr) lists |
+
+~~~yaml
+asr:
+  name: Deepgram Nova 3
+~~~
+
+`poly pull` writes the `provider` and `model` IDs Agent Studio stores, instead of a name, when there's no saved list for the region, the list doesn't have the model, or more than one model in the list has its name. The IDs keep working.
 
 ### VAD
 
@@ -259,14 +266,16 @@ Override the model or its reasoning effort for a single step.
 
 | Field | Description |
 |---|---|
-| `provider_model_id` | Model to use for this step |
+| `name` | Model to use, by the name [`poly library llm`](../cli/library.md#poly-library-llm) lists |
 | `reasoning_effort` | One of `unspecified`, `minimal`, `low`, `medium`, `high`, `auto` |
 
 ~~~yaml
 llm:
-  provider_model_id: <model-id>
+  name: PolyAI Raven 3.5
   reasoning_effort: high
 ~~~
+
+`poly pull` writes the `provider_model_id` Agent Studio stores, instead of a name, when there's no saved list for the region, the list doesn't have the model, or more than one model in the list has its name. The ID keeps working.
 
 Raising reasoning effort on a step that has to weigh several conditions can improve reliability; lowering it on a simple collection step reduces latency.
 
@@ -384,8 +393,14 @@ Logic reused across flows is usually better placed in global functions.
 
 ## Validation
 
+- A step `name` must be unique within its flow, across step types.
+- A condition `name` must be 1 to 50 characters and unique within its step.
+- A condition's `child_step` must be a step in the same flow.
 - `inter_digit_timeout` and `max_digits` (DTMF configuration) cannot be negative.
 - `vad_start` and `vad_end` (VAD) must be finite and non-negative — `poly validate` rejects a negative or infinite value.
+- A model `name` in an `asr` or `llm` override must be in the region's list, which [`poly library`](../cli/library.md) shows, and only one model in the list may have it. With no saved list, `poly validate` and `poly push` refuse the name and say to run `poly library refresh`.
+- An override gives either a `name` or the model's IDs, not both.
+- IDs that aren't in the list only warn, since the list leaves out deprecated and internal models that can still be used.
 
 ## Best practices
 

@@ -12,12 +12,23 @@ import json
 import logging
 import os
 import sys
-from typing import Any, Optional
+from argparse import ArgumentParser
+from typing import TYPE_CHECKING, Any, Optional
 
-from poly.constants import REGION_NAMES
+from poly.constants import (
+    DATA_CHANNELS,
+    DATA_CLIENT_ENVS,
+    DATA_LIST_OPS,
+    DATA_RATE_LIMIT_PER_MINUTE,
+    REGION_NAMES,
+)
 from poly.handlers.interface import REGIONS
 from poly.output.json_output import json_print
 from poly.project import PROJECT_CONFIG_FILE, STATUS_FILE, AgentStudioProject
+from poly.utils.locked_file import read_locked
+
+if TYPE_CHECKING:
+    from poly.handlers.platform_api import PlatformAPIError
 
 logger = logging.getLogger(__name__)
 
@@ -80,10 +91,7 @@ def read_project_config(base_path: str) -> AgentStudioProject | None:
     # If not, read all info from status file
     status_path = os.path.join(base_path, STATUS_FILE)
     if os.path.exists(status_path):
-        with open(status_path, "rb") as f:
-            encoded_config_data = f.read()
-
-        json_bytes = base64.b64decode(encoded_config_data)
+        json_bytes = base64.b64decode(read_locked(status_path))
         config_data = json.loads(json_bytes.decode("utf-8"))
         return AgentStudioProject.from_dict(config_data, root_path=base_path)
 
@@ -92,6 +100,17 @@ def read_project_config(base_path: str) -> AgentStudioProject | None:
         return None
     # Recurse into parent directory
     return read_project_config(parent_path)
+
+
+def fail(message: str, output_json: bool) -> None:
+    """Report an error in the requested format and exit with status 1."""
+    from poly.output.console import error
+
+    if output_json:
+        json_print({"success": False, "error": message})
+    else:
+        error(message)
+    sys.exit(1)
 
 
 def load_project(base_path: str, output_json: bool = False) -> AgentStudioProject:
@@ -180,7 +199,6 @@ def compute_diff(
     If both are specified, compares the two remote versions.
     If only after is specified, compares against the previous version.
     """
-    from poly.output.console import error
 
     project = load_project(base_path, output_json=output_json)
     files = [os.path.abspath(os.path.join(os.getcwd(), file)) for file in files or []]
@@ -195,25 +213,25 @@ def compute_diff(
         if after in deployment_hashes:
             after = deployment_hashes[after]
         if not versions:
-            error("No versions found.")
-            return
+            fail("No versions found.", output_json)
         version_idx = next(
             (i for i, v in enumerate(versions) if (v.get("version_hash") or "")[:9] == after[:9]),
             None,
         )
         if version_idx is None:
-            error(f"Version hash '{after}' not found.")
-            return None
+            fail(f"Version hash '{after}' not found.", output_json)
         if version_idx == len(versions) - 1:
-            error("No previous version found.")
-            return None
+            fail("No previous version found.", output_json)
         previous_version_idx = version_idx + 1
         before = (versions[previous_version_idx].get("version_hash") or "")[:9]
 
     if not after:
         after = "local"
 
-    return project.diff_remote_named_versions(before_name=before, after_name=after)
+    try:
+        return project.diff_remote_named_versions(before_name=before, after_name=after)
+    except ValueError as e:
+        fail(str(e), output_json)
 
 
 def parse_from_projection_json(
@@ -429,19 +447,38 @@ def require_experiments_enabled(project: AgentStudioProject, output_json: bool =
         sys.exit(1)
 
 
+def require_outbound_campaigns_enabled(
+    project: AgentStudioProject, output_json: bool = False, campaign: Optional[str] = None
+) -> None:
+    """Exit with an error if outbound campaigns aren't turned on for the project.
+
+    Args:
+        project: The loaded project.
+        output_json: If True, output JSON and exit on failure.
+        campaign: The campaign the command was given, added to the JSON error.
+    """
+    from poly.output.console import error
+
+    if not project.outbound_campaigns_enabled:
+        msg = "Outbound campaigns aren't turned on for this project."
+        if output_json:
+            json_print(
+                {"success": False, "error": msg, **({"campaign": campaign} if campaign else {})}
+            )
+        else:
+            error(msg)
+        sys.exit(1)
+
+
 def get_package_version() -> str:
     """Get the version of the polyai-adk package installed in the current environment.
 
     Returns:
         The version string of the package.
     """
-    from importlib.metadata import version
+    from poly.version import __version__
 
-    try:
-        _version = version(PACKAGE_NAME)
-    except Exception:
-        _version = "unknown"
-    return _version
+    return __version__
 
 
 def get_latest_version(timeout: float = PYPI_TIMEOUT_SECONDS) -> str:
@@ -510,3 +547,149 @@ def is_newer_version(candidate: str, current: str) -> bool:
         return Version(candidate) > Version(current)
     except InvalidVersion:
         return False
+
+
+def coerce_filter_value(raw: str) -> Any:
+    """Turn a command-line token into the JSON type the Data API expects."""
+    lowered = raw.lower()
+    if lowered in ("true", "false"):
+        return lowered == "true"
+    try:
+        return int(raw)
+    except ValueError:
+        pass
+    try:
+        return float(raw)
+    except ValueError:
+        return raw
+
+
+def filter_flags_to_filters(flags: Optional[list[list[str]]]) -> list[dict]:
+    """Map repeated ``--filter METRIC OP VALUE`` triples onto Data API filter dicts.
+
+    ``in`` and ``ex`` take a comma-separated list; the others take one value.
+    The project validates the operator.
+    """
+    filters = []
+    for metric, op, value in flags or []:
+        op = op.lower()
+        if op in DATA_LIST_OPS:
+            coerced: Any = [coerce_filter_value(v.strip()) for v in value.split(",") if v.strip()]
+        else:
+            coerced = coerce_filter_value(value)
+        filters.append({"metric": metric, "op": op, "value": coerced})
+    return filters
+
+
+def having_flags_to_having(flags: Optional[list[list[str]]]) -> list[dict]:
+    """Map repeated ``--having AGG OP VALUE`` triples onto Data API threshold dicts."""
+    return [{"field": field, "op": op, "value": value} for field, op, value in flags or []]
+
+
+def sort_flag_to_sort(value: Optional[str]) -> Optional[dict]:
+    """Map ``FIELD`` or ``FIELD:asc|desc`` onto a Data API sort dict."""
+    if not value:
+        return None
+    field, _, order = value.partition(":")
+    return {"field": field, "order": order or "asc"}
+
+
+def add_window_arguments(parser: ArgumentParser, default_help: str) -> None:
+    """Add ``--from``/``--to`` to a Data API read command."""
+    parser.add_argument(
+        "--from",
+        dest="from_dt",
+        type=str,
+        default=None,
+        metavar="DATE",
+        help=f"Inclusive start, YYYY-MM-DD or ISO datetime. {default_help}",
+    )
+    parser.add_argument(
+        "--to",
+        dest="to_dt",
+        type=str,
+        default=None,
+        metavar="DATE",
+        help="Exclusive end, YYYY-MM-DD (whole day included) or ISO datetime.",
+    )
+
+
+def add_cohort_arguments(parser: ArgumentParser, *, deployments: bool = True) -> None:
+    """Add the channel/environment/deployment/variant restrictors."""
+    parser.add_argument(
+        "--channel",
+        action="append",
+        choices=DATA_CHANNELS,
+        default=None,
+        help="Restrict to a channel. Repeatable.",
+    )
+    parser.add_argument(
+        "--env",
+        action="append",
+        choices=DATA_CLIENT_ENVS,
+        default=None,
+        help="Restrict to an environment (pre-release is Staging). Repeatable.",
+    )
+    if deployments:
+        parser.add_argument(
+            "--deployment",
+            action="append",
+            default=None,
+            metavar="ID",
+            help="Restrict to a deployment ID. Repeatable.",
+        )
+        parser.add_argument(
+            "--variant",
+            action="append",
+            default=None,
+            metavar="ID",
+            help="Restrict to a variant ID. Repeatable.",
+        )
+
+
+def describe_data_api_error(e: "PlatformAPIError", *, needs_pii: bool = False) -> str:
+    """Explain a Data API HTTP error in the caller's terms.
+
+    Args:
+        e: The error the Data API call raised.
+        needs_pii: True for routes that require the PII read permission outright
+            (transcripts), so a 403 names that permission.
+    """
+    response = e.response
+    status = response.status_code if response is not None else None
+    detail = ""
+    if response is not None:
+        try:
+            payload = response.json()
+        except ValueError:
+            payload = None
+        if isinstance(payload, dict):
+            detail = payload.get("detail") or payload.get("message") or ""
+        elif payload is not None:
+            detail = payload
+        else:
+            detail = response.text.strip()[:200]
+        if isinstance(detail, list):
+            detail = "; ".join(
+                str(d.get("msg", d)) if isinstance(d, dict) else str(d) for d in detail
+            )
+        elif not isinstance(detail, str):
+            detail = json.dumps(detail)
+    if status == 400:
+        return f"The Data API rejected the request: {detail or 'validation error'}."
+    if status == 401:
+        return "The API key for this region is missing or invalid. Run `poly apikey`."
+    if status == 403:
+        if needs_pii:
+            return "Your API key needs PII read permission on this project."
+        return "Your API key does not have permission for this project or account."
+    if status == 404:
+        return detail or "Not found, or the key cannot access this account."
+    if status == 422:
+        return f"Unsupported filter: {detail or 'see --help for valid operators'}."
+    if status == 429:
+        return (
+            f"Rate limited: the Data API allows {DATA_RATE_LIMIT_PER_MINUTE} requests "
+            "per minute per key. Wait a minute and retry."
+        )
+    return f"Request failed ({status}): {detail or str(e)}"

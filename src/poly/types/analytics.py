@@ -10,7 +10,7 @@ from dataclasses import dataclass
 @dataclass
 class APIRequestMetadata:
     url: str
-    method: str
+    method: str | None
     response_time: float
     status_code: int
     error: dict = ...

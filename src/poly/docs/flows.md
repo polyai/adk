@@ -28,7 +28,7 @@ Information about the flow.
 
 Fields:
 - **name**: Human-readable flow name
-- **description** (required): What this flow does
+- **description**: What this flow does. Can be empty.
 - **start_step** (required): Name of the step to enter when the flow is triggered. Must match a real step name.
 
 Example:
@@ -40,6 +40,8 @@ start_step: Collect Details
 
 ## Flow Steps
 A step represents the agent's current position in the flow. There are 3 types of steps: default steps (no code), advanced steps, and function steps.
+
+A step name must be unique within its flow, across step types.
 
 ### Default Steps (`steps/*.yaml`)
 These steps use only LLM logic to process data and transition to other steps. They can define conditions for how to do this.
@@ -59,9 +61,10 @@ Fields:
 These define how the agent can transition out of one default node. They can transition to any other node and also be made to exit the flow.
 
 Example:
+- **name**: Label for the condition; 1 to 50 characters, unique within the step
 - **condition_type**: `step_condition` (go to another step) or `exit_flow_condition` (exit flow)
 - **description**: When this condition applies
-- **child_step**: Next step - **only for step_condition**; omit for exit_flow_condition
+- **child_step**: Next step in the same flow - **only for step_condition**; omit for exit_flow_condition
 - **required_entities**: Entities that must be collected before this condition can trigger
 
 **child_step rules:**
@@ -96,15 +99,14 @@ dtmf_config:
   max_digits: 4
   end_key: '#'
 asr:
-  provider: deepgram
-  model: nova-3
+  name: Deepgram Nova 3
 vad:
   vad_start: 0.2
   vad_end: 0.8
 barge_in:
   is_enabled: false
 llm:
-  provider_model_id: polywhirl-3-5
+  name: PolyAI Raven 3.5
   reasoning_effort: medium
 prompt: Please read out your card number.
 ```
@@ -122,8 +124,8 @@ prompt: Please read out your card number.
   - **end_key** (str) When this key is pressed, end collection
   - **collect_while_agent_speaking** (bool) Allow collection during the agent's speech
   - **is_pii** (bool) Does user input count as PII
-- **asr**: Speech recognition provider override
-  - **provider** (str), **model** (str)
+- **asr**: Speech recognition model override
+  - **name** (str) The model's name, as `poly library asr` lists it
 - **vad**: Voice activity detection override
   - **provider** (str)
   - **vad_start** / **vad_end** (float) Seconds. Must be zero or greater
@@ -131,8 +133,14 @@ prompt: Please read out your card number.
 - **barge_in**: Whether the caller can interrupt the agent
   - **is_enabled** (bool)
 - **llm**: Model override for the turn
-  - **provider_model_id** (str)
+  - **name** (str) The model's name, as `poly library llm` lists it
   - **reasoning_effort** (str) One of `unspecified`, `minimal`, `low`, `medium`, `high`, `auto`
+
+A model name must be in the region's list, and only one model in the list may have it, or
+`poly validate` fails. With no saved list, run `poly library refresh` first. A model is pulled
+as the IDs Agent Studio stores (`provider` and `model` for `asr`, `provider_model_id` for `llm`)
+when there's no saved list, the list doesn't have it, or more than one model has its name. The
+IDs keep working.
 
 #### Removing settings
 

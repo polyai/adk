@@ -9,24 +9,48 @@ import json
 import logging
 import os
 import shutil
+import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field, fields
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from enum import Enum
 from functools import cached_property
+from http import HTTPStatus
 from pathlib import PurePath
 from typing import Any, Optional, TypeAlias
+from zoneinfo import ZoneInfo
 
 from google.protobuf.message import Message
 
 import poly.resources.resource_utils as resource_utils
 import poly.utils as utils
 from poly.call.session import CallSession
+from poly.constants import (
+    DATA_AGGS,
+    DATA_CHANNELS,
+    DATA_CLIENT_ENVS,
+    DATA_CONVERSATION_FILTER_OPS,
+    DATA_CONVERSATION_SORT_FIELDS,
+    DATA_FILTER_OPS,
+    DATA_GROUP_BY,
+    DATA_HAVING_OPS,
+    DATA_INTERVALS,
+    DATA_LIST_OPS,
+    DATA_MAX_LIMIT,
+    DATA_MAX_OFFSET,
+    DATA_TRANSCRIPT_MAX_CONTEXT_TURNS,
+    DATA_TRANSCRIPT_QUERY_MAX_CHARS,
+    DATA_TRANSCRIPT_QUERY_MIN_CHARS,
+    POLY_SCORE_VERSIONS,
+)
+from poly.handlers.campaigns import CampaignHandler
 from poly.handlers.interface import (
     AgentStudioInterface,
 )
+from poly.handlers.platform_api import PlatformAPIError
 from poly.handlers.sdk import SourcererAPIError
+from poly.library import Library
 from poly.migration_utils import (
     MigrationFlag,
     get_all_migration_flags,
@@ -34,6 +58,7 @@ from poly.migration_utils import (
     run_migrations,
 )
 from poly.resources import (
+    AsrSettings,
     BaseFlowStep,
     ChildTopic,
     Document,
@@ -43,6 +68,8 @@ from poly.resources import (
     FunctionStep,
     MCPServer,
     MultiResourceYamlResource,
+    OutboundCampaign,
+    OutboundCampaignNode,
     Pronunciation,
     Resource,
     ResourceMap,
@@ -52,6 +79,11 @@ from poly.resources import (
     TestCase,
     Topic,
 )
+from poly.resources.channel_settings import VoiceLLMSettings
+from poly.resources.outbound_campaign import (
+    campaign_folder_of,
+    route_targets,
+)
 from poly.resources.resource import (
     RESOURCE_CLASS_TO_NAME,
     RESOURCE_NAME_TO_CLASS,
@@ -60,6 +92,8 @@ from poly.resources.resource import (
 )
 from poly.utils import prepush
 from poly.utils.commands import queue_set_default_commands
+from poly.utils.locked_file import open_locked, read_locked
+from poly.version import __version__ as ADK_VERSION
 
 logger = logging.getLogger(__name__)
 
@@ -70,8 +104,50 @@ STATUS_FILE = os.path.join("_gen", ".agent_studio_config")
 DECORATORS = ["func_parameter", "func_description", "func_latency_control"]
 MAX_TEST_RUN_NAME_LENGTH = 120
 
+AB_TEST_ACTIVE = "AB_TEST_ACTIVE"
+
 DiscoveredResourcePaths: TypeAlias = dict[ResourceType, list[str]]
 ResourceUpdatePair: TypeAlias = tuple[ResourceMap, ResourceMap]
+
+
+TEST_CONTACT_KEYS = frozenset({"phone", "firstName", "lastName", "externalId", "metadata"})
+
+
+@dataclass
+class SecretUpdate:
+    """Account secret metadata and requested edits, without stored or pending values."""
+
+    name: str
+    existing: Optional[dict]
+    value_type: str
+    description: Optional[str]
+    access: list[str]
+    access_requested: bool
+    delete_keys: list[str]
+
+    @property
+    def type_changed(self) -> bool:
+        return self.existing is not None and self.value_type != self.existing["value_type"]
+
+    @property
+    def patches_keys(self) -> bool:
+        return (
+            self.existing is not None and not self.type_changed and self.value_type == "key-value"
+        )
+
+    def validate_remaining_keys(self, values: Optional[dict[str, Optional[str]]] = None) -> None:
+        """Reject a key edit that would leave a known key set empty."""
+        keys = (self.existing or {}).get("keys")
+        if not isinstance(keys, list):
+            return
+        remaining = set(keys).difference(self.delete_keys)
+        for key, value in (values or {}).items():
+            if value is None:
+                remaining.discard(key)
+            else:
+                remaining.add(key)
+        if not remaining:
+            raise ValueError("A key-value secret must retain at least one key.")
 
 
 @dataclass
@@ -103,9 +179,262 @@ class DeploymentMode(Enum):
     RELEASES_BRANCHES = "releases_branches"
 
 
+def _active_experiment_message(acknowledged: bool) -> str:
+    """Explain an AB_TEST_ACTIVE merge rejection and how to get past it."""
+    if acknowledged:
+        # The platform only honours the acknowledgement for projects with it enabled.
+        return (
+            "An experiment is running, and this project does not allow merging into main "
+            "during an experiment. End the experiment before merging."
+        )
+    return (
+        "An experiment is running. Merging into main changes the live version it compares "
+        "against, which may affect its result. To merge anyway, re-run with "
+        "--acknowledge-experiment (acknowledge_active_experiment=True), or end the experiment."
+    )
+
+
 def _non_empty_types(resources: ResourceMap) -> ResourceMap:
     """Return resources without the types that have none."""
     return {resource_type: typed for resource_type, typed in resources.items() if typed}
+
+
+POLY_SCORE_DEFAULT_DAYS = 7
+
+
+def _zone(timezone: Optional[str]) -> Optional[ZoneInfo]:
+    """The ``ZoneInfo`` for an IANA timezone name, or ``None`` when none is given.
+
+    Raises:
+        ValueError: If the name is not a known timezone.
+    """
+    if timezone is None:
+        return None
+    try:
+        return ZoneInfo(timezone)
+    except (KeyError, ValueError, OSError) as e:
+        raise ValueError(
+            f"Unknown timezone {timezone!r}. Use an IANA name such as Europe/London."
+        ) from e
+
+
+def _window_bound(value: str, zone: Optional[ZoneInfo], *, exclusive_end: bool = False) -> str:
+    """Normalise a ``from``/``to`` bound into an ISO 8601 string for the Data API.
+
+    Accepts a date (``2026-09-01``) or a datetime (``2026-09-01T09:30``, with or
+    without an offset). A bare date for an exclusive end bound rolls to the next
+    midnight so ``to="2026-09-30"`` includes the whole of the 30th.
+
+    A bound with no offset is local time in ``zone`` and is sent with that
+    offset. The Data API applies ``timezone`` to such bounds only on hourly
+    and daily queries, so sending the offset is what makes a window cover the
+    same conversations whatever the interval.
+
+    Raises:
+        ValueError: If the value is not a date or datetime.
+    """
+    text = str(value).strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError as e:
+        raise ValueError(f"Invalid date {value!r}. Use YYYY-MM-DD or an ISO 8601 datetime.") from e
+    if exclusive_end and len(text) == 10:
+        parsed = parsed + timedelta(days=1)
+    if parsed.tzinfo is None and zone is not None:
+        parsed = parsed.replace(tzinfo=zone)
+    return parsed.isoformat()
+
+
+def _check_paging(limit: int, offset: int) -> None:
+    """Raise ``ValueError`` if ``limit`` or ``offset`` is outside the Data API's bounds."""
+    if not 1 <= limit <= DATA_MAX_LIMIT:
+        raise ValueError(f"Limit must be between 1 and {DATA_MAX_LIMIT}. Got {limit}.")
+    if not 0 <= offset <= DATA_MAX_OFFSET:
+        raise ValueError(f"Offset must be between 0 and {DATA_MAX_OFFSET}. Got {offset}.")
+
+
+def _check_filters(filters: Optional[list[dict]], allowed_ops: list[str]) -> list[dict]:
+    """Normalise filter dicts and raise ``ValueError`` on an operator the route rejects."""
+    checked = []
+    for item in filters or []:
+        op = str(item.get("op", "")).lower()
+        if op not in allowed_ops:
+            raise ValueError(
+                f"Unknown filter operator {item.get('op')!r}. Use one of: {', '.join(allowed_ops)}."
+            )
+        if op in DATA_LIST_OPS and not isinstance(item.get("value"), list):
+            raise ValueError(f"Filter operator {op!r} takes a list of values.")
+        if not item.get("metric"):
+            raise ValueError("Each filter needs a metric name.")
+        checked.append({"metric": item["metric"], "op": op, "value": item.get("value")})
+    return checked
+
+
+def _check_sort(sort: Optional[dict], allowed_fields: Optional[list[str]] = None) -> Optional[dict]:
+    """Normalise a sort dict and raise ``ValueError`` on a bad field or order."""
+    if not sort:
+        return None
+    order = str(sort.get("order") or "asc").lower()
+    if order not in ("asc", "desc"):
+        raise ValueError(f"Sort order must be 'asc' or 'desc'. Got {sort.get('order')!r}.")
+    field = sort.get("field")
+    if not field:
+        raise ValueError("Sort needs a field.")
+    if allowed_fields is not None and field not in allowed_fields:
+        raise ValueError(f"Sort field must be one of: {', '.join(allowed_fields)}. Got {field!r}.")
+    return {"field": field, "order": order}
+
+
+def _bucket_window(
+    from_dt: Optional[str],
+    to_dt: Optional[str],
+    interval: Optional[str],
+    timezone: Optional[str] = None,
+) -> tuple[Optional[str], Optional[str], bool]:
+    """Normalise a window and widen it to whole weekly or monthly buckets.
+
+    Bounds with no offset are read in ``timezone`` when one is given, except
+    for weekly and monthly buckets: those are UTC whatever the timezone, so
+    their bounds stay UTC dates too. Reading them in the zone would move a
+    bound across a bucket boundary and widen the window by a whole bucket.
+
+    Weekly and monthly buckets are whole calendar weeks (Monday, UTC) and
+    months, and the Data API keeps a bucket only when the bucket's start is
+    inside the window. A window that cuts through a bucket would lose its
+    first bucket and over-count its last, so the start moves back to the
+    bucket boundary and a past end moves forward to the next one. An end that
+    has not happened yet is left alone: nothing lies beyond it.
+
+    Returns:
+        The ``from`` and ``to`` bounds as ISO 8601 strings (``None`` when not
+        given) and whether either bound moved.
+
+    Raises:
+        ValueError: If a bound is not a date or datetime, or the timezone is unknown.
+    """
+    zone = _zone(timezone)
+    if interval in ("weekly", "monthly"):
+        zone = None
+    start = _window_bound(from_dt, zone) if from_dt else None
+    end = _window_bound(to_dt, zone, exclusive_end=True) if to_dt else None
+    if interval not in ("weekly", "monthly"):
+        return start, end, False
+
+    def floor(moment: datetime) -> datetime:
+        midnight = moment.replace(hour=0, minute=0, second=0, microsecond=0)
+        if interval == "weekly":
+            return midnight - timedelta(days=midnight.weekday())
+        return midnight.replace(day=1)
+
+    def as_utc(text: str) -> datetime:
+        moment = datetime.fromisoformat(text)
+        return moment.astimezone(UTC) if moment.tzinfo else moment
+
+    snapped_start, snapped_end = start, end
+    if start:
+        snapped_start = floor(as_utc(start)).isoformat()
+    if end:
+        moment = as_utc(end)
+        now = datetime.now(UTC) if moment.tzinfo else datetime.now(UTC).replace(tzinfo=None)
+        if moment < now and floor(moment) != moment:
+            following = floor(moment) + timedelta(days=7 if interval == "weekly" else 32)
+            snapped_end = floor(following).isoformat()
+    widened = (snapped_start, snapped_end) != (start, end)
+    if not widened:
+        return start, end, False
+    return snapped_start, snapped_end, True
+
+
+def _check_choices(name: str, values: Optional[list[str]], allowed: list[str]) -> None:
+    """Raise ``ValueError`` if any of ``values`` is not in ``allowed``."""
+    for value in values or []:
+        if value not in allowed:
+            raise ValueError(f"{name} must be one of: {', '.join(allowed)}. Got {value!r}.")
+
+
+def _build_metric_query(
+    metric: str,
+    aggs: Optional[list[str]],
+    *,
+    from_dt: Optional[str] = None,
+    to_dt: Optional[str] = None,
+    interval: Optional[str] = None,
+    timezone: Optional[str] = None,
+    group_by: Optional[list[str]] = None,
+    channel: Optional[list[str]] = None,
+    client_env: Optional[list[str]] = None,
+    deployment_id: Optional[list[str]] = None,
+    variant_id: Optional[list[str]] = None,
+    filters: Optional[list[dict]] = None,
+    match_any: bool = False,
+    having: Optional[list[dict]] = None,
+    sort: Optional[dict] = None,
+    limit: int = 20,
+    offset: int = 0,
+) -> dict:
+    """Validate the arguments of :meth:`AgentStudioProject.query_metric` and build the body.
+
+    ``from_dt`` and ``to_dt`` are sent as given: the caller passes the window
+    it got from :func:`_bucket_window`.
+
+    Raises:
+        ValueError: On anything the Data API would reject.
+    """
+    if not metric or not str(metric).strip():
+        raise ValueError("A metric name is required. See `poly metrics available`.")
+    aggs = list(aggs) if aggs else ["avg", "conversation_count"]
+    _check_choices("Aggregation", aggs, DATA_AGGS)
+    if interval is not None and interval not in DATA_INTERVALS:
+        raise ValueError(f"Interval must be one of: {', '.join(DATA_INTERVALS)}. Got {interval!r}.")
+    _check_choices("Group-by dimension", group_by, DATA_GROUP_BY)
+    _check_choices("Channel", channel, DATA_CHANNELS)
+    _check_choices("Environment", client_env, DATA_CLIENT_ENVS)
+    _check_paging(limit, offset)
+    checked_filters = _check_filters(filters, DATA_FILTER_OPS)
+
+    checked_having = []
+    for item in having or []:
+        field = item.get("field")
+        if field not in DATA_AGGS:
+            raise ValueError(f"Having field must be one of: {', '.join(DATA_AGGS)}. Got {field!r}.")
+        op = str(item.get("op", "")).lower()
+        if op not in DATA_HAVING_OPS:
+            raise ValueError(
+                f"Having operator must be one of: {', '.join(DATA_HAVING_OPS)}. Got {op!r}."
+            )
+        try:
+            number = float(item.get("value"))
+        except (TypeError, ValueError) as e:
+            raise ValueError(f"Having value must be a number, got {item.get('value')!r}.") from e
+        checked_having.append({"field": field, "op": op, "value": number})
+
+    checked_sort = _check_sort(sort)
+
+    body: dict[str, Any] = {
+        "metric": str(metric).strip(),
+        "aggs": aggs,
+        "limit": limit,
+        "offset": offset,
+    }
+    optional = {
+        "from_datetime": from_dt,
+        "to_datetime": to_dt,
+        "interval": interval,
+        "timezone": timezone,
+        "group_by": list(group_by) if group_by else None,
+        "channel": list(channel) if channel else None,
+        "client_env": list(client_env) if client_env else None,
+        "deployment_id": list(deployment_id) if deployment_id else None,
+        "variant_id": list(variant_id) if variant_id else None,
+        "filters": checked_filters or None,
+        "filter_operator": "or" if match_any else None,
+        "having": checked_having or None,
+        "sort": checked_sort,
+    }
+    body.update({k: v for k, v in optional.items() if v is not None})
+    return body
 
 
 @dataclass
@@ -126,10 +455,12 @@ class AgentStudioProject:
     project_name: Optional[str] = None
     account_name: Optional[str] = None
     _api_handler: AgentStudioInterface = None
+    _campaign_handler: CampaignHandler = None
     file_structure_info: dict[str, dict[str, str]] = None
     _migration_flags: set[MigrationFlag] = None
     rtc_metadata: Optional[dict[str, dict]] = None
     _deployment_mode: Optional[DeploymentMode] = None
+    library: Optional[Library] = None
 
     # Store resources that were not loaded from the status file
     # So they aren't considered locally deleted when pushing/pulling
@@ -143,6 +474,13 @@ class AgentStudioProject:
         for resources_dict in self.resources.values():
             all_resources.extend(resources_dict.values())
         return all_resources
+
+    @property
+    def campaign_handler(self) -> CampaignHandler:
+        """Get the handler that sends live campaign changes to main"""
+        if self._campaign_handler is None:
+            self._campaign_handler = CampaignHandler(self.region, self.account_id, self.project_id)
+        return self._campaign_handler
 
     @property
     def api_handler(self) -> AgentStudioInterface:
@@ -223,18 +561,18 @@ class AgentStudioProject:
                 f"Status file not found at {status_file_path}, initialising with no resources"
             )
         else:
-            with open(status_file_path, "rb") as f:
-                encoded = f.read()
-
-            json_bytes = base64.b64decode(encoded)
+            json_bytes = base64.b64decode(read_locked(status_file_path))
             status_dict = json.loads(json_bytes.decode("utf-8"))
 
-        migration_flags = load_migration_flags(status_dict.get("migration_flags", []))
-        migration_flags = run_migrations(root_path, migration_flags, status_dict=status_dict)
+        loaded_flags = load_migration_flags(status_dict.get("migration_flags", []))
+        migration_flags = run_migrations(root_path, loaded_flags, status_dict=status_dict)
 
         # Load resources
         resources, not_loaded_resources, slim_resources = cls._load_resources_from_status_dict(
             status_dict
+        )
+        file_structure_info = cls._saved_file_structure_info(
+            status_dict, resources, migrated=migration_flags != loaded_flags
         )
 
         last_updated_str = status_dict.get("last_updated")
@@ -243,14 +581,24 @@ class AgentStudioProject:
         else:
             last_updated = datetime.now()
 
+        # Load library
+        region = config_dict.get("region", "")
+        try:
+            library = Library.load_library_from_file(region=region)
+        except ValueError as e:
+            logger.error(f"Error loading library for region '{region}': {e}")
+            library = None
+        except FileNotFoundError:
+            library = None
+
         return cls(
-            region=config_dict.get("region", ""),
+            region=region,
             account_id=config_dict.get("account_id", ""),
             project_id=config_dict.get("project_id", ""),
             resources=resources,
             root_path=root_path,
             last_updated=last_updated,
-            file_structure_info={},
+            file_structure_info=file_structure_info,
             slim_resources=slim_resources,
             branch_id=status_dict.get("branch_id", "main"),
             branch_names=status_dict.get("branch_names", {}),
@@ -259,6 +607,7 @@ class AgentStudioProject:
             _not_loaded_resources=not_loaded_resources,
             _migration_flags=migration_flags,
             rtc_metadata=status_dict.get("rtc_metadata"),
+            library=library,
         )
 
     def to_dict(self) -> dict:
@@ -276,6 +625,7 @@ class AgentStudioProject:
             "slim_resources": [r.to_dict() for r in self.slim_resources or []],
             "last_updated": (self.last_updated.isoformat() if self.last_updated else None),
             "file_structure_info": self.file_structure_info,
+            "adk_version": ADK_VERSION,
             "branch_id": self.branch_id,
             "branch_names": self.branch_names,
             "project_name": self.project_name,
@@ -289,12 +639,24 @@ class AgentStudioProject:
     @classmethod
     def from_dict(cls, data: dict, root_path: str) -> "AgentStudioProject":
         """Load whole project class from a dictionary"""
-        migration_flags = load_migration_flags(data.get("migration_flags", []))
-        migration_flags = run_migrations(root_path, migration_flags, status_dict=data)
+        loaded_flags = load_migration_flags(data.get("migration_flags", []))
+        migration_flags = run_migrations(root_path, loaded_flags, status_dict=data)
 
         resources, not_loaded_resources, slim_resources = cls._load_resources_from_status_dict(data)
 
-        file_structure_info = cls.compute_file_structure_info(resources)
+        file_structure_info = cls._saved_file_structure_info(
+            data, resources, migrated=migration_flags != loaded_flags
+        ) or cls.compute_file_structure_info(resources)
+
+        # Load library
+        region = data.get("region", "")
+        try:
+            library = Library.load_library_from_file(region=region)
+        except ValueError as e:
+            logger.error(f"Error loading library for region '{region}': {e}")
+            library = None
+        except FileNotFoundError:
+            library = None
 
         return cls(
             region=data.get("region", ""),
@@ -312,7 +674,35 @@ class AgentStudioProject:
             _not_loaded_resources=not_loaded_resources,
             slim_resources=slim_resources,
             rtc_metadata=data.get("rtc_metadata"),
+            library=library,
         )
+
+    @staticmethod
+    def _saved_file_structure_info(
+        status_dict: dict, resources: ResourceMap, migrated: bool
+    ) -> dict[str, dict[str, str]]:
+        """Return the file hashes saved in the status file, if they still describe `resources`.
+
+        Every change to the saved resources recomputes the hashes before saving, so they
+        stay valid, except when a migration changed the project on this load or a different
+        ADK version wrote them (it may format and so hash resources differently). In those
+        cases, or when they don't key exactly the loaded resources by the paths this OS gives
+        them, this returns {} and the hashes are computed when needed.
+        """
+        saved = status_dict.get("file_structure_info") or {}
+        if migrated or not saved or status_dict.get("adk_version") != ADK_VERSION:
+            return {}
+        loaded = {
+            resource.file_path: (RESOURCE_CLASS_TO_NAME[resource_type], resource_id)
+            for resource_type, resource_dict in resources.items()
+            for resource_id, resource in resource_dict.items()
+        }
+        saved_ids = {
+            path: (info.get("type"), info.get("resource_id")) for path, info in saved.items()
+        }
+        if saved_ids != loaded:
+            return {}
+        return saved
 
     @staticmethod
     def compute_file_structure_info(
@@ -394,12 +784,14 @@ class AgentStudioProject:
             project.resources, slim_resources, projection = project.api_handler.pull_resources(
                 projection_json=projection_json
             )
-        except ValueError:
+        except (ValueError, PlatformAPIError):
             if os.path.exists(project_path):
                 shutil.rmtree(project_path)
             if os.path.exists(account_path) and not os.listdir(account_path):
                 shutil.rmtree(account_path)
             raise
+
+        library = project.refresh_library()
 
         project._check_no_duplicate_resource_paths(project.resources)
 
@@ -419,6 +811,7 @@ class AgentStudioProject:
             resource.save(
                 project_path,
                 resource_mappings=resource_mappings,
+                library=library,
                 resource_name=resource.name,
                 format=format,
                 save_to_cache=is_multi,
@@ -449,8 +842,9 @@ class AgentStudioProject:
         encoded = base64.b64encode(json_bytes)
         os.makedirs(os.path.dirname(status_file_path), exist_ok=True)
 
-        with open(status_file_path, "wb") as f:
+        with open_locked(status_file_path) as f:
             f.write(encoded)
+            f.truncate()
 
         if write_project_yaml:
             config_file_path = os.path.join(self.root_path, PROJECT_CONFIG_FILE)
@@ -507,6 +901,7 @@ class AgentStudioProject:
 
         if projection_json is None:
             self.branch_id = self.api_handler.branch_id
+            self.refresh_library()
 
         self.save_config()
         return resources, projection
@@ -618,9 +1013,10 @@ class AgentStudioProject:
         incoming_resources, slim_resources, projection = self.api_handler.pull_resources(
             projection_json=projection_json
         )
-        # Only update branch id if we used the API to pull the resources
+        # Only update branch id and library if we used the API to pull the resources
         if projection_json is None:
             self.branch_id = self.api_handler.branch_id
+            self.refresh_library()
 
         self._check_no_duplicate_resource_paths(incoming_resources)
         # -------
@@ -641,9 +1037,11 @@ class AgentStudioProject:
         # Deal with empty flow folders
         # -------
 
-        flow_folder = os.path.join(self.root_path, "flows")
-        if os.path.exists(flow_folder):
-            self._delete_empty_folders(flow_folder)
+        OutboundCampaign.remove_empty_files(self.root_path)
+        for folder in ("flows", "outbound_campaigns"):
+            folder_path = os.path.join(self.root_path, folder)
+            if os.path.exists(folder_path):
+                self._delete_empty_folders(folder_path)
 
         # Save the updated project configuration
         self.resources = incoming_resources
@@ -804,6 +1202,49 @@ class AgentStudioProject:
             for file, (_, top_level_yaml_dict) in MultiResourceYamlResource._file_cache.items()
         }
 
+    def _follow_moved_multi_resources(
+        self, original_resources: ResourceMap, incoming_resources: ResourceMap
+    ) -> tuple[ResourceMap, dict[tuple[type[Resource], str], Resource]]:
+        """Find saved multi-resource entries whose file was renamed upstream.
+
+        Returns:
+            The original resources with each moved entry placed where it now lives, so it
+            merges there, and each entry whose new file is not yet on disk, as it was saved,
+            by type and id. An entry whose old file is gone and new file is on disk, because
+            the same rename was made here, only merges there.
+        """
+        moved: dict[tuple[type[Resource], str], Resource] = {}
+        followed = dict(original_resources)
+        for resource_type, originals in original_resources.items():
+            if not issubclass(resource_type, MultiResourceYamlResource):
+                continue
+            incoming = incoming_resources.get(resource_type) or {}
+            for resource_id, original in originals.items():
+                if resource_id not in incoming:
+                    continue
+                old_file = _parse_multi_resource_path(original.get_path(self.root_path))[0]
+                new_file = _parse_multi_resource_path(
+                    incoming[resource_id].get_path(self.root_path)
+                )[0]
+                relocated = original.moved_to(incoming[resource_id])
+                if old_file == new_file or relocated is None:
+                    continue
+                if os.path.isfile(old_file) == os.path.exists(new_file):
+                    continue
+                if os.path.exists(new_file):
+                    followed[resource_type] = {**followed[resource_type], resource_id: relocated}
+                    continue
+                moved[(resource_type, resource_id)] = original
+                followed[resource_type] = {**followed[resource_type], resource_id: relocated}
+        return followed, moved
+
+    @staticmethod
+    def _write_yaml_or_remove(file: str, data: dict) -> None:
+        if data:
+            MultiResourceYamlResource.save_to_file(resource_utils.dump_yaml(data), file)
+        elif os.path.exists(file):
+            os.remove(file)
+
     def _update_multi_resource_yaml_resources(
         self,
         original_resources: ResourceMap,
@@ -815,6 +1256,7 @@ class AgentStudioProject:
         on_save: Callable[[int, int], None] | None = None,
         progress_offset: int = 0,
         progress_total: int = 0,
+        moved: Optional[dict[tuple[type[Resource], str], Resource]] = None,
     ) -> tuple[list[str], int]:
         """Merge MultiResourceYaml resources when pulling
 
@@ -823,8 +1265,13 @@ class AgentStudioProject:
         - From the incoming resources
         - From what's currently on disk (read + applying formatting)
         Then perform the merge with that and the current file contents.
+
+        `moved` holds, by type and id, the saved entries that moved to another file upstream.
+        Their local version is read from the old file, so local edits move with them.
         """
         files_with_conflicts = []
+        moved = moved or {}
+        moved_from: set[str] = set()
 
         # Merge MultiResourceYaml:
         # Compute original file data
@@ -851,6 +1298,7 @@ class AgentStudioProject:
                         self.root_path,
                         resource_name=resource.name,
                         resource_mappings=original_resource_mappings,
+                        library=self.library,
                         format=format,
                         save_to_cache=True,
                     )
@@ -885,6 +1333,7 @@ class AgentStudioProject:
                     self.root_path,
                     resource_name=resource.name,
                     resource_mappings=incoming_resource_mappings,
+                    library=self.library,
                     format=format,
                     save_to_cache=True,
                 )
@@ -918,15 +1367,22 @@ class AgentStudioProject:
                     continue
                 for resource in resources.values():
                     try:
-                        mapping = self._make_resource_mapping(resource)
+                        old = moved.get((resource_type, resource.resource_id))
+                        mapping = self._make_resource_mapping(old or resource)
                         local_resource = self.read_local_resource(
                             resource=mapping,
                             resource_mappings=incoming_resource_mappings,
                         )
+                        if old is not None:
+                            local_resource = local_resource.moved_to(resource)
+                            old_path = old.get_path(self.root_path)
+                            resource_type.delete_resource(old_path, save_to_cache=True)
+                            moved_from.add(_parse_multi_resource_path(old_path)[0])
                         local_resource.save(
                             self.root_path,
                             resource_name=local_resource.name,
                             resource_mappings=incoming_resource_mappings,
+                            library=self.library,
                             format=format,
                             save_to_cache=True,
                         )
@@ -962,6 +1418,8 @@ class AgentStudioProject:
                     original_data is not None
                     and resource_utils.same_yaml_data(original_data, incoming_data)
                 ):
+                    if file in moved_from:
+                        self._write_yaml_or_remove(file, local_data)
                     continue
                 # Only incoming changed: take incoming
                 if original_data is not None and resource_utils.same_yaml_data(
@@ -986,7 +1444,7 @@ class AgentStudioProject:
                 os.remove(file)
                 continue
 
-            if merged_contents == local_content:
+            if merged_contents == local_content and file not in moved_from:
                 continue
 
             if resource_utils.contains_merge_conflict(merged_contents):
@@ -1041,6 +1499,11 @@ class AgentStudioProject:
             return []
 
         files_with_conflicts = []
+        moved: dict[tuple[type[Resource], str], Resource] = {}
+        if not force:
+            original_resources, moved = self._follow_moved_multi_resources(
+                original_resources, incoming_resources
+            )
 
         # Generate resource mappings
         incoming_resource_mappings: list[ResourceMapping] = (
@@ -1068,6 +1531,7 @@ class AgentStudioProject:
             on_save=on_save,
             progress_offset=0,
             progress_total=total,
+            moved=moved,
         )
 
         files_with_conflicts.extend(multi_conflicts)
@@ -1091,6 +1555,7 @@ class AgentStudioProject:
                         self.root_path,
                         resource_name=incoming_resource.name,
                         resource_mappings=incoming_resource_mappings,
+                        library=self.library,
                         format=format,
                     )
                     continue
@@ -1107,6 +1572,7 @@ class AgentStudioProject:
                     original_content = original_resource.to_pretty(
                         resource_name=original_resource.name,
                         resource_mappings=original_resource_mappings,
+                        library=self.library,
                     )
                     local_file_path = original_resource.get_path(self.root_path)
                 else:
@@ -1120,6 +1586,7 @@ class AgentStudioProject:
                     local_content = local_resource.to_pretty(
                         resource_name=incoming_resource.name,
                         resource_mappings=incoming_resource_mappings,
+                        library=self.library,
                     )
                 except FileNotFoundError:
                     # If local file doesn't exist:
@@ -1134,6 +1601,7 @@ class AgentStudioProject:
                             self.root_path,
                             resource_name=incoming_resource.name,
                             resource_mappings=incoming_resource_mappings,
+                            library=self.library,
                             format=format,
                         )
                     continue
@@ -1144,6 +1612,7 @@ class AgentStudioProject:
                 incoming_content = incoming_resource.to_pretty(
                     resource_name=incoming_resource.name,
                     resource_mappings=incoming_resource_mappings,
+                    library=self.library,
                 )
 
                 # If formatting is requested, format the original and incoming contents
@@ -1273,6 +1742,7 @@ class AgentStudioProject:
             updated_resources,
             new_state,
         )
+        self._assign_campaign_positions(new_state, new_resources, post_changes.new)
 
         # Queue new/updated/deleted resources
         commands = self.api_handler.get_queued_commands()
@@ -1446,13 +1916,7 @@ class AgentStudioProject:
                     new_resources.setdefault(resource_type, {})[resource_id] = resource
                     continue
 
-                original_resource_hash = self.file_structure_info.get(resource.file_path, {}).get(
-                    "hash"
-                )
-
-                has_changed = resource.is_modified(original_resource_hash)
-
-                if has_changed:
+                if self._kept_resource_changed(resource, resource.file_path):
                     updated_resources.setdefault(resource_type, {})[resource_id] = resource
 
         for resource_mapping in deleted_resource_mappings:
@@ -1475,12 +1939,16 @@ class AgentStudioProject:
         deleted_resources.update(subresource_changes.deleted)
 
         if not (updated_resources or new_resources or deleted_resources):
-            return False, "No changes detected", []
+            return True, "No changes detected", []
 
         # 4. Validate all resources with new state
         if not skip_validation:
             validation_errors = self.validate_resources(
-                resources_dict=new_state, resource_mappings=resource_mappings
+                resources_dict=new_state,
+                resource_mappings=resource_mappings,
+                new_resources=new_resources,
+                deleted_resources=deleted_resources,
+                library=self.library,
             )
             if validation_errors:
                 error_messages = "\n".join(validation_errors)
@@ -1490,23 +1958,14 @@ class AgentStudioProject:
             new_state, new_resources, updated_resources, deleted_resources
         )
         if not dry_run:
-            success = self.api_handler.send_queued_commands()
+            try:
+                self.api_handler.send_queued_commands()
+            except PlatformAPIError as e:
+                self.branch_id = self.api_handler.branch_id
+                return False, f"{e}\nNothing was pushed.", commands
             self.branch_id = self.api_handler.branch_id
         else:
             self.api_handler.clear_command_queue()
-            success = True
-
-        if not success:
-            failed_resources = []
-            for resource_dict in [
-                new_resources,
-                updated_resources,
-                deleted_resources,
-            ]:
-                for resources in resource_dict.values():
-                    failed_resources.extend([res.name for res in resources.values()])
-            errors_names = "\n-".join(failed_resources)
-            return False, f"Failed to push resources: \n-{errors_names}", commands
 
         if dry_run:
             return True, "Dry run completed. No changes were pushed.", commands
@@ -1516,6 +1975,22 @@ class AgentStudioProject:
             self.save_config()
 
         return True, "Resources pushed successfully.", commands
+
+    @staticmethod
+    def _assign_campaign_positions(new_state: ResourceMap, *new_resources: ResourceMap) -> None:
+        """Lay out the new nodes of each campaign around the nodes it already has."""
+        campaign_ids = {
+            node.campaign_id
+            for changes in new_resources
+            for node in changes.get(OutboundCampaignNode, {}).values()
+        }
+        for campaign_id in campaign_ids:
+            nodes = [
+                node
+                for node in new_state.get(OutboundCampaignNode, {}).values()
+                if node.campaign_id == campaign_id
+            ]
+            resource_utils.assign_campaign_positions(nodes, lambda node: route_targets(node.data))
 
     @staticmethod
     def _assign_flow_positions(
@@ -1684,6 +2159,14 @@ class AgentStudioProject:
             queue_command=lambda command: self.api_handler.queue_command(command),
         )
         prepush.pair_renamed_test_cases(state, new_resources, updated_resources, deleted_resources)
+        prepush.group_outbound_campaign_changes(
+            state,
+            new_resources,
+            updated_resources,
+            deleted_resources,
+            pre_push_updated_resources,
+            pre_push_deleted_resources,
+        )
         prepush.fix_orphaned_variables(
             state,
             new_resources,
@@ -1773,11 +2256,6 @@ class AgentStudioProject:
         local_resources_mappings.extend(self.slim_resources)
 
         for kept_local_resource_mapping in kept_resources_mappings:
-            original_hash = self.file_structure_info.get(
-                os.path.relpath(kept_local_resource_mapping.file_path, self.root_path),
-                {},
-            ).get("hash")
-
             try:
                 local_resource = self.read_local_resource(
                     resource=kept_local_resource_mapping,
@@ -1787,8 +2265,10 @@ class AgentStudioProject:
                 files_with_conflicts.extend(e.file_paths)
                 continue
 
-            modified = local_resource.is_modified(original_hash)
-            if modified:
+            if self._kept_resource_changed(
+                local_resource,
+                os.path.relpath(kept_local_resource_mapping.file_path, self.root_path),
+            ):
                 modified_files.append(kept_local_resource_mapping.file_path)
 
         # dedupe: several resources can share one conflicted multi-resource file
@@ -1814,6 +2294,7 @@ class AgentStudioProject:
                 resource.save(
                     self.root_path,
                     resource_mappings=resource_mappings,
+                    library=self.library,
                     save_to_cache=isinstance(resource, MultiResourceYamlResource),
                 )
                 reverted_files.append(resource.get_path(self.root_path))
@@ -1846,10 +2327,6 @@ class AgentStudioProject:
             if not all_files and file_paths and local_resource_mapping.file_path not in file_paths:
                 continue
 
-            original_hash = self.file_structure_info.get(
-                os.path.relpath(local_resource_mapping.file_path, self.root_path), {}
-            ).get("hash")
-
             try:
                 local_resource = self.read_local_resource(
                     resource=local_resource_mapping, resource_mappings=local_resources_mappings
@@ -1858,8 +2335,10 @@ class AgentStudioProject:
                 conflict_files.extend(e.file_paths)
                 continue
 
-            modified = local_resource.is_modified(original_hash)
-            if not modified:
+            if not self._kept_resource_changed(
+                local_resource,
+                os.path.relpath(local_resource_mapping.file_path, self.root_path),
+            ):
                 continue
 
             original_resource = self.resources.get(type(local_resource), {}).get(
@@ -1886,6 +2365,7 @@ class AgentStudioProject:
                     resource.get_path(self.root_path),
                     resource_name=resource.name,
                     resource_mappings=local_resources_mappings,
+                    library=self.library,
                 ),
             )
 
@@ -2016,12 +2496,11 @@ class AgentStudioProject:
         before_resources, before_slim_resources = self.get_remote_resources_by_name(before_name)
         after_resources, after_slim_resources = self.get_remote_resources_by_name(after_name)
 
-        if not before_resources or not after_resources:
-            logger.error(
-                "Could not retrieve resources for one or both specified names: "
-                f"before={before_name}, after={after_name}"
-            )
-            return None
+        for name, resources in ((before_name, before_resources), (after_name, after_resources)):
+            if not resources:
+                raise ValueError(
+                    f"No branch, environment or deployment version named '{name}' was found."
+                )
 
         diffs = self.diff_resource_maps(
             before_resources, before_slim_resources, after_resources, after_slim_resources
@@ -2089,20 +2568,27 @@ class AgentStudioProject:
 
             if before_resource and after_resource:
                 before_pretty = before_resource.to_pretty(
-                    resource_mappings=before_resource_mappings
+                    resource_mappings=before_resource_mappings,
+                    library=self.library,
                 )
-                after_pretty = after_resource.to_pretty(resource_mappings=after_resource_mappings)
+                after_pretty = after_resource.to_pretty(
+                    resource_mappings=after_resource_mappings,
+                    library=self.library,
+                )
                 if before_pretty != after_pretty:
                     diffs[before_resource.file_path] = resource_utils.get_diff(
                         before_pretty, after_pretty
                     )
             elif before_resource and not after_resource:
                 before_pretty = before_resource.to_pretty(
-                    resource_mappings=before_resource_mappings
+                    resource_mappings=before_resource_mappings,
+                    library=self.library,
                 )
                 diffs[before_resource.file_path] = resource_utils.get_diff(before_pretty, "")
             elif not before_resource and after_resource:
-                after_pretty = after_resource.to_pretty(resource_mappings=after_resource_mappings)
+                after_pretty = after_resource.to_pretty(
+                    resource_mappings=after_resource_mappings, library=self.library
+                )
                 diffs[after_resource.file_path] = resource_utils.get_diff("", after_pretty)
 
         if not diffs:
@@ -2250,8 +2736,11 @@ class AgentStudioProject:
 
             if parent_r and branch_r:
                 if parent_r.to_pretty(
-                    resource_mappings=before_resource_mappings
-                ) != branch_r.to_pretty(resource_mappings=after_resource_mappings):
+                    resource_mappings=before_resource_mappings,
+                    library=self.library,
+                ) != branch_r.to_pretty(
+                    resource_mappings=after_resource_mappings, library=self.library
+                ):
                     modified_files.append(branch_r.file_path)
             elif branch_r and not parent_r:
                 new_files.append(branch_r.file_path)
@@ -2344,6 +2833,35 @@ class AgentStudioProject:
                 additional_kwargs["known_position"] = original_resource.position
                 additional_kwargs["known_latency_control"] = original_resource.latency_control
 
+        if resource_class == OutboundCampaign:
+            saved_campaign = (
+                original_resource if isinstance(original_resource, OutboundCampaign) else None
+            )
+            additional_kwargs["known_identity"] = (
+                saved_campaign.identity if saved_campaign else None
+            )
+            additional_kwargs["known_status"] = saved_campaign.status if saved_campaign else None
+            additional_kwargs["known_settings"] = (
+                saved_campaign.settings if saved_campaign else None
+            )
+            additional_kwargs["had_trigger"] = any(
+                node.campaign_id == resource.resource_id and node.data.get("type") == "trigger"
+                for node in self.resources.get(OutboundCampaignNode, {}).values()
+            )
+
+        if resource_class == OutboundCampaignNode:
+            saved_node = (
+                original_resource if isinstance(original_resource, OutboundCampaignNode) else None
+            )
+            additional_kwargs["known_position"] = saved_node.position if saved_node else None
+            additional_kwargs["known_type"] = saved_node.data.get("type") if saved_node else None
+            additional_kwargs["known_label"] = saved_node.platform_name if saved_node else None
+            additional_kwargs["known_data"] = saved_node.data if saved_node else None
+            additional_kwargs["known_code"] = saved_node.code if saved_node else None
+            additional_kwargs["known_published"] = bool(
+                saved_node and saved_node.campaign_published
+            )
+
         if resource_class == MCPServer and original_resource:
             if not isinstance(original_resource, MCPServer):
                 raise TypeError(f"Original resource is not an MCPServer: {original_resource}")
@@ -2358,6 +2876,7 @@ class AgentStudioProject:
                 resource_id=resource.resource_id,
                 resource_name=resource.resource_name,
                 resource_mappings=resource_mappings,
+                library=self.library,
                 **additional_kwargs,
             )
         except FileNotFoundError as e:
@@ -2372,6 +2891,21 @@ class AgentStudioProject:
             ) from e
 
         return resource
+
+    def _kept_resource_changed(self, local_resource: Resource, file_path: str) -> bool:
+        """Return whether a kept resource differs from the last pull.
+
+        `file_path` is relative to the project root. A pronunciation rule is compared with
+        the pulled rule it matched, whose index may differ, and counts as changed when its
+        index did, so its new position is pushed.
+        """
+        if isinstance(local_resource, Pronunciation):
+            pulled = self.resources.get(Pronunciation, {}).get(local_resource.resource_id)
+            if pulled is not None:
+                if pulled.position != local_resource.position:
+                    return True
+                file_path = pulled.file_path
+        return local_resource.is_modified(self.file_structure_info.get(file_path, {}).get("hash"))
 
     def find_new_kept_deleted(
         self,
@@ -2443,6 +2977,20 @@ class AgentStudioProject:
                     parent_flow.resource_id if parent_flow else self.generate_uuid(FlowConfig)
                 )
 
+        campaign_folders_to_ids = {
+            campaign.folder: campaign_id
+            for campaign_id, campaign in self.resources.get(OutboundCampaign, {}).items()
+        }
+        for campaign_path in discovered_resources.get(OutboundCampaign, []):
+            folder = campaign_folder_of(campaign_path)
+            if folder not in campaign_folders_to_ids:
+                parent_campaign = parent_lookup.get(campaign_path)
+                campaign_folders_to_ids[folder] = (
+                    parent_campaign.resource_id
+                    if parent_campaign
+                    else self.generate_uuid(OutboundCampaign)
+                )
+
         if not self.file_structure_info:
             self.file_structure_info = self.compute_file_structure_info(self.resources)
 
@@ -2450,6 +2998,7 @@ class AgentStudioProject:
             os.path.join(self.root_path, file_path) for file_path in self.file_structure_info.keys()
         )
         discovered_files = set()
+        local_pronunciations: list[tuple[str, str, Pronunciation]] = []
 
         for resource_type, resource_files in discovered_resources.items():
             # Build a map of resource name to resource instance for current resources
@@ -2502,6 +3051,10 @@ class AgentStudioProject:
                     )
                     resource_name = resource.name
 
+                if resource_type is Pronunciation:
+                    local_pronunciations.append((file_path, resource_name, resource))
+                    continue
+
                 if file_path in known_files:
                     resource_info = self.file_structure_info.get(
                         os.path.relpath(file_path, self.root_path)
@@ -2543,6 +3096,16 @@ class AgentStudioProject:
                         resource_id = flow_id
                     elif resource_type == Document:
                         resource_id = os.path.basename(file_path).upper()
+                    elif resource_type == OutboundCampaign:
+                        resource_id = campaign_folders_to_ids[campaign_folder_of(file_path)]
+                    elif resource_type == OutboundCampaignNode:
+                        campaign_id = campaign_folders_to_ids.get(campaign_folder_of(file_path), "")
+                        node_id = (
+                            parent_resource.node_id
+                            if isinstance(parent_resource, OutboundCampaignNode)
+                            else f"{resource.data.get('type') or 'node'}-{uuid.uuid4()}"
+                        )
+                        resource_id = f"{campaign_id}:{node_id}"
                     elif parent_resource:
                         resource_id = parent_resource.resource_id
                     else:
@@ -2564,7 +3127,58 @@ class AgentStudioProject:
         # they must not be counted as deleted just because discovery skipped them.
         conflict_prefixes = tuple(f"{cf}{os.sep}" for cf in (conflict_files or []))
 
-        deleted_file_paths = known_files - discovered_files
+        # Pronunciation paths are list indexes, so after a rule is inserted, deleted or moved
+        # an index holds a different rule than at the last pull. Rules are matched by content
+        # instead, and a pulled rule is deleted when no local rule matched it.
+        local_pronunciations.sort(key=lambda entry: entry[2].position)
+        pulled_pronunciations = sorted(
+            self.resources.get(Pronunciation, {}).values(), key=lambda rule: rule.position
+        )
+        pronunciation_ids = Pronunciation.match_pulled(
+            pulled_pronunciations, [rule for _, _, rule in local_pronunciations]
+        )
+        # A new rule with the content of a rule the parent has and this branch doesn't takes
+        # that rule's id, so merging into the parent doesn't add the rule twice.
+        branch_ids = {rule.resource_id for rule in pulled_pronunciations}
+        parent_ids_by_hash: dict[str, list[str]] = {}
+        for parent_rule in sorted(
+            (r for r in parent_lookup.values() if isinstance(r, Pronunciation)),
+            key=lambda rule: rule.position,
+        ):
+            if parent_rule.resource_id not in branch_ids:
+                parent_ids_by_hash.setdefault(parent_rule.compute_hash(), []).append(
+                    parent_rule.resource_id
+                )
+
+        for (file_path, resource_name, rule), resource_id in zip(
+            local_pronunciations, pronunciation_ids
+        ):
+            mappings = kept_resource_mappings if resource_id else new_resource_mappings
+            if not resource_id:
+                same_on_parent = parent_ids_by_hash.get(rule.compute_hash())
+                resource_id = (
+                    same_on_parent.pop(0) if same_on_parent else self.generate_uuid(Pronunciation)
+                )
+            mappings.append(
+                ResourceMapping(
+                    resource_id=resource_id,
+                    resource_type=Pronunciation,
+                    resource_name=resource_name,
+                    file_path=file_path,
+                    flow_name=None,
+                    resource_prefix=Pronunciation.get_resource_prefix(file_path=file_path),
+                )
+            )
+
+        matched_pronunciation_ids = set(filter(None, pronunciation_ids))
+        pronunciation_paths = {
+            os.path.join(self.root_path, rule.file_path) for rule in pulled_pronunciations
+        }
+        deleted_file_paths = (known_files - discovered_files - pronunciation_paths) | {
+            os.path.join(self.root_path, rule.file_path)
+            for rule in pulled_pronunciations
+            if rule.resource_id not in matched_pronunciation_ids
+        }
         for file_path in deleted_file_paths:
             if file_path in (conflict_files or []) or file_path.startswith(conflict_prefixes):
                 continue
@@ -2828,7 +3442,7 @@ class AgentStudioProject:
             dict: API response with conversation_id and initial greeting.
 
         Raises:
-            requests.HTTPError: If any API call fails.
+            PlatformAPIError: If any API call fails.
             ValueError: If the branch chat info response is incomplete.
         """
         if environment == "draft":
@@ -2871,8 +3485,8 @@ class AgentStudioProject:
     ) -> CallSession:
         """Bootstrap a WebRTC voice call session against a branch draft build.
 
-        Prepares the branch deployment and mints a studio token, returning the
-        parameters the signaling OFFER needs. Only draft/branch calls are
+        Prepares the branch deployment and mints the studio token that places the
+        call on the WebRTC bridge. Only draft/branch calls are
         currently supported; deployed environments raise NotImplementedError.
 
         Args:
@@ -2885,7 +3499,7 @@ class AgentStudioProject:
         Raises:
             NotImplementedError: If a non-draft environment is requested.
             ValueError: If the branch call info response is incomplete.
-            requests.HTTPError: If the API call fails.
+            PlatformAPIError: If the API call fails.
         """
         if environment != "draft":
             raise NotImplementedError(
@@ -2895,25 +3509,14 @@ class AgentStudioProject:
 
         call_info = self.api_handler.get_branch_call_info(self.branch_id)
 
-        fields = {
-            "artifactVersion": call_info.get("artifactVersion"),
-            "lambdaDeploymentVersion": call_info.get("lambdaDeploymentVersion"),
-            "authToken": call_info.get("authToken"),
-            "gatewayWsUrl": call_info.get("gatewayWsUrl"),
-        }
-        missing = [name for name, value in fields.items() if not value]
-        if missing:
-            # Report only the missing field names
-            raise ValueError(f"Incomplete branch call info; missing field(s): {', '.join(missing)}")
+        auth_token = call_info.get("authToken")
+        if not auth_token:
+            raise ValueError("Incomplete branch call info; missing field(s): authToken")
 
         return CallSession(
-            account_id=self.account_id,
-            project_id=self.project_id,
             variant_id=variant or "",
-            artifact_version=fields["artifactVersion"],
-            lambda_deployment_version=fields["lambdaDeploymentVersion"],
-            auth_token=fields["authToken"],
-            gateway_ws_url=fields["gatewayWsUrl"],
+            auth_token=auth_token,
+            region=self.region,
         )
 
     def send_message(
@@ -2937,7 +3540,7 @@ class AgentStudioProject:
             dict: API response with the agent's reply.
 
         Raises:
-            requests.HTTPError: If the API call fails.
+            PlatformAPIError: If the API call fails.
         """
         if environment == "draft":
             return AgentStudioInterface.send_draft_chat_message(
@@ -2975,7 +3578,7 @@ class AgentStudioProject:
             dict: API response.
 
         Raises:
-            requests.HTTPError: If the API call fails.
+            PlatformAPIError: If the API call fails.
         """
         return AgentStudioInterface.end_chat(
             region=self.region,
@@ -3127,8 +3730,8 @@ class AgentStudioProject:
             list[str]: A list of validation error messages.
         """
         # Read local resources
-        new_resource_mappings, kept_resource_mappings, _ = self.find_new_kept_deleted(
-            self.discover_local_resources()
+        new_resource_mappings, kept_resource_mappings, deleted_resource_mappings = (
+            self.find_new_kept_deleted(self.discover_local_resources())
         )
         local_resource_mappings = new_resource_mappings + kept_resource_mappings
 
@@ -3144,27 +3747,82 @@ class AgentStudioProject:
                 resource_mapping.resource_id
             ] = local_resource
 
+        new_resources: ResourceMap = {}
+        for mapping in new_resource_mappings:
+            new_resources.setdefault(mapping.resource_type, {})[mapping.resource_id] = resources[
+                mapping.resource_type
+            ][mapping.resource_id]
+        deleted_resources: ResourceMap = {}
+        for mapping in deleted_resource_mappings:
+            saved = self.resources.get(mapping.resource_type, {}).get(mapping.resource_id)
+            if saved is not None:
+                deleted_resources.setdefault(mapping.resource_type, {})[mapping.resource_id] = saved
+
         return self.validate_resources(
             resources_dict=resources,
             resource_mappings=resource_mappings,
+            new_resources=new_resources,
+            deleted_resources=deleted_resources,
+            library=self.library,
         )
 
     @staticmethod
     def validate_resources(
         resources_dict: ResourceMap,
         resource_mappings: list[ResourceMapping],
+        new_resources: Optional[ResourceMap] = None,
+        deleted_resources: Optional[ResourceMap] = None,
+        library: Optional[Library] = None,
     ) -> list[str]:
         """Validate all resources in the project.
+
+        Args:
+            resources_dict: Every local resource, by type and id.
+            resource_mappings: The mappings to resolve references with.
+            new_resources: The resources the push would create, to check deletes against.
+            deleted_resources: The saved resources the push would delete.
+            library: The region's model lists, to check model references against.
 
         Returns:
             list[str]: A list of validation error messages.
         """
-        validation_errors = []
+        validation_errors = [
+            f"Validation error: {error}"
+            for resource_type in {**(new_resources or {}), **(deleted_resources or {})}
+            if issubclass(resource_type, Resource)
+            for error in resource_type.validate_creates_and_deletes(
+                new_resources or {}, deleted_resources or {}
+            )
+        ]
+        seen_paths: set[str] = set()
+        for mapping in resource_mappings:
+            if mapping.file_path in seen_paths:
+                resource = resources_dict.get(mapping.resource_type, {}).get(mapping.resource_id)
+                validation_errors.append(
+                    f"Validation error in {resource.file_path if resource else mapping.file_path}: "
+                    f"Duplicate name '{mapping.resource_name}'. Names must be unique, ignoring "
+                    "punctuation and spacing."
+                )
+            seen_paths.add(mapping.file_path)
+
         for resource_type, resources in resources_dict.items():
+            additional_kwargs = {}
+            # Functions check their calls to other functions against those functions' parameters
+            if issubclass(resource_type, Function):
+                additional_kwargs["functions"] = resources_dict.get(Function, {})
             for resource_id, resource in resources.items():
                 try:
+                    kwargs = {}
+                    if isinstance(resource, AsrSettings):
+                        kwargs["voice_llm_settings"] = next(
+                            iter(resources_dict.get(VoiceLLMSettings, {}).values()), None
+                        )
+
                     resource.validate(
                         resource_mappings=resource_mappings,
+                        library=library,
+                        **additional_kwargs,
+                        **kwargs,
                     )
                 except ValueError as e:
                     # ValueError already contains context, just add file path if missing
@@ -3197,7 +3855,10 @@ class AgentStudioProject:
         return validation_errors
 
     def merge_branch(
-        self, message: Optional[str], conflict_resolutions: list[dict[str, Any]] = None
+        self,
+        message: Optional[str],
+        conflict_resolutions: list[dict[str, Any]] = None,
+        acknowledge_active_experiment: bool = False,
     ) -> tuple[bool, list[dict[str, str]], list[dict[str, str]]]:
         """Merge the current branch into main in the project.
 
@@ -3208,6 +3869,8 @@ class AgentStudioProject:
                 - path: List of strings representing the path to the conflicted field (e.g., ["users", "1", "name"])
                 - strategy: Resolution strategy - "ours", "theirs", or "base"
                 - value: Optional custom value
+            acknowledge_active_experiment (bool): Allow a merge into main while an
+                experiment is running, changing the live version it compares against.
 
         Returns:
             bool: True if the merge was successful, False otherwise
@@ -3239,7 +3902,9 @@ class AgentStudioProject:
                 )
 
         success, conflicts, errors = self.api_handler.merge_branch(
-            message=message, conflict_resolutions=conflict_resolutions
+            message=message,
+            conflict_resolutions=conflict_resolutions,
+            acknowledge_active_experiment=acknowledge_active_experiment,
         )
         if success:
             parent_branch_id = current_branch_meta.get("parentBranchId")
@@ -3254,6 +3919,12 @@ class AgentStudioProject:
             success, _ = self.switch_branch(parent_branch_name, force=True)
             return success, [], []
 
+        errors = [
+            {**err, "message": _active_experiment_message(acknowledge_active_experiment)}
+            if AB_TEST_ACTIVE in str(err.get("message", ""))
+            else err
+            for err in errors
+        ]
         return False, conflicts, errors
 
     def sync_branch(
@@ -3676,6 +4347,447 @@ class AgentStudioProject:
             raise ValueError("No tests found to run based on the provided criteria.")
 
         return matched
+
+    @property
+    def outbound_campaigns_enabled(self) -> bool:
+        """Whether outbound campaigns are turned on for this project in Agent Studio."""
+        return self.api_handler.feature_flag_enabled(
+            key="outbound-campaigns",
+            region=self.region,
+            project_id=self.project_id,
+            account_id=self.account_id,
+            default=False,
+        )
+
+    def get_campaign(self, name: str) -> OutboundCampaign:
+        """Return the pulled campaign with this name or folder name.
+
+        Raises:
+            ValueError: if no campaign matches, or several share the name.
+        """
+        campaigns = list(self.resources.get(OutboundCampaign, {}).values())
+        known = ", ".join(sorted(campaign.name for campaign in campaigns)) or "none"
+        return self._match_campaign(
+            name, campaigns, f"No campaign named '{name}'. Campaigns: {known}."
+        )
+
+    @staticmethod
+    def _match_campaign(
+        name: str, campaigns: list[OutboundCampaign], not_found: str
+    ) -> OutboundCampaign:
+        found = [
+            campaign
+            for campaign in campaigns
+            if name in (campaign.name, campaign.platform_label, campaign.folder)
+        ]
+        if len(found) > 1:
+            folders = ", ".join(sorted(campaign.folder for campaign in found))
+            raise ValueError(
+                f"More than one campaign is named '{name}'. Name it by its folder instead: "
+                f"{folders}."
+            )
+        if not found:
+            raise ValueError(not_found)
+        return found[0]
+
+    def get_live_campaign(self, name: str) -> OutboundCampaign:
+        """Return the campaign on main with this name or folder name, as main has it.
+
+        Raises:
+            ValueError: if main has no campaign by that name, or several.
+        """
+        resources, _ = self.api_handler.pull_branch_resources("main")
+        live = list(resources.get(OutboundCampaign, {}).values())
+        known = ", ".join(sorted(campaign.name for campaign in live)) or "none"
+        return self._match_campaign(
+            name,
+            live,
+            f"No campaign named '{name}' on main. A campaign made on a branch must be merged "
+            f"first. Campaigns on main: {known}.",
+        )
+
+    def campaign_node_names(self, campaign: OutboundCampaign) -> dict[str, str]:
+        """Return the names of a pushed campaign's nodes, by node id."""
+        return {
+            node.node_id: node.name
+            for node in self.resources.get(OutboundCampaignNode, {}).values()
+            if node.campaign_id == campaign.resource_id
+        }
+
+    def _live_campaign_node_names(self, campaign: OutboundCampaign) -> dict[str, str]:
+        resources, _ = self.api_handler.pull_branch_resources("main")
+        return {
+            node.node_id: node.name
+            for node in resources.get(OutboundCampaignNode, {}).values()
+            if node.campaign_id == campaign.resource_id
+        }
+
+    @staticmethod
+    def _campaign_node_id(campaign: OutboundCampaign, names: dict[str, str], node: str) -> str:
+        if node in names:
+            return node
+        ids = {resource_utils.clean_name(name): node_id for node_id, name in names.items()}
+        if resource_utils.clean_name(node) in ids:
+            return ids[resource_utils.clean_name(node)]
+        known = ", ".join(sorted(names.values())) or "none"
+        raise ValueError(f"Campaign '{campaign.name}' has no node named '{node}'. Nodes: {known}.")
+
+    @staticmethod
+    def _campaign_steps_with_node_names(
+        result: dict[str, Any], names: dict[str, str]
+    ) -> dict[str, Any]:
+        def name(node_id: str) -> str:
+            return names.get(node_id) or node_id
+
+        named = dict(result)
+        if "steps" in result:
+            named["steps"] = []
+            for step in result.get("steps") or []:
+                step = dict(step)
+                if step.get("node_id"):
+                    step["node"] = name(step["node_id"])
+                if step.get("next_node_id"):
+                    step["next_node"] = name(step["next_node_id"])
+                named["steps"].append(step)
+        if result.get("stopped_at"):
+            named["stopped_at_node"] = name(result["stopped_at"])
+        if result.get("resume_node_id"):
+            named["resume_node"] = name(result["resume_node_id"])
+        failure = result.get("error")
+        if isinstance(failure, dict) and failure.get("node_id"):
+            named["error"] = {**failure, "node": name(failure["node_id"])}
+        return named
+
+    @staticmethod
+    def _campaign_error(
+        action: str, campaign: OutboundCampaign, error: SourcererAPIError
+    ) -> SourcererAPIError:
+        reason = error.server_message or str(error)
+        if not error.server_message and error.status_code:
+            try:
+                reason = f"HTTP {error.status_code} {HTTPStatus(error.status_code).phrase}"
+            except ValueError:
+                reason = f"HTTP {error.status_code}"
+        reason = reason.replace(campaign.resource_id, campaign.name)
+        message = f"Could not {action} campaign '{campaign.name}': {reason}"
+        if not error.server_message:
+            if error.error_code == "OUTBOUND_CAMPAIGNS_DISABLED":
+                message += "\nOutbound campaigns aren't turned on for this project."
+        return SourcererAPIError(
+            message,
+            status_code=error.status_code,
+            error_code=error.error_code,
+            server_message=error.server_message,
+        )
+
+    def validate_campaign(self, name: str) -> dict[str, Any]:
+        """Check the campaign as pushed to the current branch.
+
+        Returns:
+            The platform's result: `valid`, plus `errors` and `warnings`, each issue naming
+            its node by name in `node` and in its `message`.
+        """
+        campaign = self.get_campaign(name)
+        try:
+            result = self.api_handler.validate_outbound_campaign(campaign.resource_id)
+        except SourcererAPIError as e:
+            raise self._campaign_error("validate", campaign, e) from e
+        names = self.campaign_node_names(campaign)
+        for key in ("errors", "warnings"):
+            result[key] = [
+                self._campaign_issue_with_node_names(issue, names)
+                for issue in result.get(key) or []
+            ]
+        return result
+
+    @staticmethod
+    def _replace_campaign_node_ids(text: str, names: dict[str, str]) -> str:
+        for node_id in sorted(names, key=len, reverse=True):
+            if names[node_id]:
+                text = text.replace(node_id, names[node_id])
+        return text
+
+    @classmethod
+    def _campaign_issue_with_node_names(
+        cls, issue: dict[str, Any], names: dict[str, str]
+    ) -> dict[str, Any]:
+        named = dict(issue)
+        if issue.get("node_id"):
+            named["node"] = names.get(issue["node_id"]) or issue["node_id"]
+        if issue.get("message") is not None:
+            named["message"] = cls._replace_campaign_node_ids(str(issue["message"]), names)
+        return named
+
+    @staticmethod
+    def _send_outcome(
+        send_result: Optional[str], send_state: Optional[dict[str, Any]]
+    ) -> Optional[dict[str, Any]]:
+        if send_result == "":
+            raise ValueError("A result can't be empty. Leave it out for none.")
+        if send_result is None and not send_state:
+            return None
+        return {"result": send_result, "state": dict(send_state or {})}
+
+    def preview_campaign(
+        self,
+        name: str,
+        contact_data: dict[str, Any],
+        sample_outputs: Optional[dict[str, dict[str, Any]]] = None,
+        start_node: Optional[str] = None,
+        send_result: Optional[str] = None,
+        send_state: Optional[dict[str, Any]] = None,
+        ask_branches: Optional[bool] = None,
+        last_send: Optional[dict[str, Any]] = None,
+    ) -> dict[str, Any]:
+        """Walk a made-up contact through the campaign on the current branch. Nothing is sent.
+
+        Nodes are given by name (or id): `start_node`, and the keys of `sample_outputs`. The
+        result names each node, next to its id: `node` and `next_node` on each step, and
+        `stopped_at_node`, `resume_node` and the error's `node`.
+        `send_result` and `send_state` say what the call or text at `start_node` reported,
+        when carrying on from one. `last_send` is the `last_send` the previous step returned:
+        a dry run keeps nothing between steps, so it reaches `journey.last_send` only if sent.
+
+        Raises:
+            ValueError: if the contact, sample outputs or last send aren't JSON objects, a last
+                send is given without a node to carry on from, or a node name matches no node.
+        """
+        if not isinstance(contact_data, dict):
+            raise ValueError("Contact data must be a JSON object.")
+        if sample_outputs is not None and (
+            not isinstance(sample_outputs, dict)
+            or not all(isinstance(output, dict) for output in sample_outputs.values())
+        ):
+            raise ValueError("Sample outputs must be a JSON object of node name to object.")
+        if last_send is not None:
+            if not isinstance(last_send, dict):
+                raise ValueError("The last send must be a JSON object.")
+            if not start_node:
+                raise ValueError("Only a step that carries on from a node has a last send.")
+            journey = contact_data.get("journey")
+            contact_data = {
+                **contact_data,
+                "journey": {
+                    **(journey if isinstance(journey, dict) else {}),
+                    "last_send": last_send,
+                },
+            }
+        campaign = self.get_campaign(name)
+        names = self.campaign_node_names(campaign)
+        body: dict[str, Any] = {"contactData": contact_data}
+        if sample_outputs:
+            body["sampleOutputs"] = {
+                self._campaign_node_id(campaign, names, node): output
+                for node, output in sample_outputs.items()
+            }
+        if start_node:
+            body["startNodeId"] = self._campaign_node_id(campaign, names, start_node)
+        if outcome := self._send_outcome(send_result, send_state):
+            if not start_node:
+                raise ValueError(
+                    "Only a step that carries on from a node can say how a call or text went. "
+                    "Give the node to carry on from too."
+                )
+            body["sendOutcome"] = outcome
+        if ask_branches is not None:
+            body["askBranches"] = ask_branches
+        try:
+            result = self.api_handler.dry_run_outbound_campaign(campaign.resource_id, body)
+        except SourcererAPIError as e:
+            raise self._campaign_error("preview", campaign, e) from e
+        return self._campaign_steps_with_node_names(result, names)
+
+    def _campaign_test_body(
+        self,
+        campaign: OutboundCampaign,
+        contact: dict[str, Any],
+        start_node: Optional[str],
+        run: Optional[dict[str, str]],
+        send_result: Optional[str],
+        send_state: Optional[dict[str, Any]],
+    ) -> dict[str, Any]:
+        if not isinstance(contact, dict) or not isinstance(contact.get("phone"), str):
+            raise ValueError("The test contact needs a phone number.")
+        unknown = sorted(set(contact) - TEST_CONTACT_KEYS)
+        if unknown:
+            raise ValueError(
+                f"The test contact has keys the platform doesn't take: {', '.join(unknown)}. "
+                "Use phone, firstName, lastName, externalId and metadata, and put other columns "
+                "in metadata."
+            )
+        outcome = self._send_outcome(send_result, send_state)
+        if outcome is not None and run is None:
+            raise ValueError(
+                "Only a later test step can say how a call or text went. Give the previous "
+                "step's run too."
+            )
+        if (run is None) != (start_node is None):
+            raise ValueError(
+                "A later test step needs both the node to carry on from and the previous "
+                "step's run; a first step needs neither."
+            )
+        body: dict[str, Any] = {"contact": contact}
+        if run is not None:
+            if not isinstance(run, dict):
+                raise ValueError("The run must be a JSON object.")
+            missing = [
+                key for key in ("contact_id", "enrolment_id", "graph_hash") if not run.get(key)
+            ]
+            if missing:
+                raise ValueError(f"The run is missing {', '.join(missing)}.")
+            names = self._live_campaign_node_names(campaign)
+            body["startNodeId"] = self._campaign_node_id(campaign, names, start_node)
+            body["run"] = {
+                "contactId": run["contact_id"],
+                "enrolmentId": run["enrolment_id"],
+                "graphHash": run["graph_hash"],
+            }
+        if outcome is not None:
+            body["sendOutcome"] = outcome
+        return body
+
+    def check_campaign_test(
+        self,
+        campaign: OutboundCampaign,
+        contact: dict[str, Any],
+        start_node: Optional[str] = None,
+        run: Optional[dict[str, str]] = None,
+        send_result: Optional[str] = None,
+        send_state: Optional[dict[str, Any]] = None,
+    ) -> None:
+        """Check a test step's inputs without starting it, as `start_campaign_test` would.
+
+        Takes the same arguments as `start_campaign_test`.
+
+        Raises:
+            ValueError: if the inputs would be refused.
+        """
+        self._campaign_test_body(campaign, contact, start_node, run, send_result, send_state)
+
+    def start_campaign_test(
+        self,
+        campaign: OutboundCampaign,
+        contact: dict[str, Any],
+        start_node: Optional[str] = None,
+        run: Optional[dict[str, str]] = None,
+        send_result: Optional[str] = None,
+        send_state: Optional[dict[str, Any]] = None,
+    ) -> dict[str, Any]:
+        """Start one real test step of the live campaign, which calls and texts its contact.
+
+        A first step takes neither `start_node` nor `run`; a later step needs both, from the
+        step before it. Carrying on from a call or text, `send_result` and `send_state` say
+        what it reported.
+
+        Args:
+            campaign: The campaign as main has it, from `get_live_campaign`.
+            contact: The test contact: phone, firstName, lastName, externalId and metadata.
+            start_node: The node to carry on from, by its name (or id) on main.
+            run: The run the previous step returned.
+            send_result: How the call or text at `start_node` went.
+            send_state: What that call or text reported back.
+
+        Returns:
+            The platform's answer: the new step's `step_id` and its `run`.
+
+        Raises:
+            ValueError: if the contact has no phone or keys the platform doesn't take, the step
+                inputs don't fit together, or `start_node` names no node of the campaign.
+            SourcererAPIError: if the step could not be started.
+        """
+        body = self._campaign_test_body(campaign, contact, start_node, run, send_result, send_state)
+        try:
+            return self.api_handler.start_outbound_campaign_test_step(campaign.resource_id, body)
+        except SourcererAPIError as e:
+            raise self._campaign_error("test", campaign, e) from e
+
+    def publish_campaign(self, campaign: OutboundCampaign) -> None:
+        """Publish the campaign's draft to live, so it starts contacting people.
+
+        Args:
+            campaign: The campaign as main has it, from `get_live_campaign`.
+        """
+        try:
+            self.campaign_handler.publish(campaign.resource_id)
+        except SourcererAPIError as e:
+            raise self._campaign_error("publish", campaign, e) from e
+
+    def pause_campaign(self, campaign: OutboundCampaign) -> None:
+        """Pause the live campaign.
+
+        Args:
+            campaign: The campaign as main has it, from `get_live_campaign`.
+        """
+        try:
+            self.campaign_handler.pause(campaign.resource_id)
+        except SourcererAPIError as e:
+            raise self._campaign_error("pause", campaign, e) from e
+
+    def resume_campaign(self, campaign: OutboundCampaign) -> None:
+        """Resume the paused live campaign, so it contacts people again.
+
+        Args:
+            campaign: The campaign as main has it, from `get_live_campaign`.
+        """
+        try:
+            self.campaign_handler.resume(campaign.resource_id)
+        except SourcererAPIError as e:
+            raise self._campaign_error("resume", campaign, e) from e
+
+    def archive_campaign(self, campaign: OutboundCampaign) -> None:
+        """Archive the campaign on live.
+
+        Args:
+            campaign: The campaign as main has it, from `get_live_campaign`.
+        """
+        try:
+            self.campaign_handler.archive(campaign.resource_id)
+        except SourcererAPIError as e:
+            raise self._campaign_error("archive", campaign, e) from e
+
+    def wait_for_campaign_test_step(
+        self,
+        campaign: OutboundCampaign,
+        step_id: str,
+        timeout: float = 600,
+        poll_interval: float = 5,
+    ) -> dict[str, Any]:
+        """Poll a test step until it stops running and return it.
+
+        Its `result` names each node as main has it, as `preview_campaign`'s does.
+
+        Args:
+            campaign: The campaign as main has it, from `get_live_campaign`.
+            step_id: The step `start_campaign_test` returned.
+            timeout: Seconds to wait for the step to stop running.
+            poll_interval: Seconds between polls.
+
+        Raises:
+            TimeoutError: if it is still queued or running after `timeout` seconds.
+            SourcererAPIError: if a poll fails.
+        """
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                step = self.api_handler.get_outbound_campaign_test_step(
+                    campaign.resource_id, step_id
+                )
+            except SourcererAPIError as e:
+                raise self._campaign_error("check the test step of", campaign, e) from e
+            if step.get("status") not in ("queued", "running"):
+                if step.get("result"):
+                    names = self._live_campaign_node_names(campaign)
+                    step = {
+                        **step,
+                        "result": self._campaign_steps_with_node_names(step["result"], names),
+                    }
+                return step
+            if time.monotonic() >= deadline:
+                raise TimeoutError(
+                    f"Test step {step_id} of campaign '{campaign.name}' is still "
+                    f"{step.get('status')} after {timeout:g} seconds."
+                )
+            time.sleep(poll_interval)
 
     def trigger_tests(self, test_ids: list[str], name: str | None = None) -> dict:
         """Trigger tests for the project.
@@ -4130,7 +5242,6 @@ class AgentStudioProject:
         Returns:
             dict with success status.
         """
-        import requests
 
         last_response = None
         if schema is not None and not data_only:
@@ -4141,7 +5252,7 @@ class AgentStudioProject:
                     client_env=env,
                     schema=schema,
                 )
-            except requests.HTTPError as e:
+            except PlatformAPIError as e:
                 return {"success": False, "error": str(e), "step": "schema"}
 
         if variables is not None and not schema_only:
@@ -4152,7 +5263,7 @@ class AgentStudioProject:
                     client_env=env,
                     variables=variables,
                 )
-            except requests.HTTPError as e:
+            except PlatformAPIError as e:
                 if last_response and last_response.get("lastUpdated"):
                     self.set_rtc_last_updated(env, last_response["lastUpdated"])
                 return {
@@ -4275,6 +5386,216 @@ class AgentStudioProject:
         except (jsonschema.SchemaError, jsonschema.exceptions.UnknownType) as e:
             return [f"Invalid schema: {e}"]
 
+    def list_secrets(self, project_only: bool = False) -> list[dict]:
+        """List account secret metadata, optionally filtering to this project's access."""
+        secrets = AgentStudioInterface.get_secrets(self.region, self.account_id)
+        if project_only:
+            return [
+                secret
+                for secret in secrets
+                if self.project_id in (secret.get("access_config") or [])
+            ]
+        return secrets
+
+    def get_secret_metadata(self, name: str) -> Optional[dict]:
+        """Find a secret in the metadata list without requesting its value."""
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError("A nonempty secret name is required.")
+        return next(
+            (secret for secret in self.list_secrets() if secret.get("display_name") == name), None
+        )
+
+    @staticmethod
+    def resolve_secret_type(
+        existing: Optional[dict], value_type: Optional[str], delete_keys: Optional[list[str]]
+    ) -> str:
+        """Resolve the requested type and check whether individual keys can be deleted."""
+        stored_type = existing["value_type"] if existing is not None else None
+        if value_type is None:
+            value_type = stored_type or "single"
+        if value_type not in ("single", "key-value"):
+            raise ValueError("Secret type must be single or key-value.")
+        if delete_keys:
+            if stored_type is not None and value_type != stored_type:
+                raise ValueError("--delete-key cannot be used when changing secret type.")
+            if stored_type != "key-value":
+                raise ValueError("--delete-key requires an existing key-value secret.")
+        return value_type
+
+    def set_secret(
+        self,
+        name: str,
+        value: Optional[str | dict[str, Optional[str]]] = None,
+        *,
+        description: Optional[str] = None,
+        value_type: Optional[str] = None,
+        projects: Optional[list[str]] = None,
+        no_projects: bool = False,
+        grant: Optional[list[str]] = None,
+        revoke: Optional[list[str]] = None,
+        delete_keys: Optional[list[str]] = None,
+    ) -> dict:
+        """Save an account secret immediately, preserving omitted value and metadata.
+
+        Changing type replaces the entire value. Updates that keep the key-value
+        type preserve omitted keys and accept None to delete a key.
+        """
+        update = self.prepare_secret_update(
+            name,
+            self.get_secret_metadata(name),
+            description=description,
+            value_type=value_type,
+            projects=projects,
+            no_projects=no_projects,
+            grant=grant,
+            revoke=revoke,
+            delete_keys=delete_keys,
+        )
+        return self.save_secret_update(update, value)
+
+    def get_account_projects(self) -> dict[str, str]:
+        """Return visible project names keyed by their IDs."""
+        return AgentStudioInterface.get_projects(self.region, self.account_id)
+
+    def prepare_secret_update(
+        self,
+        name: str,
+        existing: Optional[dict],
+        *,
+        description: Optional[str] = None,
+        value_type: Optional[str] = None,
+        projects: Optional[list[str]] = None,
+        no_projects: bool = False,
+        grant: Optional[list[str]] = None,
+        revoke: Optional[list[str]] = None,
+        delete_keys: Optional[list[str]] = None,
+        account_projects: Optional[dict[str, str]] = None,
+    ) -> SecretUpdate:
+        """Validate metadata edits and resolve the access list before collecting values."""
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError("A nonempty secret name is required.")
+        for project_ids in (projects, grant, revoke):
+            if project_ids is not None and (
+                not isinstance(project_ids, list)
+                or not all(isinstance(project, str) and project.strip() for project in project_ids)
+            ):
+                raise ValueError("Project IDs must be a list of nonempty strings.")
+        if description is not None and not isinstance(description, str):
+            raise ValueError("Secret descriptions must be strings.")
+        if (projects is not None and no_projects) or (
+            (projects is not None or no_projects) and (grant or revoke)
+        ):
+            raise ValueError("Choose project replacement, --no-projects, or --grant/--revoke.")
+        if set(grant or []) & set(revoke or []):
+            raise ValueError("The same project cannot be both granted and revoked.")
+        if not existing and (grant or revoke):
+            raise ValueError("--grant and --revoke require an existing secret.")
+        if delete_keys is not None and (
+            not isinstance(delete_keys, list)
+            or not all(isinstance(key, str) and key for key in delete_keys)
+        ):
+            raise ValueError("Keys to delete must be a list of nonempty strings.")
+
+        value_type = self.resolve_secret_type(existing, value_type, delete_keys)
+        access = list(existing.get("access_config") or []) if existing else [self.project_id]
+        # Allow revoking stale IDs that are still on the secret's access list.
+        requested_projects = set(projects or []) | set(grant or [])
+        requested_projects.update(project for project in (revoke or []) if project not in access)
+        if requested_projects:
+            if account_projects is None:
+                account_projects = self.get_account_projects()
+            unknown_projects = requested_projects.difference(account_projects)
+            if unknown_projects:
+                raise ValueError(
+                    "Project IDs not found or not visible in this account: "
+                    + ", ".join(sorted(unknown_projects))
+                )
+        if projects is not None:
+            access = projects
+        elif no_projects:
+            access = []
+        else:
+            access = [project for project in access if project not in (revoke or [])]
+            access.extend(grant or [])
+        if not all(isinstance(project, str) and project.strip() for project in access):
+            raise ValueError("Project IDs must be nonempty strings.")
+        return SecretUpdate(
+            name=name,
+            existing=existing,
+            value_type=value_type,
+            description=description,
+            access=list(dict.fromkeys(access)),
+            access_requested=projects is not None or no_projects or bool(grant or revoke),
+            delete_keys=delete_keys or [],
+        )
+
+    def save_secret_update(
+        self, update: SecretUpdate, value: Optional[str | dict[str, Optional[str]]]
+    ) -> dict:
+        """Validate the supplied value and apply the prepared edits."""
+        existing = update.existing
+        delete_keys = update.delete_keys
+        if value is None and update.type_changed:
+            raise ValueError("Changing secret type requires a complete replacement value.")
+        if value is None and existing is None:
+            raise ValueError("A value is required to create a secret.")
+        if value is not None:
+            if update.value_type == "key-value":
+                if (
+                    not isinstance(value, dict)
+                    or not value
+                    or not all(
+                        isinstance(key, str)
+                        and key
+                        and (isinstance(item, str) or (update.patches_keys and item is None))
+                        for key, item in value.items()
+                    )
+                ):
+                    raise ValueError(
+                        "Key-value input requires a nonempty object with nonempty keys and string "
+                        "values. Use null only to delete keys when updating a key-value secret."
+                    )
+            elif not isinstance(value, str) or not value:
+                raise ValueError("A single-value secret requires a nonempty string.")
+
+        if update.patches_keys and (value is not None or delete_keys):
+            changes = dict(value or {})
+            if set(changes) & set(delete_keys or []):
+                raise ValueError("A key cannot be supplied in both the value and --delete-key.")
+            update.validate_remaining_keys(changes)
+            changes.update(dict.fromkeys(delete_keys or []))
+            body = {"display_name": update.name, "secret_value": changes}
+            if update.description is not None:
+                body["description"] = update.description
+            if update.access_requested:
+                body["access_config"] = update.access
+            return AgentStudioInterface.patch_secret(self.region, self.account_id, body)
+
+        body = {
+            "display_name": update.name,
+            "description": update.description
+            if update.description is not None
+            else ((existing or {}).get("description") or ""),
+            "value_type": update.value_type,
+            "access_config": update.access,
+        }
+        if value is not None:
+            body["secret_value"] = value
+        return AgentStudioInterface.set_secret(
+            self.region, self.account_id, body, create=existing is None
+        )
+
+    def delete_secrets(self, names: list[str]) -> None:
+        """Request deletion of the named account secrets in one batch."""
+        if (
+            not isinstance(names, list)
+            or not names
+            or not all(isinstance(name, str) and name.strip() for name in names)
+        ):
+            raise ValueError("At least one nonempty secret name is required.")
+        unique_names = list(dict.fromkeys(names))
+        AgentStudioInterface.delete_secrets(self.region, self.account_id, unique_names)
+
     def get_custom_metrics(self) -> list[dict]:
         """List all custom metrics for the project.
 
@@ -4293,6 +5614,328 @@ class AgentStudioProject:
         """
         return AgentStudioInterface.export_custom_metrics(
             self.region, self.account_id, self.project_id
+        )
+
+    def get_available_metrics(self) -> dict:
+        """List every metric the project can query, built-in metrics included.
+
+        Returns:
+            dict: ``{"metrics": [...], "total": n}`` from the Data API.
+        """
+        return AgentStudioInterface.get_available_metrics(self.region, project_id=self.project_id)
+
+    def query_metric(
+        self,
+        metric: str,
+        aggs: Optional[list[str]] = None,
+        *,
+        from_dt: Optional[str] = None,
+        to_dt: Optional[str] = None,
+        interval: Optional[str] = None,
+        timezone: Optional[str] = None,
+        group_by: Optional[list[str]] = None,
+        channel: Optional[list[str]] = None,
+        client_env: Optional[list[str]] = None,
+        deployment_id: Optional[list[str]] = None,
+        variant_id: Optional[list[str]] = None,
+        filters: Optional[list[dict]] = None,
+        match_any: bool = False,
+        having: Optional[list[dict]] = None,
+        sort: Optional[dict] = None,
+        limit: int = 20,
+        offset: int = 0,
+    ) -> dict:
+        """Aggregate one metric over a window for this project.
+
+        Args:
+            metric: Metric name from :meth:`get_available_metrics` (case-insensitive).
+            aggs: Aggregations to compute; defaults to ``avg`` and ``conversation_count``.
+            from_dt: Inclusive start, ``YYYY-MM-DD`` or an ISO 8601 datetime.
+            to_dt: Exclusive end. A bare date includes the whole of that day.
+            interval: Time bucket (``hourly``, ``daily``, ``weekly``, ``monthly``), or
+                ``None`` for one total. Weekly and monthly buckets are whole
+                weeks (from Monday, UTC) and months, so the window is widened
+                to the bucket boundaries.
+            timezone: IANA timezone for hourly and daily buckets. ``from_dt``
+                and ``to_dt`` with no offset are read in it for hourly, daily and
+                unbucketed queries; weekly and monthly bounds stay UTC.
+            group_by: Dimensions to group by.
+            channel: Restrict to these channels.
+            client_env: Restrict to these environments.
+            deployment_id: Restrict to these deployment IDs.
+            variant_id: Restrict to these variant IDs.
+            filters: Conversation filters, each ``{"metric", "op", "value"}``.
+            match_any: Match conversations that satisfy any filter instead of all.
+            having: Bucket thresholds, each ``{"field", "op", "value"}``.
+            sort: Secondary sort, ``{"field", "order"}``.
+            limit: Rows per page, 1 to 100.
+            offset: Rows to skip, up to 1000.
+
+        Returns:
+            dict: Columns, rows and paging from the Data API, plus ``window``
+            (``{"from_datetime", "to_datetime"}``) when the window was widened.
+
+        Raises:
+            ValueError: If any argument is outside what the Data API accepts.
+        """
+        window_from, window_to, widened = _bucket_window(from_dt, to_dt, interval, timezone)
+        result = self._query_metric(
+            metric,
+            aggs,
+            from_dt=window_from,
+            to_dt=window_to,
+            interval=interval,
+            timezone=timezone,
+            group_by=group_by,
+            channel=channel,
+            client_env=client_env,
+            deployment_id=deployment_id,
+            variant_id=variant_id,
+            filters=filters,
+            match_any=match_any,
+            having=having,
+            sort=sort,
+            limit=limit,
+            offset=offset,
+        )
+        if widened:
+            result = {**result, "window": {"from_datetime": window_from, "to_datetime": window_to}}
+        return result
+
+    def _query_metric(self, metric: str, aggs: Optional[list[str]], **query: Any) -> dict:
+        """Validate one metric query, scope it to this project and send it."""
+        body = _build_metric_query(metric, aggs, **query)
+        return AgentStudioInterface.query_metric(
+            self.region, body={**body, "project_id": self.project_id}
+        )
+
+    def get_poly_score(
+        self,
+        *,
+        from_dt: Optional[str] = None,
+        to_dt: Optional[str] = None,
+        interval: Optional[str] = "daily",
+        timezone: Optional[str] = None,
+        group_by: Optional[list[str]] = None,
+        channel: Optional[list[str]] = None,
+        client_env: Optional[list[str]] = None,
+        limit: int = 20,
+        offset: int = 0,
+        version: str = "v2",
+    ) -> dict:
+        """Poly Score for this project: an overall summary plus a bucketed table.
+
+        Reads Poly Score (1-5), the score new conversations get (``v2`` in the
+        Data API). Pass ``version="v1"`` for the previous Poly Score (0-10) on
+        older conversations.
+
+        The summary comes from its own unbucketed, ungrouped query, so it covers
+        the whole window whatever ``limit`` and ``offset`` leave in the table.
+        For weekly and monthly buckets both queries use the window widened to
+        whole buckets, as in :meth:`query_metric`.
+        With neither bound given, the window is the last
+        ``POLY_SCORE_DEFAULT_DAYS`` days.
+
+        Args:
+            from_dt: Inclusive start, as for :meth:`query_metric`.
+            to_dt: Exclusive end, as for :meth:`query_metric`.
+            interval: Time bucket for the table; defaults to ``daily``.
+            timezone: IANA timezone for hourly and daily buckets. Bounds with
+                no offset are read in it, for the summary as well as the table,
+                except for weekly and monthly buckets, whose bounds stay UTC.
+            group_by: Dimensions to group the table by.
+            channel: Restrict to these channels.
+            client_env: Restrict to these environments.
+            limit: Table rows per page.
+            offset: Table rows to skip.
+            version: Poly Score version, ``v2`` or ``v1``.
+
+        Returns:
+            dict: The bucketed table (``columns``, ``rows``, ``limit``, ``offset``) plus
+            ``summary``: ``{"version", "scale", "average", "conversations",
+            "from_datetime", "to_datetime"}``, and ``window`` when the window was widened.
+
+        Raises:
+            ValueError: If any argument is outside what the Data API accepts.
+        """
+        if version not in POLY_SCORE_VERSIONS:
+            raise ValueError(
+                f"Poly Score version must be one of: {', '.join(POLY_SCORE_VERSIONS)}. "
+                f"Got {version!r}."
+            )
+        score = POLY_SCORE_VERSIONS[version]
+        default_end = None
+        if from_dt is None and to_dt is None:
+            now = datetime.now(UTC).replace(microsecond=0)
+            from_dt = (now - timedelta(days=POLY_SCORE_DEFAULT_DAYS)).isoformat()
+            default_end = now.isoformat()
+        # Widen here, not only in the table query, so the summary and the
+        # table always cover the same window.
+        from_dt, to_dt, widened = _bucket_window(from_dt, to_dt, interval, timezone)
+        to_dt = to_dt or default_end
+        cohort = {
+            "from_dt": from_dt,
+            "to_dt": to_dt,
+            "channel": channel,
+            "client_env": client_env,
+        }
+        aggs = ["avg", "conversation_count"]
+
+        overall = self._query_metric(score["metric"], aggs, limit=1, **cohort)
+        columns = overall.get("columns") or []
+        rows = overall.get("rows") or []
+        summary: dict[str, Any] = {
+            "version": version,
+            "scale": score["scale"],
+            "average": None,
+            "conversations": 0,
+            "from_datetime": from_dt,
+            "to_datetime": to_dt,
+        }
+        if rows:
+            row = dict(zip(columns, rows[0]))
+            average = row.get("avg")
+            summary["average"] = round(float(average), 2) if average is not None else None
+            summary["conversations"] = int(row.get("conversation_count") or 0)
+
+        table = self._query_metric(
+            score["metric"],
+            aggs,
+            interval=interval,
+            timezone=timezone,
+            group_by=group_by,
+            limit=limit,
+            offset=offset,
+            **cohort,
+        )
+        result = {**table, "summary": summary}
+        if widened:
+            result["window"] = {"from_datetime": from_dt, "to_datetime": to_dt}
+        return result
+
+    def search_conversations(
+        self,
+        *,
+        from_dt: Optional[str] = None,
+        to_dt: Optional[str] = None,
+        filters: Optional[list[dict]] = None,
+        match_any: bool = False,
+        channel: Optional[list[str]] = None,
+        client_env: Optional[list[str]] = None,
+        fields: Optional[list[str]] = None,
+        sort: Optional[dict] = None,
+        limit: int = 20,
+        offset: int = 0,
+    ) -> dict:
+        """Search this project's conversations by metric values, cohort and window.
+
+        Args:
+            from_dt: Inclusive lower bound on start time, ``YYYY-MM-DD`` or ISO 8601.
+            to_dt: Exclusive upper bound. A bare date includes the whole of that day.
+            filters: Conversation filters, each ``{"metric", "op", "value"}``. The
+                metric may also be ``conversation_id`` or ``CUSTOM_SCORE_<id>``.
+            match_any: Match conversations that satisfy any filter instead of all.
+            channel: Restrict to these channels.
+            client_env: Restrict to these environments.
+            fields: Metric keys to include per conversation; ``None`` returns all.
+            sort: ``{"field", "order"}``; field is ``started_at``, ``duration`` or
+                ``conversation_id``.
+            limit: Conversations per page, 1 to 100.
+            offset: Conversations to skip, up to 1000.
+
+        Returns:
+            dict: ``{"conversations": [...], "total", "limit", "offset"}`` from the Data API.
+
+        Raises:
+            ValueError: If any argument is outside what the Data API accepts.
+        """
+        _check_choices("Channel", channel, DATA_CHANNELS)
+        _check_choices("Environment", client_env, DATA_CLIENT_ENVS)
+        _check_paging(limit, offset)
+        body: dict[str, Any] = {"project_id": self.project_id, "limit": limit, "offset": offset}
+        optional = {
+            "from": _window_bound(from_dt, None) if from_dt else None,
+            "to": _window_bound(to_dt, None, exclusive_end=True) if to_dt else None,
+            "filters": _check_filters(filters, DATA_CONVERSATION_FILTER_OPS) or None,
+            "filter_operator": "or" if match_any else None,
+            "channel": list(channel) if channel else None,
+            "client_env": list(client_env) if client_env else None,
+            "fields": list(fields) if fields else None,
+            "sort": _check_sort(sort, DATA_CONVERSATION_SORT_FIELDS),
+        }
+        body.update({k: v for k, v in optional.items() if v is not None})
+        return AgentStudioInterface.search_conversations(self.region, body=body)
+
+    def search_transcripts(
+        self,
+        query: str,
+        *,
+        from_dt: Optional[str] = None,
+        to_dt: Optional[str] = None,
+        context_turns: int = 1,
+        limit: int = 20,
+        offset: int = 0,
+    ) -> dict:
+        """Search this project's transcripts for a phrase.
+
+        The project id is always sent: Personal Access Tokens need it on this
+        route, and account keys accept it as a scope.
+
+        Args:
+            query: Phrase to search for, 3 to 300 characters.
+            from_dt: Inclusive lower bound on start time.
+            to_dt: Exclusive upper bound. A bare date includes the whole of that day.
+            context_turns: Turns of context on each side of a match, 0 to 3.
+            limit: Conversations per page, 1 to 100.
+            offset: Conversations to skip, up to 1000.
+
+        Returns:
+            dict: ``{"results": [...], "total", "limit", "offset"}`` from the Data API.
+
+        Raises:
+            ValueError: If any argument is outside what the Data API accepts.
+        """
+        phrase = (query or "").strip()
+        if not DATA_TRANSCRIPT_QUERY_MIN_CHARS <= len(phrase) <= DATA_TRANSCRIPT_QUERY_MAX_CHARS:
+            raise ValueError(
+                "The search phrase must be "
+                f"{DATA_TRANSCRIPT_QUERY_MIN_CHARS} to {DATA_TRANSCRIPT_QUERY_MAX_CHARS} characters."
+            )
+        if not 0 <= context_turns <= DATA_TRANSCRIPT_MAX_CONTEXT_TURNS:
+            raise ValueError(
+                f"Context turns must be between 0 and {DATA_TRANSCRIPT_MAX_CONTEXT_TURNS}. "
+                f"Got {context_turns}."
+            )
+        _check_paging(limit, offset)
+        params: dict[str, Any] = {
+            "q": phrase,
+            "project_id": self.project_id,
+            "context_turns": context_turns,
+            "limit": limit,
+            "offset": offset,
+        }
+        if from_dt:
+            params["from"] = _window_bound(from_dt, None)
+        if to_dt:
+            params["to"] = _window_bound(to_dt, None, exclusive_end=True)
+        return AgentStudioInterface.search_transcripts(self.region, params=params)
+
+    def get_transcript(self, conversation_id: str) -> dict:
+        """Fetch one conversation's transcript, scoped to this project.
+
+        Args:
+            conversation_id: The conversation ID.
+
+        Returns:
+            dict: ``{"conversation_id", "project_id", "turns": [...], "total_turns"}``.
+
+        Raises:
+            ValueError: If the conversation id is empty.
+        """
+        if not conversation_id or not conversation_id.strip():
+            raise ValueError("A conversation ID is required.")
+        return AgentStudioInterface.get_transcript(
+            self.region, conversation_id=conversation_id.strip(), project_id=self.project_id
         )
 
     def create_custom_metric(self, data: dict) -> dict:
@@ -4618,3 +6261,28 @@ class AgentStudioProject:
             return datetime.strptime(deployment["created_at"], "%a, %d %b %Y %H:%M:%S %Z")
 
         return max(deployments, key=created_at, default=None)
+
+    def refresh_library(self, force_refresh: bool = False) -> Library:
+        """Load the library for the current region.
+
+        The library will be refreshed if:
+        - No library has been loaded
+        - The force_refresh flag is set to True
+        - The library was last refreshed more than a day ago
+
+        Args:
+            force_refresh (bool): Whether to force a refresh of the library.
+
+        Returns:
+            Library: The refreshed library object.
+        """
+        if not self.library or force_refresh or self.library.is_stale:
+            try:
+                library = Library.load_library_from_api(self.region, self.api_handler)
+                self.library = library
+            except Exception as e:
+                if not force_refresh:
+                    logger.warning(f"Failed to refresh library: {e}")
+                else:
+                    raise
+        return self.library

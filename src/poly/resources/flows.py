@@ -52,6 +52,15 @@ from poly.handlers.protobuf.flows_pb2 import (
     UpdateNoCodeStep,
     UpdateStep,
 )
+from poly.library import (
+    Library,
+    asr_reference_from_name,
+    asr_reference_to_name,
+    llm_reference_from_name,
+    llm_reference_to_name,
+    validate_asr_reference,
+    validate_llm_reference,
+)
 from poly.resources.entities import Entity
 from poly.resources.function import Function, FunctionType, parse_latency_control
 from poly.resources.resource import (
@@ -67,6 +76,7 @@ logger = logging.getLogger(__name__)
 FUNCTION_REGEX = re.compile(r"{{f[nt]:([\w-]+)}}")
 # Flow step names: alphanumeric, extended Latin (C0–024F, 1E00–1EFF), and _ &,/.-
 FLOW_STEP_NAME_PATTERN = re.compile(r"^[a-zA-Z0-9\u00C0-\u024F\u1E00-\u1EFF_ &,/.\-]+$")
+CONDITION_NAME_MAX_LENGTH = 50
 FLOW_REFERENCES = [
     "global_functions",
     "sms",
@@ -222,12 +232,20 @@ class FlowConfig(YamlResource):
         if not found_step:
             raise ValueError(f"Start step '{self.start_step}' not found.")
 
-        # Check description exists
-        if not self.description:
-            raise ValueError("Description cannot be empty.")
-
         if self.description != self.description.strip():
             raise ValueError("Description cannot contain leading or trailing whitespace.")
+
+        # A function step and a default or advanced step live in different folders, so
+        # only their names can show that they clash.
+        step_names = [
+            resource.resource_name
+            for resource in resource_mappings or []
+            if issubclass(resource.resource_type, BaseFlowStep)
+            and resource.flow_id == self.resource_id
+        ]
+        duplicates = sorted({name for name in step_names if step_names.count(name) > 1})
+        if duplicates:
+            raise ValueError(f"Step names must be unique within a flow. Duplicates: {duplicates}")
 
     def build_update_proto(
         self,
@@ -564,6 +582,7 @@ class FlowStep(BaseFlowStep, YamlResource):
         d: dict,
         file_path: str = None,
         resource_mappings: list[ResourceMapping] = None,
+        library: Library = None,
         **kwargs,
     ) -> dict:
         """Return dict with resource IDs replaced by names."""
@@ -609,6 +628,12 @@ class FlowStep(BaseFlowStep, YamlResource):
                     condition["required_entities"] = [
                         entity_mappings.get(entity_id, entity_id) for entity_id in required_entities
                     ]
+
+        if asr_settings := d.get("asr"):
+            d["asr"] = asr_reference_to_name(asr_settings, library)
+        if llm_settings := d.get("llm"):
+            d["llm"] = llm_reference_to_name(llm_settings, library, "provider_model_id")
+
         return d
 
     @classmethod
@@ -617,6 +642,7 @@ class FlowStep(BaseFlowStep, YamlResource):
         yaml_dict: dict,
         resource_mappings: list[ResourceMapping] = None,
         file_path: str = None,
+        library: Library = None,
         **kwargs,
     ) -> dict:
         """Replace resource names with IDs in a parsed YAML dict."""
@@ -664,6 +690,11 @@ class FlowStep(BaseFlowStep, YamlResource):
                         for entity_name in required_entities
                     ]
                     condition["required_entities"] = new_required_entities
+
+        if asr_settings := yaml_dict.get("asr"):
+            yaml_dict["asr"] = asr_reference_from_name(asr_settings, library)
+        if llm_settings := yaml_dict.get("llm"):
+            yaml_dict["llm"] = llm_reference_from_name(llm_settings, library, "provider_model_id")
 
         return yaml_dict
 
@@ -718,7 +749,7 @@ class FlowStep(BaseFlowStep, YamlResource):
             raise ValueError(f"Error loading YAML file: {file_path}") from e
 
         yaml_dict = cls.from_pretty_dict(
-            yaml_dict, resource_mappings=resource_mappings, file_path=file_path
+            yaml_dict, resource_mappings=resource_mappings, file_path=file_path, **kwargs
         )
 
         # Get file name from file_path
@@ -737,7 +768,9 @@ class FlowStep(BaseFlowStep, YamlResource):
         utils.check_yaml_field_types(instance)
         return instance
 
-    def validate(self, resource_mappings: list[ResourceMapping] = None, **kwargs):
+    def validate(
+        self, resource_mappings: list[ResourceMapping] = None, library: Library = None, **kwargs
+    ):
         """Validate the flow step resource."""
         if not self.name:
             raise ValueError("Name cannot be empty.")
@@ -746,9 +779,6 @@ class FlowStep(BaseFlowStep, YamlResource):
             raise ValueError(
                 "Name must contain only letters (including accented), numbers, and _ & , / . -"
             )
-
-        if self.prompt is None or not self.prompt.strip():
-            raise ValueError("Prompt cannot be empty.")
 
         # Check flow config exists in resource mappings
         found_flow = False
@@ -798,6 +828,13 @@ class FlowStep(BaseFlowStep, YamlResource):
             except Exception as e:
                 raise ValueError(f"Condition '{condition.name}': {e}") from e
 
+        names = [condition.name.strip() for condition in self.conditions]
+        duplicates = sorted({name for name in names if names.count(name) > 1})
+        if duplicates:
+            raise ValueError(
+                f"Condition names must be unique within a step. Duplicates: {duplicates}"
+            )
+
         entity_ids = set(
             resource.resource_id
             for resource in resource_mappings or []
@@ -808,7 +845,7 @@ class FlowStep(BaseFlowStep, YamlResource):
                 if entity_id not in entity_ids:
                     raise ValueError(f"Requested entity '{entity_id}' not found.")
 
-        self.settings.validate()
+        self.settings.validate(library=library)
 
     def build_update_proto(
         self,
@@ -1126,11 +1163,6 @@ class DTMFConfig:
         )
 
 
-def _drop_unset(values: dict) -> dict:
-    """Drop keys whose override was never set, so they don't surface as nulls in YAML."""
-    return {key: value for key, value in values.items() if value is not None}
-
-
 @dataclass
 class ASRConfig:
     """ASR Configuration."""
@@ -1138,17 +1170,23 @@ class ASRConfig:
     # Every field is an optional override, so a step may set only some of them.
     provider: Optional[str] = None
     model: Optional[str] = None
+    # A model name from the file that the library couldn't turn into a provider and model.
+    name: Optional[str] = None
 
-    def validate(self):
-        """Validate the ASR configuration."""
-        pass
+    def validate(self, library: Optional[Library] = None):
+        """Validate the ASR configuration against the model library, when there is one."""
+        validate_asr_reference(library, self.name, self.provider, self.model)
 
     def to_yaml_dict(self) -> dict:
         """Return a dictionary suitable for YAML serialization."""
-        return _drop_unset({"provider": self.provider, "model": self.model})
+        return utils.drop_unset({"name": self.name, "provider": self.provider, "model": self.model})
 
     def to_proto(self) -> FlowASRConfig:
         """Convert to proto representation."""
+        if self.name:
+            raise ValueError(
+                f"Unknown ASR model '{self.name}'. Use a known model name, or a provider and model."
+            )
         return FlowASRConfig(provider=self.provider, model=self.model)
 
 
@@ -1176,7 +1214,7 @@ class VADConfig:
 
     def to_yaml_dict(self) -> dict:
         """Return a dictionary suitable for YAML serialization."""
-        return _drop_unset(
+        return utils.drop_unset(
             {
                 "provider": self.provider,
                 "vad_start": self.vad_start,
@@ -1267,15 +1305,18 @@ class LLMConfig:
     # Both fields are optional overrides, so a step may set only one of them.
     provider_model_id: Optional[str] = None
     reasoning_effort: ReasoningEffort = ReasoningEffort.UNSPECIFIED
+    # A model name from the file that the library couldn't turn into a provider model ID.
+    name: Optional[str] = None
 
-    def validate(self):
-        """Validate the LLM configuration."""
-        pass
+    def validate(self, library: Optional[Library] = None):
+        """Validate the LLM configuration against the model library, when there is one."""
+        validate_llm_reference(library, self.name, self.provider_model_id, "provider_model_id")
 
     def to_yaml_dict(self) -> dict:
         """Return a dictionary suitable for YAML serialization."""
-        return _drop_unset(
+        return utils.drop_unset(
             {
+                "name": self.name,
                 "provider_model_id": self.provider_model_id,
                 "reasoning_effort": self.reasoning_effort.value,
             }
@@ -1283,6 +1324,11 @@ class LLMConfig:
 
     def to_proto(self) -> FlowLLMConfig:
         """Convert to proto representation."""
+        if self.name:
+            raise ValueError(
+                f"Unknown language model '{self.name}'. "
+                "Use a known model name, or a provider_model_id."
+            )
         return FlowLLMConfig(
             provider_model_id=self.provider_model_id,
             reasoning_effort=REASONING_EFFORT_TO_PROTO_INT[self.reasoning_effort],
@@ -1428,18 +1474,18 @@ class FlowSettings(SubResource):
             llm=llm_data or None,
         )
 
-    def validate(self, **kwargs):
+    def validate(self, library: Library = None, **kwargs):
         """Validate the flow settings resource."""
         self.asr_biasing.validate()
         self.dtmf.validate()
         if self.asr:
-            self.asr.validate()
+            self.asr.validate(library=library)
         if self.vad:
             self.vad.validate()
         if self.barge_in:
             self.barge_in.validate()
         if self.llm:
-            self.llm.validate()
+            self.llm.validate(library=library)
 
     def build_update_proto(self) -> Flow_UpdateStepSettings:
         """Create a proto for updating the flow settings."""
@@ -1679,13 +1725,19 @@ class Condition(SubResource):
 
     def validate(self, resource_mappings: list[ResourceMapping] = None, **kwargs):
         """Validate the condition resource."""
-        if not self.name:
+        name = (self.name or "").strip()
+        if not name:
             raise ValueError("Condition name cannot be empty.")
+
+        if len(name) > CONDITION_NAME_MAX_LENGTH:
+            raise ValueError(
+                f"Condition name cannot be longer than {CONDITION_NAME_MAX_LENGTH} characters."
+            )
 
         if self.condition_type not in ConditionType:
             raise ValueError(f"Invalid condition type: {self.condition_type}")
 
-        # Check child step exists in resource mappings
+        # Check child step exists in this condition's flow
         # and also all required entities exist in resource mappings
         required_entity_ids = set(self.required_entities)
         if self.condition_type != ConditionType.EXIT_FLOW:
@@ -1697,7 +1749,8 @@ class Condition(SubResource):
             if (
                 not found_step
                 and issubclass(resource.resource_type, BaseFlowStep)
-                and resource.resource_id.removeprefix(resource.flow_id + "_") == self.child_step
+                and resource.flow_id == self.flow_id
+                and resource.resource_id == f"{self.flow_id}_{self.child_step}"
             ):
                 found_step = True
 
@@ -1708,7 +1761,7 @@ class Condition(SubResource):
                 break
 
         if not found_step:
-            raise ValueError(f"Step '{self.child_step}' not found")
+            raise ValueError(f"Step '{self.child_step}' not found in this flow")
 
         if required_entity_ids:
             raise ValueError(f"Required entities not found: {required_entity_ids}")
