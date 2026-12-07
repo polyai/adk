@@ -152,7 +152,7 @@ class PullCommand(BaseCommand):
         pull_parser.add_argument(
             "--format",
             action="store_true",
-            help="Format resources after pulling.",
+            help="Format the files this pull writes. Run 'poly format' to format the whole project.",
             default=False,
         )
         pull_parser.add_argument(
