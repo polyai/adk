@@ -438,6 +438,28 @@ class CodeUtilsTests(unittest.TestCase):
         self.assertNotIn("import os", formatted)
         self.assertIn("return undefined_name", formatted)
 
+    def test_preformat_with_ruff_matches_formatting_each_code(self):
+        codes = [
+            "values=[1,2 ,3]\n",
+            "import os\n\n\ndef f():\n    return undefined_name\n",
+            "def f(:\n    pass\n",
+            "values=[1,2 ,3]\n",
+        ]
+        logger_name = resource_utils.logger.name
+
+        with patch.object(resource_utils, "_preformatted", (None, {})):
+            with self.assertLogs(logger_name, "ERROR"):
+                one_at_a_time = [resource_utils.format_code_with_ruff(code, "f") for code in codes]
+            resource_utils.preformat_with_ruff(codes)
+            with (
+                patch.object(resource_utils.subprocess, "run", side_effect=AssertionError),
+                self.assertLogs(logger_name, "ERROR") as logs,
+            ):
+                together = [resource_utils.format_code_with_ruff(code, "f") for code in codes]
+
+        self.assertEqual(together, one_at_a_time)
+        self.assertIn("Ruff formatting failed for f.", "\n".join(logs.output))
+
     def test_restore_function_def_line(self):
         # Test restoring function definition line
         expected_function_def_line = "def test_code(conv: Conversation, param1: str, param2: int):"

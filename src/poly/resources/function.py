@@ -232,7 +232,7 @@ class LatencyControl(SubResource):
 class Function(Resource):
     """Dataclass representing an Agent Studio function"""
 
-    format_on_threads = True
+    formats_with_ruff = True
 
     description: str
     code: str

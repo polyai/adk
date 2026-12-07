@@ -14,7 +14,9 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import threading
+import tomllib
 import types
 import typing
 from dataclasses import fields, is_dataclass
@@ -731,6 +733,13 @@ def format_code_with_ruff(code: str, file_name: str) -> str:
     Returns:
         str: The formatted code.
     """
+    config, results = _preformatted
+    if code in results and config == _ruff_config_for_stdin(os.getcwd()):
+        formatted, error = results[code]
+        if error:
+            logger.error(f"Ruff formatting failed for {file_name}. {error}")
+        return formatted
+
     ruff_cmd = _ruff_command()
 
     # Run ruff format
@@ -759,6 +768,82 @@ def format_code_with_ruff(code: str, file_name: str) -> str:
     output = process.stdout.decode()
 
     return output
+
+
+@functools.lru_cache(maxsize=8)
+def _ruff_config_for_stdin(cwd: str) -> Optional[str]:
+    """Return the config file ruff uses for code it reads from stdin in cwd, if there is one.
+
+    For stdin, ruff looks from the working directory upwards for `.ruff.toml`, `ruff.toml`, or a
+    `pyproject.toml` with a `[tool.ruff]` table, in that order within each directory.
+    """
+    directory = cwd
+    while True:
+        for name in (".ruff.toml", "ruff.toml"):
+            path = os.path.join(directory, name)
+            if os.path.isfile(path):
+                return path
+        path = os.path.join(directory, "pyproject.toml")
+        if os.path.isfile(path):
+            try:
+                with open(path, "rb") as f:
+                    if "ruff" in tomllib.load(f).get("tool", {}):
+                        return path
+            except (OSError, tomllib.TOMLDecodeError):
+                pass
+        parent = os.path.dirname(directory)
+        if parent == directory:
+            return None
+        directory = parent
+
+
+# The latest batch from preformat_with_ruff: the stdin config it was formatted with, and each
+# code's formatted text with the error ruff reported for it, if any.
+_preformatted: tuple[Optional[str], dict[str, tuple[str, Optional[str]]]] = (None, {})
+
+_RUFF_PARSE_ERROR = re.compile(r"Failed to parse .*?code_(?P<index>\d+)\.py:(?P<message>.*)")
+
+
+def preformat_with_ruff(codes: typing.Iterable[str]) -> None:
+    """Format many code strings with two ruff runs in total, for format_code_with_ruff to return.
+
+    format_code_with_ruff starts two ruff processes for each call. A caller about to format many
+    strings calls this first, and those calls then return the results of this batch, which are
+    the same as formatting each string on its own.
+
+    Args:
+        codes: The code strings that are about to be formatted.
+    """
+    global _preformatted
+    unique = list(dict.fromkeys(codes))
+    if not unique:
+        return
+    config = _ruff_config_for_stdin(os.getcwd())
+    # Without a cache, ruff leaves no .ruff_cache folder behind, which formatting stdin never does.
+    options = ["--no-cache", "--no-force-exclude"] + (["--config", config] if config else [])
+
+    with tempfile.TemporaryDirectory() as directory:
+        paths = [os.path.join(directory, f"code_{index}.py") for index in range(len(unique))]
+        for path, code in zip(paths, unique):
+            with open(path, "w", encoding="utf-8", newline="") as f:
+                f.write(code)
+
+        # ruff leaves files it can't parse as they were, as format_code_with_ruff returns them.
+        errors: dict[int, str] = {}
+        for command in (["format"], ["check", "--fix"]):
+            process = subprocess.run(
+                _ruff_command() + command + options + paths, capture_output=True
+            )
+            for line in process.stderr.decode().splitlines():
+                if match := _RUFF_PARSE_ERROR.search(line):
+                    errors.setdefault(int(match["index"]), match["message"].strip())
+
+        results = {}
+        for index, (path, code) in enumerate(zip(paths, unique)):
+            with open(path, encoding="utf-8", newline="") as f:
+                results[code] = (f.read(), errors.get(index))
+
+    _preformatted = (config, results)
 
 
 def format_yaml(yaml_content: str, file_name: str) -> str:

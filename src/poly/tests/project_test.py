@@ -10,6 +10,7 @@ import dataclasses
 import json
 import os
 import shutil
+import subprocess
 import tempfile
 import unittest
 from copy import deepcopy
@@ -3576,6 +3577,42 @@ class PullProjectTest(unittest.TestCase):
         ]
         self.assertEqual(test_func_calls, [])
 
+    def test_pull_project_format_runs_ruff_once_for_all_functions(self):
+        """A formatted pull formats all its functions in one ruff run, with the same result."""
+        incoming_resources = deepcopy(AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR).resources)
+        for resource_id in ("FUNCTION-test_function", "FUNCTION-test_function_with_parameters"):
+            function = incoming_resources[Function][resource_id]
+            function.code += "\nvalues=[1,2 ,3]\n"
+
+        def pull(preformat: bool) -> tuple[dict[str, str], int]:
+            self.mock_save_to_file.reset_mock()
+            self.mock_api_handler.pull_resources.return_value = (
+                deepcopy(incoming_resources),
+                [],
+                {},
+            )
+            project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+            with (
+                patch.object(resource_utils, "_preformatted", (None, {})),
+                patch.object(resource_utils.subprocess, "run", wraps=subprocess.run) as run,
+                patch.object(
+                    resource_utils,
+                    "preformat_with_ruff",
+                    wraps=resource_utils.preformat_with_ruff if preformat else lambda codes: None,
+                ),
+            ):
+                project.pull_project(force=False, format=True)
+            saved = {call.args[1]: call.args[0] for call in self.mock_save_to_file.call_args_list}
+            return saved, run.call_count
+
+        saved_one_at_a_time, runs_one_at_a_time = pull(preformat=False)
+        saved_together, runs_together = pull(preformat=True)
+
+        self.assertEqual(saved_together, saved_one_at_a_time)
+        self.assertIn("values = [1, 2, 3]", "\n".join(saved_together.values()))
+        self.assertEqual(runs_together, 2)
+        self.assertGreater(runs_one_at_a_time, 2)
+
     def test_pull_project_added_locally_and_remote_different(self):
         """Test pulling when a resource was added locally and exists remotely"""
         project_data = deepcopy(PROJECT_DATA)
@@ -4340,6 +4377,15 @@ class FormatFilesOnDiskTest(unittest.TestCase):
         self.assertCountEqual(affected, self.function_files)
         for path in self.function_files:
             self.assertIn("values = [1, 2, 3]", self._read(path), path)
+
+    def test_format_runs_ruff_twice_for_all_function_files(self):
+        with (
+            patch.object(resource_utils, "_preformatted", (None, {})),
+            patch.object(resource_utils.subprocess, "run", wraps=subprocess.run) as run,
+        ):
+            self.project.format_files(self.function_files)
+
+        self.assertEqual(run.call_count, 2)
 
     def test_format_check_reports_without_writing(self):
         before = {path: self._read(path) for path in self.function_files}

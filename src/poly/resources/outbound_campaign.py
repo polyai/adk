@@ -1858,7 +1858,7 @@ class OutboundCampaignFunction(Resource):
     any other renamed resource. It has no command of its own: a change goes out with its node.
     """
 
-    format_on_threads = True
+    formats_with_ruff = True
 
     campaign_folder: str = ""
     code: str = ""
