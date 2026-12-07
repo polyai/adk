@@ -408,12 +408,18 @@ def validate_references(
     return len(invalid_references) == 0, invalid_references
 
 
+# How many mappings lists each thread keeps tables for. A pull renders resources with the
+# original and the incoming mappings in turn, so with one, every switch would rebuild them.
+_MAPPINGS_MEMO_SIZE = 4
+
+
 class _ThreadMappingsMemo(threading.local):
     """Holds each thread's own memo for memo_for_mappings."""
 
     def __init__(self) -> None:
-        # (mappings, len(mappings), {key: table}) for the last mappings list this thread passed.
-        self.memo: tuple[Optional[list], int, dict] = (None, 0, {})
+        # (mappings, len(mappings), {key: table}) for the mappings lists this thread passed
+        # most recently, newest first.
+        self.memos: list[tuple[list, int, dict]] = []
 
 
 _thread_mappings_memo = _ThreadMappingsMemo()
@@ -425,10 +431,11 @@ def memo_for_mappings(
     """Return build(), reusing the result while the same mappings list is passed again.
 
     A table derived from the mappings is cached under `key` for as long as calls pass the
-    same list object at the same length; any other list starts a fresh cache. Each thread
-    keeps its own cache, so threads never share or evict each other's tables. A mappings
-    list may be extended between calls but must not be edited in place, and callers must not
-    mutate the returned table.
+    same list object at the same length. Tables are kept for the few lists passed most
+    recently, so callers switching between two lists keep both. Each thread keeps its own
+    cache, so threads never share or evict each other's tables. A mappings list may be
+    extended between calls but must not be edited in place, and callers must not mutate the
+    returned table.
 
     Args:
         mappings: The resource mappings the table is derived from.
@@ -440,10 +447,13 @@ def memo_for_mappings(
     """
     if not mappings or not isinstance(mappings, list):
         return build()
-    memo = _thread_mappings_memo.memo
-    if memo[0] is not mappings or memo[1] != len(mappings):
+    memos = _thread_mappings_memo.memos
+    index = next((i for i, memo in enumerate(memos) if memo[0] is mappings), None)
+    memo = memos.pop(index) if index is not None else None
+    if memo is None or memo[1] != len(mappings):
         memo = (mappings, len(mappings), {})
-        _thread_mappings_memo.memo = memo
+    memos.insert(0, memo)
+    del memos[_MAPPINGS_MEMO_SIZE:]
     tables = memo[2]
     if key not in tables:
         tables[key] = build()
