@@ -11,10 +11,9 @@ import uuid
 import zoneinfo
 from collections import Counter
 from dataclasses import dataclass, field, replace
-from typing import Any, Callable, ClassVar, Optional
+from typing import TYPE_CHECKING, Any, Callable, ClassVar, Optional
 
 import poly.resources.resource_utils as utils
-from poly.handlers.protobuf import outbound_campaigns_pb2 as campaigns_pb2
 from poly.resources.countries import COUNTRY_CODES
 from poly.resources.resource import (
     MultiResourceYamlResource,
@@ -25,6 +24,9 @@ from poly.resources.resource import (
     register_resource,
 )
 from poly.resources.variant_attributes import Variant
+
+if TYPE_CHECKING:
+    from poly.handlers.protobuf import outbound_campaigns_pb2 as campaigns_pb2
 
 logger = logging.getLogger(__name__)
 
@@ -380,6 +382,8 @@ def _rename_route_keys(data: dict, renames: dict[str, str]) -> dict:
 
 
 def _routes_proto(routes: list[dict]) -> list[campaigns_pb2.RouteEdge]:
+    from poly.handlers.protobuf import outbound_campaigns_pb2 as campaigns_pb2
+
     return [
         campaigns_pb2.RouteEdge(
             **utils.drop_unset(
@@ -391,6 +395,8 @@ def _routes_proto(routes: list[dict]) -> list[campaigns_pb2.RouteEdge]:
 
 
 def _function_proto(function: Optional[dict], code: str) -> campaigns_pb2.CampaignNodeFunction:
+    from poly.handlers.protobuf import outbound_campaigns_pb2 as campaigns_pb2
+
     function = function or {}
     return campaigns_pb2.CampaignNodeFunction(
         name=function.get("name") or "",
@@ -405,6 +411,8 @@ def node_data_proto(data: dict, code: str) -> tuple[str, Any]:
     Raises:
         ValueError: if `data.type` is not a known node type.
     """
+    from poly.handlers.protobuf import outbound_campaigns_pb2 as campaigns_pb2
+
     node_type = data["type"]
     function = data.get("function")
     function_name = (function or {}).get("name") or ""
@@ -494,6 +502,8 @@ def node_data_proto(data: dict, code: str) -> tuple[str, Any]:
 
 
 def _dispatch_limits_proto(limits: Optional[dict]) -> Optional[campaigns_pb2.DispatchLimits]:
+    from poly.handlers.protobuf import outbound_campaigns_pb2 as campaigns_pb2
+
     if limits is None:
         return None
     return campaigns_pb2.DispatchLimits(
@@ -509,6 +519,8 @@ def _dispatch_limits_proto(limits: Optional[dict]) -> Optional[campaigns_pb2.Dis
 
 def settings_proto(settings: dict) -> campaigns_pb2.OutboundCampaignSettings:
     """Build the settings message from the camelCase settings block."""
+    from poly.handlers.protobuf import outbound_campaigns_pb2 as campaigns_pb2
+
     window = settings.get("contactWindow")
     return campaigns_pb2.OutboundCampaignSettings(
         **utils.drop_unset(
@@ -1089,6 +1101,8 @@ class OutboundCampaign(MultiResourceYamlResource):
         return errors
 
     def build_create_proto(self) -> campaigns_pb2.OutboundCampaign_Create:
+        from poly.handlers.protobuf import outbound_campaigns_pb2 as campaigns_pb2
+
         return campaigns_pb2.OutboundCampaign_Create(
             id=self.resource_id,
             name=self.name,
@@ -1096,6 +1110,8 @@ class OutboundCampaign(MultiResourceYamlResource):
         )
 
     def build_update_proto(self) -> campaigns_pb2.OutboundCampaign_Update:
+        from poly.handlers.protobuf import outbound_campaigns_pb2 as campaigns_pb2
+
         description = (
             {"clear_description": True}
             if self.description is None
@@ -1106,6 +1122,8 @@ class OutboundCampaign(MultiResourceYamlResource):
         )
 
     def build_delete_proto(self) -> campaigns_pb2.OutboundCampaign_Delete:
+        from poly.handlers.protobuf import outbound_campaigns_pb2 as campaigns_pb2
+
         return campaigns_pb2.OutboundCampaign_Delete(id=self.resource_id)
 
     @property
@@ -1790,6 +1808,8 @@ class OutboundCampaignNode(MultiResourceYamlResource):
         ) or function_parameters(self.data) != function_parameters(self.saved_data)
 
     def _position_proto(self) -> campaigns_pb2.Position:
+        from poly.handlers.protobuf import outbound_campaigns_pb2 as campaigns_pb2
+
         position = self.position or {}
         return campaigns_pb2.Position(x=position.get("x", 0.0), y=position.get("y", 0.0))
 
@@ -1798,6 +1818,8 @@ class OutboundCampaignNode(MultiResourceYamlResource):
         return {data_field: data}
 
     def build_create_proto(self) -> campaigns_pb2.OutboundCampaign_CreateNode:
+        from poly.handlers.protobuf import outbound_campaigns_pb2 as campaigns_pb2
+
         return campaigns_pb2.OutboundCampaign_CreateNode(
             outbound_campaign_id=self.campaign_id,
             node=campaigns_pb2.OutboundCampaignNode(
@@ -1809,6 +1831,8 @@ class OutboundCampaignNode(MultiResourceYamlResource):
         )
 
     def build_update_proto(self) -> campaigns_pb2.OutboundCampaign_UpdateNode:
+        from poly.handlers.protobuf import outbound_campaigns_pb2 as campaigns_pb2
+
         return campaigns_pb2.OutboundCampaign_UpdateNode(
             outbound_campaign_id=self.campaign_id,
             node_id=self.node_id,
@@ -1818,6 +1842,8 @@ class OutboundCampaignNode(MultiResourceYamlResource):
         )
 
     def build_delete_proto(self) -> campaigns_pb2.OutboundCampaign_DeleteNode:
+        from poly.handlers.protobuf import outbound_campaigns_pb2 as campaigns_pb2
+
         return campaigns_pb2.OutboundCampaign_DeleteNode(
             outbound_campaign_id=self.campaign_id, node_id=self.node_id
         )
@@ -1943,6 +1969,8 @@ class OutboundCampaignSettings(SubResource):
         return "outbound_campaign_update_settings"
 
     def build_update_proto(self) -> campaigns_pb2.OutboundCampaign_UpdateSettings:
+        from poly.handlers.protobuf import outbound_campaigns_pb2 as campaigns_pb2
+
         return campaigns_pb2.OutboundCampaign_UpdateSettings(
             id=self.resource_id, settings=settings_proto(self.settings)
         )

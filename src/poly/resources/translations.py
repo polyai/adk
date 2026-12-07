@@ -9,13 +9,6 @@ from dataclasses import dataclass
 from typing import ClassVar, Optional
 
 import poly.resources.resource_utils as utils
-from poly.handlers.protobuf.translations_pb2 import (
-    LanguageHubTranslations_Create,
-    LanguageHubTranslations_Delete,
-    LanguageHubTranslations_Update,
-    LocalizedText,
-    UpdateEntry,
-)
 from poly.resources.languages import AdditionalLanguage, DefaultLanguage
 from poly.resources.resource import MultiResourceYamlResource, ResourceMapping, register_resource
 
@@ -119,6 +112,11 @@ class Translation(MultiResourceYamlResource):
         return "translation"
 
     def build_create_proto(self):
+        from poly.handlers.protobuf.translations_pb2 import (
+            LanguageHubTranslations_Create,
+            LocalizedText,
+        )
+
         return LanguageHubTranslations_Create(
             id=self.resource_id,
             translation_key=self.name,
@@ -129,6 +127,11 @@ class Translation(MultiResourceYamlResource):
         )
 
     def build_update_proto(self):
+        from poly.handlers.protobuf.translations_pb2 import (
+            LanguageHubTranslations_Update,
+            UpdateEntry,
+        )
+
         return LanguageHubTranslations_Update(
             id=self.resource_id,
             translation_key=self.name,
@@ -139,6 +142,8 @@ class Translation(MultiResourceYamlResource):
         )
 
     def build_delete_proto(self):
+        from poly.handlers.protobuf.translations_pb2 import LanguageHubTranslations_Delete
+
         return LanguageHubTranslations_Delete(id=self.resource_id)
 
     def validate(self, resource_mappings: list[ResourceMapping] = None, **kwargs):

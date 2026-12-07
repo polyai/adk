@@ -12,46 +12,9 @@ from abc import ABC
 from dataclasses import dataclass, field
 from enum import Enum
 from functools import cached_property
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 import poly.resources.resource_utils as utils
-from poly.handlers.protobuf.flows_pb2 import (
-    AdvancedStepCondition,
-    ConditionDetails,
-    CreateAdvancedStep,
-    CreateFunctionStep,
-    CreateFunctionStepDefinition,
-    CreateNoCodeCondition,
-    CreateNoCodeStep,
-    CreateStep,
-    DeleteNoCodeCondition,
-    DeleteNoCodeStep,
-    DeleteStep,
-    ExitFlowCondition,
-    Flow_CreateFlow,
-    Flow_CreateStep,
-    Flow_DeleteFlow,
-    Flow_DeleteStep,
-    Flow_UpdateFlow,
-    Flow_UpdateStep,
-    Flow_UpdateStepSettings,
-    FlowASRConfig,
-    FlowBargeInConfig,
-    FlowLLMConfig,
-    FlowStepSettings,
-    FlowVADConfig,
-    FunctionStepCondition,
-    NoCodeStepCondition,
-    StepAsrConfig,
-    StepDtmfConfig,
-    StepPosition,
-    UpdateAdvancedStep,
-    UpdateFunctionStep,
-    UpdateFunctionStepDefinition,
-    UpdateNoCodeCondition,
-    UpdateNoCodeStep,
-    UpdateStep,
-)
 from poly.library import (
     Library,
     asr_reference_from_name,
@@ -69,6 +32,29 @@ from poly.resources.resource import (
     YamlResource,
     register_resource,
 )
+
+if TYPE_CHECKING:
+    from poly.handlers.protobuf.flows_pb2 import (
+        CreateNoCodeCondition,
+        CreateNoCodeStep,
+        CreateStep,
+        DeleteNoCodeCondition,
+        DeleteNoCodeStep,
+        DeleteStep,
+        Flow_CreateStep,
+        Flow_UpdateFlow,
+        Flow_UpdateStep,
+        Flow_UpdateStepSettings,
+        FlowASRConfig,
+        FlowBargeInConfig,
+        FlowLLMConfig,
+        FlowVADConfig,
+        StepAsrConfig,
+        StepDtmfConfig,
+        UpdateNoCodeCondition,
+        UpdateNoCodeStep,
+        UpdateStep,
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -251,6 +237,8 @@ class FlowConfig(YamlResource):
         self,
     ) -> Flow_UpdateFlow:
         """Create a proto for updating the resource."""
+        from poly.handlers.protobuf.flows_pb2 import Flow_UpdateFlow
+
         return Flow_UpdateFlow(
             flow_id=self.resource_id,
             name=self.name,
@@ -260,10 +248,18 @@ class FlowConfig(YamlResource):
 
     def build_delete_proto(self):
         """Create a proto for deleting the resource."""
+        from poly.handlers.protobuf.flows_pb2 import Flow_DeleteFlow
+
         return Flow_DeleteFlow(flow_id=self.resource_id)
 
     def build_create_proto(self):
         """Create a proto for creating the resource."""
+        from poly.handlers.protobuf.flows_pb2 import (
+            CreateNoCodeStep,
+            Flow_CreateFlow,
+            Flow_CreateStep,
+        )
+
         functions = self.functions or []
         all_steps = self.steps or []
 
@@ -851,6 +847,12 @@ class FlowStep(BaseFlowStep, YamlResource):
         self,
     ) -> Flow_UpdateStep | UpdateNoCodeStep:
         """Create a proto for updating the resource."""
+        from poly.handlers.protobuf.flows_pb2 import (
+            Flow_UpdateStep,
+            UpdateAdvancedStep,
+            UpdateNoCodeStep,
+        )
+
         if self.step_type == StepType.ADVANCED_STEP:
             references = utils.get_references_from_prompt(self.prompt, FLOW_REFERENCES)
             return Flow_UpdateStep(
@@ -880,6 +882,8 @@ class FlowStep(BaseFlowStep, YamlResource):
 
     def build_delete_proto(self) -> DeleteNoCodeStep | DeleteStep:
         """Create a proto for deleting the resource."""
+        from poly.handlers.protobuf.flows_pb2 import DeleteNoCodeStep, Flow_DeleteStep
+
         if self.step_type == StepType.ADVANCED_STEP:
             return Flow_DeleteStep(
                 flow_id=self.flow_id,
@@ -898,6 +902,13 @@ class FlowStep(BaseFlowStep, YamlResource):
         self,
     ) -> Flow_CreateStep | CreateNoCodeStep:
         """Create a proto for creating the resource."""
+        from poly.handlers.protobuf.flows_pb2 import (
+            CreateAdvancedStep,
+            CreateNoCodeStep,
+            Flow_CreateStep,
+            StepPosition,
+        )
+
         if self.step_type == StepType.ADVANCED_STEP:
             references = utils.get_references_from_prompt(self.prompt, FLOW_REFERENCES)
             return Flow_CreateStep(
@@ -1090,6 +1101,8 @@ class ASRBiasing:
 
     def to_proto(self) -> StepAsrConfig:
         """Convert to proto representation."""
+        from poly.handlers.protobuf.flows_pb2 import StepAsrConfig
+
         return StepAsrConfig(
             is_enabled=self.is_enabled,
             alphanumeric=self.alphanumeric,
@@ -1153,6 +1166,8 @@ class DTMFConfig:
 
     def to_proto(self) -> StepDtmfConfig:
         """Convert to proto representation."""
+        from poly.handlers.protobuf.flows_pb2 import StepDtmfConfig
+
         return StepDtmfConfig(
             is_enabled=self.is_enabled,
             inter_digit_timeout=self.inter_digit_timeout,
@@ -1183,6 +1198,8 @@ class ASRConfig:
 
     def to_proto(self) -> FlowASRConfig:
         """Convert to proto representation."""
+        from poly.handlers.protobuf.flows_pb2 import FlowASRConfig
+
         if self.name:
             raise ValueError(
                 f"Unknown ASR model '{self.name}'. Use a known model name, or a provider and model."
@@ -1226,6 +1243,8 @@ class VADConfig:
 
     def to_proto(self) -> FlowVADConfig:
         """Convert to proto representation."""
+        from poly.handlers.protobuf.flows_pb2 import FlowVADConfig
+
         return FlowVADConfig(
             provider=self.provider,
             vad_start=self.vad_start,
@@ -1249,6 +1268,8 @@ class BargeInConfig:
 
     def to_proto(self) -> FlowBargeInConfig:
         """Convert to proto representation."""
+        from poly.handlers.protobuf.flows_pb2 import FlowBargeInConfig
+
         return FlowBargeInConfig(is_enabled=self.is_enabled)
 
 
@@ -1324,6 +1345,8 @@ class LLMConfig:
 
     def to_proto(self) -> FlowLLMConfig:
         """Convert to proto representation."""
+        from poly.handlers.protobuf.flows_pb2 import FlowLLMConfig
+
         if self.name:
             raise ValueError(
                 f"Unknown language model '{self.name}'. "
@@ -1489,6 +1512,8 @@ class FlowSettings(SubResource):
 
     def build_update_proto(self) -> Flow_UpdateStepSettings:
         """Create a proto for updating the flow settings."""
+        from poly.handlers.protobuf.flows_pb2 import Flow_UpdateStepSettings, FlowStepSettings
+
         return Flow_UpdateStepSettings(
             flow_id=self.flow_id,
             step_id=self.step_id,
@@ -1642,6 +1667,8 @@ class Condition(SubResource):
 
     def build_update_proto(self) -> UpdateNoCodeCondition:
         """Create a proto for updating the condition."""
+        from poly.handlers.protobuf.flows_pb2 import UpdateNoCodeCondition
+
         return UpdateNoCodeCondition(
             flow_id=self.flow_id,
             step_id=self.step_id,
@@ -1651,6 +1678,8 @@ class Condition(SubResource):
 
     def build_delete_proto(self) -> DeleteNoCodeCondition:
         """Create a proto for deleting the condition."""
+        from poly.handlers.protobuf.flows_pb2 import DeleteNoCodeCondition
+
         return DeleteNoCodeCondition(
             flow_id=self.flow_id,
             step_id=self.step_id,
@@ -1659,6 +1688,8 @@ class Condition(SubResource):
 
     def build_create_proto(self) -> CreateNoCodeCondition:
         """Create a proto for creating the condition."""
+        from poly.handlers.protobuf.flows_pb2 import CreateNoCodeCondition
+
         return CreateNoCodeCondition(
             flow_id=self.flow_id,
             step_id=self.step_id,
@@ -1668,6 +1699,14 @@ class Condition(SubResource):
 
     def _get_condition_type_proto(self) -> dict:
         """Get the condition type proto based on the condition type."""
+        from poly.handlers.protobuf.flows_pb2 import (
+            AdvancedStepCondition,
+            ConditionDetails,
+            ExitFlowCondition,
+            FunctionStepCondition,
+            NoCodeStepCondition,
+        )
+
         if self.condition_type == ConditionType.EXIT_FLOW:
             return {
                 "exit_flow_condition": ExitFlowCondition(
@@ -1968,6 +2007,12 @@ class FunctionStep(Function, BaseFlowStep):
 
     def build_update_proto(self) -> UpdateStep:
         """Create a proto for updating the resource."""
+        from poly.handlers.protobuf.flows_pb2 import (
+            UpdateFunctionStep,
+            UpdateFunctionStepDefinition,
+            UpdateStep,
+        )
+
         return UpdateStep(
             flow_id=self.flow_id,
             step_id=self.step_id,
@@ -1983,6 +2028,8 @@ class FunctionStep(Function, BaseFlowStep):
 
     def build_delete_proto(self) -> DeleteStep:
         """Create a proto for deleting the resource."""
+        from poly.handlers.protobuf.flows_pb2 import DeleteStep
+
         return DeleteStep(
             flow_id=self.flow_id,
             step_id=self.step_id,
@@ -1990,6 +2037,12 @@ class FunctionStep(Function, BaseFlowStep):
 
     def build_create_proto(self) -> CreateStep:
         """Create a proto for creating the resource."""
+        from poly.handlers.protobuf.flows_pb2 import (
+            CreateFunctionStep,
+            CreateFunctionStepDefinition,
+            CreateStep,
+        )
+
         return CreateStep(
             flow_id=self.flow_id,
             function_step=CreateFunctionStep(

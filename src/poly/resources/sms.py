@@ -6,18 +6,17 @@ Copyright PolyAI Limited
 import logging
 import os
 from dataclasses import dataclass
-from typing import ClassVar, Optional
+from typing import TYPE_CHECKING, ClassVar, Optional
 
 import poly.resources.resource_utils as utils
-from poly.handlers.protobuf.sms_pb2 import (
-    SMS_CreateTemplate,
-    SMS_DeleteTemplate,
-    SMS_UpdateTemplate,
-    SMSEnvPhoneNumbers,
-    SMSTemplateReferences,
-    UpdateSMSEnvPhoneNumbers,
-)
 from poly.resources.resource import MultiResourceYamlResource, ResourceMapping, register_resource
+
+if TYPE_CHECKING:
+    from poly.handlers.protobuf.sms_pb2 import (
+        SMS_CreateTemplate,
+        SMS_DeleteTemplate,
+        SMS_UpdateTemplate,
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -163,6 +162,8 @@ class SMSTemplate(MultiResourceYamlResource):
         return "sms_update_template"
 
     def build_update_proto(self) -> SMS_UpdateTemplate:
+        from poly.handlers.protobuf.sms_pb2 import SMS_UpdateTemplate, UpdateSMSEnvPhoneNumbers
+
         return SMS_UpdateTemplate(
             id=self.resource_id,
             name=self.name,
@@ -176,11 +177,19 @@ class SMSTemplate(MultiResourceYamlResource):
         )
 
     def build_delete_proto(self) -> SMS_DeleteTemplate:
+        from poly.handlers.protobuf.sms_pb2 import SMS_DeleteTemplate
+
         return SMS_DeleteTemplate(
             id=self.resource_id,
         )
 
     def build_create_proto(self) -> SMS_CreateTemplate:
+        from poly.handlers.protobuf.sms_pb2 import (
+            SMS_CreateTemplate,
+            SMSEnvPhoneNumbers,
+            SMSTemplateReferences,
+        )
+
         return SMS_CreateTemplate(
             id=self.resource_id,
             name=self.name,
