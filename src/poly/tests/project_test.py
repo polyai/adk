@@ -3064,27 +3064,52 @@ class UnchangedFilesTest(unittest.TestCase):
         self.assertIn(self.TOPIC, reads)
         self.assertIn(os.path.join(self.root, self.TOPIC), modified)
 
-    def test_an_unresolved_name_that_now_exists_reads_the_topic(self):
-        """A reference that didn't resolve when recorded must be read once it can."""
-        self._edit(self.TOPIC, "uses global functions.", "calls {{fn:new_helper}}.")
+    def _record_topic_edit(self, old: str, new: str) -> list[list[str]]:
+        """Edit the topic and record it, as a push of the edit does; return its unresolved refs."""
+        self._edit(self.TOPIC, old, new)
         project = AgentStudioProject.from_file_path(self.root)
-        new, kept, _ = project.find_new_kept_deleted(project.discover_local_resources())
+        new_mappings, kept, _ = project.find_new_kept_deleted(project.discover_local_resources())
         mapping = next(m for m in kept if m.file_path.endswith(self.TOPIC))
-        topic = project.read_local_resource(mapping, new + kept + project.slim_resources)
+        topic = project.read_local_resource(mapping, new_mappings + kept + project.slim_resources)
         project.resources[Topic][topic.resource_id] = topic
         project.file_structure_info = project.compute_file_structure_info(project.resources)
         project._record_fingerprints()
         project.save_config()
-        self.assertIn(
-            ["global_functions", "new_helper"],
-            project.file_fingerprints["files"][self.TOPIC]["unresolved"],
-        )
+        return project.file_fingerprints["files"][self.TOPIC]["unresolved"]
+
+    def test_an_unresolved_name_that_now_exists_reads_the_topic(self):
+        """A reference that didn't resolve when recorded must be read once it can."""
+        unresolved = self._record_topic_edit("uses global functions.", "calls {{fn:new_helper}}.")
+        self.assertIn(["global_functions", "new_helper"], unresolved)
         shutil.copy(
             os.path.join(self.root, "functions", "format_date.py"),
             os.path.join(self.root, "functions", "new_helper.py"),
         )
         self._edit(
             os.path.join("functions", "new_helper.py"), "def format_date(", "def new_helper("
+        )
+
+        _, reads, _ = self._assert_same_as_full_read()
+
+        self.assertIn(self.TOPIC, reads)
+
+    def test_an_unresolved_name_with_a_space_that_now_exists_reads_the_topic(self):
+        """Reading resolves names with spaces, so recording must keep them unresolved too."""
+        unresolved = self._record_topic_edit(
+            "uses global functions.", "transfers to {{ho:night desk}}."
+        )
+        self.assertIn(["handoff", "night desk"], unresolved)
+        self._edit(
+            os.path.join("config", "handoffs.yaml"),
+            "reasons:",
+            "- name: night desk\n"
+            "  description: Overnight transfers\n"
+            "  is_default: false\n"
+            "  sip_config:\n"
+            "    method: refer\n"
+            "    phone_number: '+1555000111'\n"
+            "  sip_headers: []\n"
+            "reasons:",
         )
 
         _, reads, _ = self._assert_same_as_full_read()
@@ -3305,6 +3330,24 @@ class UnchangedFilesTest(unittest.TestCase):
         self.assertIn(self.TOPIC, reads)
         self.assertIn(os.path.join(self.root, self.TOPIC), modified)
 
+    def test_a_push_hashes_each_file_once(self):
+        """Matching files to resources and reading them share one hash per file."""
+        self._record()
+        hashed = []
+        file_bytes_hash = AgentStudioProject._file_bytes_hash
+
+        def recording_hash(self_, rel_path, resource_type, cache):
+            before = set(cache)
+            result = file_bytes_hash(self_, rel_path, resource_type, cache)
+            hashed.extend(set(cache) - before)
+            return result
+
+        with patch.object(AgentStudioProject, "_file_bytes_hash", recording_hash):
+            self._push()
+
+        self.assertTrue(hashed)
+        self.assertEqual(len(hashed), len(set(hashed)))
+
     def test_renaming_a_referenced_resource_reads_the_files_that_name_it(self):
         """The rename keeps the handoff's path and ID, but the topic's name for it is gone."""
         self._record()
@@ -3338,6 +3381,20 @@ class ReferencesTest(unittest.TestCase):
         code = "functions.a\nmyfunctions.b\nx.functions.c\nflows.d.functions\nmyflows.e.functions"
         self.assertEqual(_FUNCTIONS_IMPORT.findall(code), ["a", "c"])
         self.assertEqual(_FLOWS_IMPORT.findall(code), ["d"])
+
+    def test_template_references_lists_every_reference_reading_swaps(self):
+        """Names with spaces and prefixes without a reference name are swapped when read too."""
+        text = "{{ho:night desk}} {{fn:lookup-v2}} {{hr:Urgent issue}} {{vrbl:customer_name}}"
+
+        self.assertEqual(
+            resource_utils.template_references(text),
+            {
+                ("handoff", "night desk"),
+                ("global_functions", "lookup-v2"),
+                ("hr", "Urgent issue"),
+                ("variables", "customer_name"),
+            },
+        )
 
     def test_every_type_declares_refers_to_itself(self):
         """Inheriting another registered type's refers_to can silently miss what the subclass adds."""

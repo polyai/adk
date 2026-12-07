@@ -15,9 +15,9 @@ import poly.resources.resource_utils as utils
 from poly.resources.flows import BaseFlowStep, FlowConfig
 from poly.resources.resource import ResourceMapping
 
-# (kind, value). The kind is a template reference name such as "global_functions", a resource
-# class name such as "Variant", or one of the shared kinds below. The value is an ID, or a name
-# that didn't resolve.
+# (kind, value). The kind is a template reference kind from utils.reference_kind, such as
+# "global_functions", a resource class name such as "Variant", or one of the shared kinds below.
+# The value is an ID, or a name that didn't resolve.
 Reference = tuple[str, str]
 
 # Any flow step (FlowStep or FunctionStep), by "<flow ID>_<step ID>".
@@ -41,12 +41,16 @@ class KnownIds:
 
     @classmethod
     def from_mappings(cls, mappings: Iterable[ResourceMapping]) -> "KnownIds":
-        """Index mappings by class name, template reference name and the shared kinds."""
+        """Index mappings by class name, template reference kind and the shared kinds."""
         known = cls()
         for mapping in mappings:
             known._add(mapping.resource_type.__name__, mapping.resource_id, mapping.resource_name)
-            if reference := utils.PREFIX_TO_REFERENCE.get(mapping.resource_prefix):
-                known._add(reference, mapping.resource_id, mapping.resource_name)
+            if mapping.resource_prefix:
+                known._add(
+                    utils.reference_kind(mapping.resource_prefix),
+                    mapping.resource_id,
+                    mapping.resource_name,
+                )
             if issubclass(mapping.resource_type, BaseFlowStep):
                 known._add(FLOW_STEP, mapping.resource_id, mapping.resource_name)
             if mapping.resource_type is FlowConfig:

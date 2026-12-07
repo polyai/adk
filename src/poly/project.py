@@ -2109,10 +2109,12 @@ class AgentStudioProject:
 
         # Push Algorithm
         # 1. Get new/kept/deleted resources
+        bytes_hashes: dict[str, str] = {}
         new_resource_mappings, kept_resource_mappings, deleted_resource_mappings = (
             self.find_new_kept_deleted(
                 self.discover_local_resources(),
                 parent_lookup=parent_branch_paths_to_resource,
+                bytes_hashes=bytes_hashes,
             )
         )
         local_resource_mappings = new_resource_mappings + kept_resource_mappings
@@ -2124,6 +2126,8 @@ class AgentStudioProject:
         if format:
             # format all local resources before pushing
             self._format_resources(local_resource_mappings)
+            # Formatting rewrites files, so the hashes taken above no longer match them.
+            bytes_hashes.clear()
 
         new_resource_ids: dict[type[Resource], set[str]] = {
             rt: {rm.resource_id for rm in new_resource_mappings if rm.resource_type == rt}
@@ -2132,9 +2136,9 @@ class AgentStudioProject:
 
         # 2. Read all new/kept resources from disk. A file known to be unchanged reads to its
         # saved resource, so that is used instead. Every file is hashed before any is read, so
-        # one edited while the push runs isn't recorded as what was pushed.
+        # one edited while the push runs isn't recorded as what was pushed. Files step 1 already
+        # hashed keep that hash.
         new_state: ResourceMap = {}
-        bytes_hashes: dict[str, str] = {}
         for resource_mapping in local_resource_mappings:
             self._file_bytes_hash(
                 self._relative_path(resource_mapping.file_path),
@@ -3201,6 +3205,7 @@ class AgentStudioProject:
         discovered_resources: dict[type[Resource], list[str]],
         conflict_files: Optional[list[str]] = None,
         parent_lookup: Optional[dict[str, Resource]] = None,
+        bytes_hashes: Optional[dict[str, str]] = None,
     ) -> tuple[
         list[ResourceMapping],
         list[ResourceMapping],
@@ -3217,6 +3222,8 @@ class AgentStudioProject:
             parent_lookup (Optional[dict[str, Resource]]): Parent branch resources keyed by
                 absolute file path. When provided, a new resource whose file path-matches a
                 parent resource adopts the parent's id at mint time instead of a fresh one.
+            bytes_hashes (Optional[dict[str, str]]): File hashes as `_file_bytes_hash` caches
+                them. Files hashed here are added, so a caller can reuse them.
 
         Returns:
             tuple[
@@ -3238,7 +3245,7 @@ class AgentStudioProject:
         # A file exactly as recorded holds its saved name, so it needn't be parsed for it. Some
         # types save a fixed name instead, so the saved name must be the one the path was
         # cleaned from.
-        bytes_hashes: dict[str, str] = {}
+        bytes_hashes = {} if bytes_hashes is None else bytes_hashes
 
         def recorded_name(
             file_path: str, resource_type: type[Resource], path_name: str

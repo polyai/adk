@@ -374,12 +374,20 @@ def get_references_from_prompt(
 def template_references(text: str) -> set[tuple[str, str]]:
     """Every {{prefix:value}} reference in `text`, as (kind, value).
 
-    Reading swaps names for IDs for every kind, not only the kinds a field allows, so this
-    covers them all. The kind is a reference name such as "global_functions". The value is an
-    ID, or a name that didn't resolve.
+    Reading swaps names for IDs with `_REFERENCE_PATTERN`, for every prefix and not only the
+    kinds a field allows, so this matches with the same pattern. The kind is from
+    `reference_kind`. The value is an ID, or a name that didn't resolve.
     """
-    found = get_references_from_prompt(text)
-    return {(kind, value) for kind, values in found.items() for value in values}
+    return {(reference_kind(prefix), value) for prefix, value in _REFERENCE_PATTERN.findall(text)}
+
+
+def reference_kind(prefix: str) -> str:
+    """The kind for references with this prefix.
+
+    The reference name, such as "global_functions", or the prefix itself for one without a
+    reference name, such as "hr" for handoff reasons.
+    """
+    return PREFIX_TO_REFERENCE.get(prefix, prefix)
 
 
 def validate_references(
