@@ -1574,6 +1574,18 @@ class AgentStudioProject:
                 else:
                     original_content = ""
                     local_file_path = incoming_resource.get_path(self.root_path)
+
+                incoming_content = incoming_resource.to_pretty(
+                    resource_name=incoming_resource.name,
+                    resource_mappings=incoming_resource_mappings,
+                    library=self.library,
+                )
+
+                # Unchanged upstream and in the same file, so whatever is on disk (edited, deleted
+                # or unreadable) the merge would leave it as it is: skip reading and merging it.
+                if incoming_content == original_content and local_file_path == file_path:
+                    continue
+
                 try:
                     # Normalise the local resource to ensure formatting differences don't cause unnecessary merge conflicts
                     local_resource, local_file_path = self._read_pulled_resource_locally(
@@ -1604,17 +1616,6 @@ class AgentStudioProject:
                 except Exception:
                     # If can't read file but file exists, use local version
                     local_content = resource_type.read_from_file(local_file_path)
-
-                incoming_content = incoming_resource.to_pretty(
-                    resource_name=incoming_resource.name,
-                    resource_mappings=incoming_resource_mappings,
-                    library=self.library,
-                )
-
-                # Unchanged upstream, so the merge would give back the local file as it is,
-                # formatted or not, and nothing would be written.
-                if incoming_content == original_content and local_file_path == file_path:
-                    continue
 
                 # If formatting is requested, format the original and incoming contents
                 if format:
@@ -1729,8 +1730,10 @@ class AgentStudioProject:
                         resource_mappings=original_resource_mappings,
                         library=self.library,
                     )
-                if original_code == incoming_code:
-                    continue  # Unchanged upstream, so the merge doesn't format it
+                if original_code == incoming_code and original_resource.get_path(
+                    self.root_path
+                ) == incoming_resource.get_path(self.root_path):
+                    continue  # Unchanged upstream and in the same file, so the merge skips it
                 codes.append(incoming_code)
                 if original_code:
                     codes.append(original_code)

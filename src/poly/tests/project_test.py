@@ -3637,6 +3637,26 @@ class PullProjectTest(unittest.TestCase):
         self.assertFalse([path for path in saved_paths if path.endswith(".py")], saved_paths)
         self.assertIn(topic.get_path(TEST_DIR), saved_paths)
 
+    def test_pull_project_reads_only_files_changed_upstream(self):
+        """A pull reads the local copy only of resources that changed upstream."""
+        project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+        incoming_resources = deepcopy(project.resources)
+        function = incoming_resources[Function]["FUNCTION-test_function"]
+        function.code += "\nvalues = [1, 2, 3]\n"
+        self.mock_api_handler.pull_resources.return_value = (incoming_resources, [], {})
+
+        with patch.object(
+            AgentStudioProject,
+            "_read_pulled_resource_locally",
+            autospec=True,
+            side_effect=AgentStudioProject._read_pulled_resource_locally,
+        ) as read_locally:
+            files_with_conflicts, _ = project.pull_project(force=False)
+
+        self.assertEqual(files_with_conflicts, [])
+        read = [call.args[1].resource_id for call in read_locally.call_args_list]
+        self.assertEqual(read, ["FUNCTION-test_function"])
+
     def test_pull_project_added_locally_and_remote_different(self):
         """Test pulling when a resource was added locally and exists remotely"""
         project_data = deepcopy(PROJECT_DATA)
