@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.97.1 (2026-12-07)
+
+### Bug Fixes
+
+- Show a deployment's change summary in poly deployments show
+  ([#449](https://github.com/polyai/adk/pull/449),
+  [`f6de0e9`](https://github.com/polyai/adk/commit/f6de0e98df7aba962e704eed712e15267e910110))
+
+
 ## v0.97.0 (2026-12-04)
 
 ### Features
