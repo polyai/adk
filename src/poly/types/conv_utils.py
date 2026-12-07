@@ -28,6 +28,7 @@ class Utils:
         transcript_alternatives: list[str],
         vpc_enabled: bool = False,
         correlation_id: str | None = None,
+        llm_gateway_token: str | None = None,
     ) -> None: ...
 
     EntityType: Any

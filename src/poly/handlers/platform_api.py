@@ -20,6 +20,9 @@ from poly.constants import DEFAULT_VOICE_ID_FALLBACK, DEFAULT_VOICE_IDS
 from poly.handlers.utils import camel_to_snake_keys
 from poly.utils import raise_if_no_credentials, retrieve_api_key
 
+if ty.TYPE_CHECKING:
+    import requests
+
 logger = logging.getLogger(__name__)
 ACCOUNTS_URL = "/adk/v1/accounts"
 SECRETS_URL = "/adk/v1/accounts/{account_id}/secrets"
@@ -98,6 +101,33 @@ CALLS_URL = CALL_BRIDGE_URL + "/api/v1/call"
 CALL_URL = CALLS_URL + "/{call_id}"
 CALL_TOKEN_HEADER = "X-Call-Token"
 CALL_REQUEST_TIMEOUT_SECONDS = 15
+LLM_MODELS_API = "/v1/llm-models"
+ASR_MODELS_API = "/v1/asr-models"
+
+
+class PlatformAPIError(Exception):
+    """A PolyAI platform API call failed.
+
+    Attributes:
+        response: The platform's response, or None when the request got none.
+    """
+
+    def __init__(self, message: str, response: ty.Optional["requests.Response"] = None):
+        super().__init__(message)
+        self.response = response
+
+
+def _raise_for_status(response: "requests.Response") -> None:
+    """Raise PlatformAPIError if the platform refused the request."""
+    import requests
+
+    try:
+        response.raise_for_status()
+    except requests.HTTPError as e:
+        logger.debug(
+            f"Error in request status_code={response.status_code!r} response={response.text!r}"
+        )
+        raise PlatformAPIError(str(e), response=response) from e
 
 
 class PlatformAPIHandler:
@@ -297,12 +327,12 @@ class PlatformAPIHandler:
                 data=json.dumps(data) if data and not files else None,
                 timeout=30 if sensitive and timeout is None else timeout,
             )
-        except requests.RequestException:
+        except requests.RequestException as e:
             if sensitive:
                 from poly.handlers.sdk import SourcererAPIError
 
                 raise SourcererAPIError("Secret request failed; check your connection.") from None
-            raise
+            raise PlatformAPIError(str(e)) from e
 
         if sensitive:
             status = api_response.status_code
@@ -327,14 +357,7 @@ class PlatformAPIHandler:
                 f"Request/response url={url!r} body={data!r}"
                 f" status_code={api_response.status_code!r} response={api_response.text!r}"
             )
-            try:
-                api_response.raise_for_status()
-            except requests.HTTPError:
-                logger.debug(
-                    f"Error in request status_code={api_response.status_code!r}"
-                    f" response={api_response.text!r}"
-                )
-                raise
+            _raise_for_status(api_response)
 
         if api_response.status_code == 204:
             logger.info(f"Request to {url} successful (no content)")
@@ -1431,20 +1454,17 @@ class PlatformAPIHandler:
         params = {"direction": direction, "redacted": str(redacted).lower()}
 
         logger.info(f"Making GET request to {url}")
-        response = requests.get(url, headers=headers, params=params, allow_redirects=False)
+        try:
+            response = requests.get(url, headers=headers, params=params, allow_redirects=False)
+        except requests.RequestException as e:
+            raise PlatformAPIError(str(e)) from e
 
         logger.debug(
             f"Request/response url={url!r}"
             f" status_code={response.status_code!r} content_length={len(response.content)}"
         )
 
-        try:
-            response.raise_for_status()
-        except requests.HTTPError:
-            logger.debug(
-                f"Error in request status_code={response.status_code!r} response={response.text!r}"
-            )
-            raise
+        _raise_for_status(response)
 
         return response.content
 
@@ -1500,20 +1520,17 @@ class PlatformAPIHandler:
             headers["X-PolyAI-Email"] = email
 
         logger.info(f"Making GET request to {url}")
-        response = requests.get(url, headers=headers, allow_redirects=False)
+        try:
+            response = requests.get(url, headers=headers, allow_redirects=False)
+        except requests.RequestException as e:
+            raise PlatformAPIError(str(e)) from e
 
         logger.debug(
             f"Request/response url={url!r}"
             f" status_code={response.status_code!r} content_length={len(response.content)}"
         )
 
-        try:
-            response.raise_for_status()
-        except requests.HTTPError:
-            logger.debug(
-                f"Error in request status_code={response.status_code!r} response={response.text!r}"
-            )
-            raise
+        _raise_for_status(response)
 
         return response.content
 
@@ -1551,22 +1568,19 @@ class PlatformAPIHandler:
             headers["X-Filename"] = filename
 
         logger.info(f"Making PATCH request to {url}")
-        response = requests.request(
-            method="PATCH", url=url, headers=headers, data=audio_bytes, allow_redirects=False
-        )
+        try:
+            response = requests.request(
+                method="PATCH", url=url, headers=headers, data=audio_bytes, allow_redirects=False
+            )
+        except requests.RequestException as e:
+            raise PlatformAPIError(str(e)) from e
 
         logger.debug(
             f"Request/response url={url!r}"
             f" status_code={response.status_code!r} response={response.text!r}"
         )
 
-        try:
-            response.raise_for_status()
-        except requests.HTTPError:
-            logger.debug(
-                f"Error in request status_code={response.status_code!r} response={response.text!r}"
-            )
-            raise
+        _raise_for_status(response)
 
     @staticmethod
     def update_audio_cache_details(
@@ -1601,27 +1615,24 @@ class PlatformAPIHandler:
             headers["X-PolyAI-Email"] = email
 
         logger.info(f"Making PUT request to {url}")
-        response = requests.request(
-            method="PUT",
-            url=url,
-            headers=headers,
-            files={"file": (filename, audio_bytes, "audio/wav")},
-            data={"settings": json.dumps(settings)},
-            allow_redirects=False,
-        )
+        try:
+            response = requests.request(
+                method="PUT",
+                url=url,
+                headers=headers,
+                files={"file": (filename, audio_bytes, "audio/wav")},
+                data={"settings": json.dumps(settings)},
+                allow_redirects=False,
+            )
+        except requests.RequestException as e:
+            raise PlatformAPIError(str(e)) from e
 
         logger.debug(
             f"Request/response url={url!r}"
             f" status_code={response.status_code!r} response={response.text!r}"
         )
 
-        try:
-            response.raise_for_status()
-        except requests.HTTPError:
-            logger.debug(
-                f"Error in request status_code={response.status_code!r} response={response.text!r}"
-            )
-            raise
+        _raise_for_status(response)
 
     @staticmethod
     def delete_audio_cache_entry(region: str, project_id: str, entry_id: str) -> dict:
@@ -1693,22 +1704,23 @@ class PlatformAPIHandler:
             body["language"] = language
 
         logger.info(f"Making POST request to {url}")
-        response = requests.request(
-            method="POST", url=url, headers=headers, data=json.dumps(body), allow_redirects=False
-        )
+        try:
+            response = requests.request(
+                method="POST",
+                url=url,
+                headers=headers,
+                data=json.dumps(body),
+                allow_redirects=False,
+            )
+        except requests.RequestException as e:
+            raise PlatformAPIError(str(e)) from e
 
         logger.debug(
             f"Request/response url={url!r}"
             f" status_code={response.status_code!r} content_length={len(response.content)}"
         )
 
-        try:
-            response.raise_for_status()
-        except requests.HTTPError:
-            logger.debug(
-                f"Error in request status_code={response.status_code!r} response={response.text!r}"
-            )
-            raise
+        _raise_for_status(response)
 
         return response.content
 
@@ -2246,3 +2258,29 @@ class PlatformAPIHandler:
         return PlatformAPIHandler.make_request(
             region, endpoint, "GET", params={"project_id": project_id}
         )
+
+    @staticmethod
+    def get_llm_models(region: str) -> list[dict]:
+        """Get the list of available LLM models.
+
+        Args:
+            region: The region name.
+
+        Returns:
+            list[dict]: The available LLM models.
+        """
+        endpoint = LLM_MODELS_API
+        return PlatformAPIHandler.make_request(region, endpoint, "GET")
+
+    @staticmethod
+    def get_asr_models(region: str) -> list[dict]:
+        """Get the list of available ASR models.
+
+        Args:
+            region: The region name.
+
+        Returns:
+            list[dict]: The available ASR models.
+        """
+        endpoint = ASR_MODELS_API
+        return PlatformAPIHandler.make_request(region, endpoint, "GET")

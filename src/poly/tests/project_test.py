@@ -13,7 +13,7 @@ import shutil
 import tempfile
 import unittest
 from copy import deepcopy
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Optional
 from unittest.mock import MagicMock, patch
 
@@ -21,6 +21,7 @@ from google.protobuf.json_format import MessageToDict
 
 import poly.resources.resource_utils as resource_utils
 from poly.handlers.interface import AgentStudioInterface
+from poly.handlers.platform_api import PlatformAPIError
 from poly.handlers.protobuf.commands_pb2 import Command
 from poly.handlers.sdk import SourcererAPIError
 from poly.project import STATUS_FILE, AgentStudioProject, DeploymentMode
@@ -65,6 +66,7 @@ from poly.resources import (
     VoiceVadConfig,
 )
 from poly.resources.api_integration import HAND_WRITTEN_SCHEMA_SOURCE
+from poly.resources.channel_settings import VoiceLLMSettings
 from poly.resources.flows import (
     ASRBiasing,
     Condition,
@@ -76,6 +78,7 @@ from poly.resources.function import FunctionParameters, FunctionType
 from poly.resources.outbound_campaign import NODE_FIELDS
 from poly.resources.resource import MultiResourceYamlResource, _parse_multi_resource_path
 from poly.resources.test_suite import TestCaseAgentMemory, TestCaseApiOperationMock
+from poly.tests.library_test import ASR_RESPONSE, LLM_RESPONSE, make_library
 from poly.tests.testing_utils import (
     campaign_entity,
     campaign_function,
@@ -2299,7 +2302,7 @@ class PushProjectTest(unittest.TestCase):
 
     def test_push_project_rejected_by_the_platform_returns_its_reason(self):
         """A rejected push returns the platform's reason, not a list of resources."""
-        self.mock_api_handler.send_queued_commands.side_effect = ValueError(
+        self.mock_api_handler.send_queued_commands.side_effect = PlatformAPIError(
             "API error: Topic name is not unique"
         )
         project_data = deepcopy(PROJECT_DATA)
@@ -3226,6 +3229,47 @@ class PullProjectTest(unittest.TestCase):
         files_with_conflicts, _ = project.pull_project(force=False)
         self.assertEqual(files_with_conflicts, [])
         self.assertEqual(project.resources, original_resources)
+
+    def test_pull_from_the_api_refreshes_the_library(self):
+        """A pull that calls the API also loads the region's model lists."""
+        project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+        project.library = None
+        self.mock_api_handler.pull_resources.return_value = (deepcopy(project.resources), [], {})
+        self.mock_api_handler.get_asr_models.return_value = ASR_RESPONSE
+        self.mock_api_handler.get_llm_models.return_value = LLM_RESPONSE
+
+        project.pull_project(force=False)
+
+        self.assertEqual(project.library.region, "us-1")
+        self.assertEqual(project.library.get_asr_model_by_id("ASR-1").name, "Deepgram Nova 3")
+        self.mock_api_handler.get_llm_models.assert_called_once_with("us-1")
+
+    def test_pull_succeeds_when_the_library_fetch_fails(self):
+        """A failing model-list route doesn't stop the pull itself."""
+        project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+        project.library = None
+        original_resources = deepcopy(project.resources)
+        self.mock_api_handler.pull_resources.return_value = (original_resources, [], {})
+        self.mock_api_handler.get_asr_models.side_effect = RuntimeError("list route down")
+
+        with self.assertLogs("poly.project", level="WARNING"):
+            files_with_conflicts, _ = project.pull_project(force=False)
+
+        self.assertEqual(files_with_conflicts, [])
+        self.assertEqual(project.resources, original_resources)
+        self.assertIsNone(project.library)
+
+    def test_pull_from_a_projection_leaves_the_library_alone(self):
+        """A pull from a supplied projection makes no list calls."""
+        project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+        project.library = None
+        self.mock_api_handler.pull_resources.return_value = (deepcopy(project.resources), [], {})
+
+        project.pull_project(force=False, projection_json={"supplied": True})
+
+        self.assertIsNone(project.library)
+        self.mock_api_handler.get_asr_models.assert_not_called()
+        self.mock_api_handler.get_llm_models.assert_not_called()
 
     def test_pull_project_not_loaded_resources_force_save(self):
         """When a resource type was not in the loaded dict, pull incorporates the incoming
@@ -4486,6 +4530,144 @@ class ResolveTestsTest(unittest.TestCase):
             self.project.resolve_tests(files=["no_such_test.yaml"])
 
 
+
+class RefreshLibraryTest(unittest.TestCase):
+    """Tests for AgentStudioProject.refresh_library: when the project refetches its library."""
+
+    def setUp(self):
+        self.mock_api_handler = patch.object(
+            AgentStudioProject, "api_handler", new_callable=MagicMock
+        ).start()
+        self.mock_api_handler.get_asr_models.return_value = ASR_RESPONSE
+        self.mock_api_handler.get_llm_models.return_value = LLM_RESPONSE
+        self.mock_asr = self.mock_api_handler.get_asr_models
+        self.mock_llm = self.mock_api_handler.get_llm_models
+        self.project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+        self.project.library = None
+
+    def tearDown(self):
+        patch.stopall()
+
+    def _set_library_age(self, age: timedelta) -> None:
+        library = make_library(self.project.region)
+        library.last_refreshed = datetime.now(UTC) - age
+        self.project.library = library
+
+    def test_missing_library_is_fetched_for_the_project_region(self):
+        """With no library loaded, the project fetches its region's lists through its handler."""
+        library = self.project.refresh_library()
+
+        self.assertIs(self.project.library, library)
+        self.mock_asr.assert_called_once_with(self.project.region)
+        self.assertEqual(len(library.asr_models), len(ASR_RESPONSE))
+
+    def test_recent_library_is_not_refetched(self):
+        """A library refreshed less than a day ago is reused without calling the API."""
+        self._set_library_age(timedelta(hours=23))
+        current = self.project.library
+
+        self.assertIs(self.project.refresh_library(), current)
+        self.mock_asr.assert_not_called()
+        self.mock_llm.assert_not_called()
+
+    def test_day_old_library_is_refetched(self):
+        """A library older than a day is replaced with fresh lists."""
+        self._set_library_age(timedelta(days=1, minutes=1))
+
+        library = self.project.refresh_library()
+
+        self.mock_asr.assert_called_once_with(self.project.region)
+        self.assertFalse(library.is_stale)
+
+    def test_force_refresh_refetches_a_recent_library(self):
+        """force_refresh fetches the lists even when the library is fresh."""
+        self._set_library_age(timedelta(minutes=5))
+
+        self.project.refresh_library(force_refresh=True)
+
+        self.mock_asr.assert_called_once()
+        self.mock_llm.assert_called_once()
+
+    def test_failed_refresh_keeps_the_old_library_and_warns(self):
+        """When a due refresh fails, the stale library is kept and a warning is logged."""
+        self._set_library_age(timedelta(days=2))
+        stale = self.project.library
+        self.mock_asr.side_effect = RuntimeError("list route down")
+
+        with self.assertLogs("poly.project", level="WARNING") as logs:
+            library = self.project.refresh_library()
+
+        self.assertIs(library, stale)
+        self.assertIs(self.project.library, stale)
+        self.assertIn("list route down", logs.output[0])
+
+    def test_failed_first_fetch_leaves_no_library(self):
+        """With nothing saved, a failed fetch leaves the project without a library."""
+        self.mock_llm.side_effect = RuntimeError("list route down")
+
+        with self.assertLogs("poly.project", level="WARNING"):
+            self.assertIsNone(self.project.refresh_library())
+
+    def test_failed_forced_refresh_raises(self):
+        """A forced refresh reports the failure instead of keeping the old library."""
+        self._set_library_age(timedelta(minutes=5))
+        self.mock_asr.side_effect = RuntimeError("list route down")
+
+        with self.assertRaisesRegex(RuntimeError, "list route down"):
+            self.project.refresh_library(force_refresh=True)
+
+    def test_test_project_loads_the_test_library(self):
+        """The fixture project picks up the test library, so its files can use model names."""
+        project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+
+        self.assertIsNotNone(project.library)
+        self.assertFalse(project.library.is_stale)
+        self.assertEqual(
+            project.library.get_llm_model_by_name("PolyAI Raven 3.5").provider_model_id,
+            "polywhirl-3-5",
+        )
+
+    def test_saved_library_is_loaded_with_the_project(self):
+        """A project loaded after a refresh picks up the saved library for its region."""
+        self.project.refresh_library()
+
+        reloaded = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+
+        self.assertEqual(reloaded.library, self.project.library)
+
+
+
+class ValidateEndToEndVoiceModelTest(unittest.TestCase):
+    """validate_resources gives asr_settings.yaml the voice language model to check against."""
+
+    def _resources(self, voice_model_id: str) -> dict:
+        asr = AsrSettings(resource_id="asr_settings", name="asr_settings", speech_end_delay_ms=800)
+        voice_llm = VoiceLLMSettings(
+            resource_id="voice_llm_settings", name="voice_llm_settings", model_id=voice_model_id
+        )
+        return {
+            AsrSettings: {"asr_settings": asr},
+            VoiceLLMSettings: {"voice_llm_settings": voice_llm},
+        }
+
+    def test_end_to_end_voice_model_refuses_asr_settings(self):
+        """A speech end delay alongside an end-to-end voice model is reported."""
+        errors = AgentStudioProject.validate_resources(
+            self._resources("MODEL-2"), resource_mappings=[], library=make_library()
+        )
+
+        self.assertEqual(len(errors), 1)
+        self.assertIn("speech_end_delay_ms doesn't apply", errors[0])
+        self.assertIn("asr_settings.yaml", errors[0])
+
+    def test_traditional_voice_model_allows_asr_settings(self):
+        """With a voice model that isn't end to end, the same settings are valid."""
+        errors = AgentStudioProject.validate_resources(
+            self._resources("MODEL-1"), resource_mappings=[], library=make_library()
+        )
+
+        self.assertEqual(errors, [])
+
 class FetchProjectTest(unittest.TestCase):
     """Tests for the fetch_project method."""
 
@@ -5107,6 +5289,133 @@ class PushReconcileTest(unittest.TestCase):
             self.assertIn("content: Edited remotely", f.read())
         self.assertEqual(set(queued["updated_resources"][Topic]), {"TOPIC-Topic 1"})
         self.assertEqual(set(queued["updated_resources"][SMSTemplate]), {"SMS_TEMPLATE-123"})
+
+
+class PronunciationAlignmentTest(unittest.TestCase):
+    """Pushing pronunciation rules matches them to pulled rules by content, not by index."""
+
+    PATH = os.path.join("voice", "response_control", "pronunciations.yaml")
+    DR = {"regex": "\\bDr\\.", "replacement": "Doctor", "case_sensitive": True}
+    MR = {"regex": "\\bMr\\.", "replacement": "Mister", "case_sensitive": True}
+    MS = {"regex": "\\bMs\\.", "replacement": "Miz", "case_sensitive": True}
+
+    def setUp(self):
+        self.mock_api_handler = patch.object(
+            AgentStudioProject, "api_handler", new_callable=MagicMock
+        ).start()
+        self.mock_api_handler.queue_resources = MagicMock(return_value=[])
+        self.mock_api_handler.send_queued_commands = MagicMock(return_value=True)
+        patch.object(AgentStudioProject, "save_config").start()
+        self.fetch_parent = patch.object(
+            AgentStudioProject, "_fetch_parent_resources", return_value={}
+        ).start()
+        patch("poly.utils.save_imports").start()
+        patch("poly.utils.export_decorators").start()
+        self.addCleanup(patch.stopall)
+        MultiResourceYamlResource._file_cache.clear()
+        self.addCleanup(MultiResourceYamlResource._file_cache.clear)
+        self.root = _copy_test_project(self)
+
+    def _write_rules(self, *rules: dict) -> None:
+        with open(os.path.join(self.root, self.PATH), "w", encoding="utf-8") as f:
+            f.write(resource_utils.dump_yaml({"pronunciations": list(rules)}))
+
+    def _rule_path(self, index: int) -> str:
+        return os.path.join(self.PATH, "pronunciations", str(index))
+
+    def _project(self) -> AgentStudioProject:
+        return AgentStudioProject.from_dict(deepcopy(PROJECT_DATA), self.root)
+
+    def _push(self) -> dict[str, dict[str, Pronunciation]]:
+        """Push and return the queued pronunciation changes by kind."""
+        project = self._project()
+        self.mock_api_handler.pull_resources.return_value = (deepcopy(project.resources), [], {})
+        success, message, _ = project.push_project(force=True)
+        self.assertTrue(success, message)
+        queued = self.mock_api_handler.queue_resources.call_args.kwargs
+        return {
+            kind: queued[f"{kind}_resources"].get(Pronunciation, {})
+            for kind in ("new", "updated", "deleted")
+        }
+
+    def _status_paths(self) -> tuple[list[str], list[str], list[str]]:
+        _, *changes = self._project().project_status()
+        modified, new, deleted = (
+            sorted(os.path.relpath(path, self.root) for path in paths) for paths in changes
+        )
+        return modified, new, deleted
+
+    def test_insert_creates_one_rule_and_moves_the_next(self):
+        self._write_rules(self.DR, self.MS, self.MR)
+
+        queued = self._push()
+
+        (new_rule,) = queued["new"].values()
+        self.assertEqual((new_rule.regex, new_rule.position), ("\\bMs\\.", 1))
+        self.assertEqual(list(queued["updated"]), ["PRONUNCIATION-mr_abbreviation"])
+        moved = queued["updated"]["PRONUNCIATION-mr_abbreviation"]
+        self.assertEqual((moved.replacement, moved.position), ("Mister", 2))
+        self.assertEqual(queued["deleted"], {})
+
+    def test_deleting_the_first_rule_deletes_it_by_id(self):
+        self._write_rules(self.MR)
+
+        queued = self._push()
+
+        self.assertEqual(queued["new"], {})
+        self.assertEqual(list(queued["deleted"]), ["PRONUNCIATION-dr_abbreviation"])
+        moved = queued["updated"]["PRONUNCIATION-mr_abbreviation"]
+        self.assertEqual((moved.replacement, moved.position), ("Mister", 0))
+
+    def test_swapping_rules_only_moves_them(self):
+        self._write_rules(self.MR, self.DR)
+
+        queued = self._push()
+
+        self.assertEqual(queued["new"], {})
+        self.assertEqual(queued["deleted"], {})
+        positions = {rule_id: rule.position for rule_id, rule in queued["updated"].items()}
+        self.assertEqual(
+            positions,
+            {"PRONUNCIATION-mr_abbreviation": 0, "PRONUNCIATION-dr_abbreviation": 1},
+        )
+
+    def test_status_reports_the_insert_and_the_moved_rule(self):
+        self._write_rules(self.DR, self.MS, self.MR)
+
+        self.assertEqual(self._status_paths(), ([self._rule_path(2)], [self._rule_path(1)], []))
+
+    def test_unchanged_rules_push_nothing(self):
+        self._write_rules(self.DR, self.MR)
+
+        self.assertEqual(self._status_paths(), ([], [], []))
+
+    def test_rule_the_parent_added_is_created_with_the_parents_id(self):
+        """Merging the branch then sees the same rule on both sides instead of two copies."""
+        parent_rules = deepcopy(self._project().resources[Pronunciation])
+        parent_rules["PRONUNCIATION-ms_on_main"] = Pronunciation(
+            resource_id="PRONUNCIATION-ms_on_main", **self.MS, position=1
+        )
+        parent_rules["PRONUNCIATION-mr_abbreviation"].position = 2
+        self.fetch_parent.return_value = {Pronunciation: parent_rules}
+        self._write_rules(self.DR, self.MS, self.MR)
+
+        queued = self._push()
+
+        self.assertEqual(list(queued["new"]), ["PRONUNCIATION-ms_on_main"])
+        self.assertEqual(queued["new"]["PRONUNCIATION-ms_on_main"].position, 1)
+
+    def test_rule_already_on_the_branch_is_not_reused_from_the_parent(self):
+        """A copy of a rule the branch already has gets a fresh id, not the existing one."""
+        self.fetch_parent.return_value = {
+            Pronunciation: deepcopy(self._project().resources[Pronunciation])
+        }
+        self._write_rules(self.DR, self.MR, self.DR)
+
+        queued = self._push()
+
+        (new_id,) = queued["new"]
+        self.assertNotIn(new_id, self._project().resources[Pronunciation])
 
 
 class TopicTagsSyncTest(unittest.TestCase):
@@ -11209,6 +11518,322 @@ class ApiIntegrationSyncTest(unittest.TestCase):
         self.assertFalse(success)
         self.assertIn("GET requests have no body", message)
         self.assertEqual(commands, [])
+
+
+def _handoff_destination(name: str, *, is_default: bool = False, skip_test_calls=None) -> dict:
+    state = {
+        "id": name,
+        "name": name,
+        "description": f"{name} team",
+        "active": True,
+        "isDefault": is_default,
+        "sipConfig": {"config": {"$case": "refer", "value": {"phoneNumber": "+441234567890"}}},
+        "sipHeaders": {"headers": []},
+    }
+    if skip_test_calls is not None:
+        state["skipTestCallTransfers"] = skip_test_calls
+    return state
+
+
+def _reason_outcome(case: str, value: Optional[dict] = None) -> dict:
+    return {"outcome": {"$case": case, "value": value or {}}}
+
+
+def _reason_state(reason_id: str, key: str, name: str, description: str, **outcomes) -> dict:
+    return {
+        "id": reason_id,
+        "key": key,
+        "name": name,
+        "description": description,
+        "active": True,
+        "outcomes": outcomes,
+    }
+
+
+class HandoffReasonsPullPushTest(unittest.TestCase):
+    """Reasons, the transfer message and transfer_test_calls through a real pull and push.
+
+    Each test renders a projection to files, edits config/handoffs.yaml, then dry-run pushes
+    it back against the same projection, entirely offline.
+    """
+
+    HANDOFFS = os.path.join("config", "handoffs.yaml")
+
+    @staticmethod
+    def _projection() -> dict:
+        return {
+            "specialFunctions": {
+                "startFunction": {
+                    "id": "FUNCTION-start",
+                    "name": "start_function",
+                    "description": "",
+                    "code": (
+                        "def start_function(conv: Conversation):\n"
+                        "    conv.state.caller_name = 'Sam'\n"
+                    ),
+                }
+            },
+            "variables": {
+                "variables": {"ids": ["VAR-1"], "entities": {"VAR-1": {"name": "caller_name"}}}
+            },
+            "handoff": {
+                "handoffs": {
+                    "ids": ["HANDOFF-1", "HANDOFF-2"],
+                    "entities": {
+                        "HANDOFF-1": _handoff_destination("Front desk", is_default=True),
+                        "HANDOFF-2": _handoff_destination("Billing", skip_test_calls=True),
+                    },
+                },
+                "reasons": {
+                    "ids": ["REASON-1", "REASON-2", "REASON-3"],
+                    "entities": {
+                        "REASON-1": _reason_state(
+                            "REASON-1",
+                            "BILLING",
+                            "Billing dispute",
+                            "The caller disputes a charge.",
+                            call=_reason_outcome(
+                                "transfer",
+                                {"destinationId": "HANDOFF-2", "wording": "One moment."},
+                            ),
+                            chat=_reason_outcome(
+                                "message", {"message": "Point them to the billing page."}
+                            ),
+                        ),
+                        "REASON-2": _reason_state(
+                            "REASON-2",
+                            "SPEAK_TO",
+                            "Speak to a person",
+                            "The caller asks for a person.",
+                            call=_reason_outcome("transfer", {"destinationId": "HANDOFF-1"}),
+                            chat=_reason_outcome("notOffered"),
+                        ),
+                        "REASON-3": _reason_state(
+                            "REASON-3",
+                            "OPENING_HOURS",
+                            "Opening hours",
+                            "The caller asks when you are open.",
+                            call=_reason_outcome(
+                                "message", {"message": "Open 9 to 5, {{vrbl:VAR-1}}."}
+                            ),
+                        ),
+                    },
+                },
+                "settings": {"callTransferMessage": "One moment, {{vrbl:VAR-1}}."},
+            },
+        }
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        self.addCleanup(MultiResourceYamlResource._file_cache.clear)
+        config = {"region": "dev", "account_id": "dummy", "project_id": "dummy"}
+        with open(os.path.join(self.root, "project.yaml"), "w", encoding="utf-8") as f:
+            f.write(resource_utils.dump_yaml({**config, "branch_id": "main"}))
+        self.projection = self._projection()
+
+    def _pull(self) -> dict:
+        project = AgentStudioProject.from_file_path(self.root)
+        conflicts, _ = project.pull_project(projection_json=self.projection, force=True)
+        self.assertEqual(conflicts, [])
+        MultiResourceYamlResource._file_cache.clear()
+        return self._read()
+
+    def _read(self) -> dict:
+        with open(os.path.join(self.root, self.HANDOFFS), encoding="utf-8") as f:
+            return resource_utils.load_yaml(f.read()) or {}
+
+    def _write(self, data: dict) -> None:
+        with open(os.path.join(self.root, self.HANDOFFS), "w", encoding="utf-8") as f:
+            f.write(resource_utils.dump_yaml(data))
+        MultiResourceYamlResource._file_cache.clear()
+
+    def _push(self) -> tuple[bool, str, list[Command]]:
+        project = AgentStudioProject.from_file_path(self.root)
+        return project.push_project(projection_json=self.projection, dry_run=True)
+
+    def _edit_and_push(self, change) -> list[Command]:
+        data = self._pull()
+        change(data)
+        self._write(data)
+        success, message, commands = self._push()
+        self.assertTrue(success, message)
+        return commands
+
+    def test_pull_writes_destinations_reasons_and_message_by_name(self):
+        """Destinations and variables appear by name, and test-call transfers only when off."""
+        data = self._pull()
+        self.assertEqual(list(data), ["handoffs", "reasons", "transfer_message"])
+        front_desk, billing = data["handoffs"]
+        self.assertNotIn("transfer_test_calls", front_desk)
+        self.assertIs(billing["transfer_test_calls"], False)
+        self.assertEqual(
+            data["reasons"][0],
+            {
+                "name": "Billing dispute",
+                "key": "BILLING",
+                "description": "The caller disputes a charge.",
+                "call": {"transfer_to": "Billing", "wording": "One moment."},
+                "chat": {"message": "Point them to the billing page."},
+            },
+        )
+        self.assertEqual(data["reasons"][1]["call"], {"transfer_to": "Front desk"})
+        self.assertEqual(data["reasons"][1]["chat"], "not_offered")
+        self.assertEqual(data["reasons"][2]["call"], {"message": "Open 9 to 5, {{vrbl:caller_name}}."})
+        self.assertNotIn("chat", data["reasons"][2])
+        self.assertEqual(data["transfer_message"], {"call": "One moment, {{vrbl:caller_name}}."})
+
+    def test_pull_then_push_changes_nothing(self):
+        """A pulled file pushes back with no commands."""
+        self._pull()
+        success, message, commands = self._push()
+        self.assertTrue(success, message)
+        self.assertEqual(commands, [])
+
+    def test_project_without_reasons_writes_no_reasons(self):
+        """No reasons and no message on the platform means neither section in the file."""
+        del self.projection["handoff"]["reasons"]
+        del self.projection["handoff"]["settings"]
+        self.projection["handoff"]["handoffs"]["entities"]["HANDOFF-2"].pop(
+            "skipTestCallTransfers"
+        )
+        data = self._pull()
+        self.assertEqual(list(data), ["handoffs"])
+        self.assertTrue(all("transfer_test_calls" not in h for h in data["handoffs"]))
+
+    def test_missing_sections_delete_the_reasons_and_unset_the_message(self):
+        """A file without `reasons` or `transfer_message` has none, like any other resource."""
+
+        def drop(data):
+            del data["reasons"]
+            del data["transfer_message"]
+
+        commands = self._edit_and_push(drop)
+        self.assertEqual(
+            sorted(c.handoff_reason_delete.id for c in commands if c.type == "handoff_reason_delete"),
+            ["REASON-1", "REASON-2", "REASON-3"],
+        )
+        (unset,) = [c for c in commands if c.type == "handoff_settings_set_transfer_message"]
+        self.assertFalse(unset.handoff_settings_set_transfer_message.HasField("message"))
+
+    def test_transfer_test_calls_round_trips(self):
+        """Turning test-call transfers off and on updates each destination."""
+
+        def flip(data):
+            data["handoffs"][0]["transfer_test_calls"] = False
+            del data["handoffs"][1]["transfer_test_calls"]
+
+        commands = self._edit_and_push(flip)
+        updates = {c.handoff_update.id: c.handoff_update for c in commands}
+        self.assertIs(updates["HANDOFF-1"].skip_test_call_transfers, True)
+        self.assertIs(updates["HANDOFF-2"].skip_test_call_transfers, False)
+
+    def test_new_reason_and_destination_in_one_push(self):
+        """A reason can transfer to a destination created in the same push."""
+
+        def add(data):
+            data["handoffs"].append(
+                {
+                    "name": "Sales",
+                    "description": "Sales team",
+                    "is_default": False,
+                    "sip_config": {"method": "bye"},
+                }
+            )
+            data["reasons"].append(
+                {
+                    "name": "Buy something",
+                    "description": "The caller wants to buy.",
+                    "call": {"transfer_to": "Sales", "wording": "Hold on, {{vrbl:caller_name}}."},
+                    "chat": "not_offered",
+                }
+            )
+
+        commands = self._edit_and_push(add)
+        self.assertEqual([c.type for c in commands], ["handoff_create", "handoff_reason_create"])
+        create = commands[1].handoff_reason_create
+        self.assertEqual(create.outcomes.call.transfer.destination_id, commands[0].handoff_create.id)
+        self.assertEqual(create.outcomes.call.transfer.wording, "Hold on, {{vrbl:VAR-1}}.")
+        self.assertTrue(create.outcomes.chat.HasField("not_offered"))
+        self.assertFalse(create.HasField("key"))
+
+    def test_unknown_variable_stops_the_push(self):
+        """A `{{vrbl:}}` the project doesn't have fails validation before anything is sent."""
+        data = self._pull()
+        data["reasons"][0]["call"]["wording"] = "Hold on, {{vrbl:nobody}}."
+        self._write(data)
+        success, message, commands = self._push()
+        self.assertFalse(success)
+        self.assertIn("invalid references", message)
+        self.assertEqual(commands, [])
+
+    def test_edited_reason_and_message_are_updated(self):
+        """Changes to a reason and the message are sent as updates."""
+
+        def edit(data):
+            data["reasons"][0]["description"] = "The caller disputes a charge on their bill."
+            data["reasons"][0]["call"] = {"transfer_to": "Front desk"}
+            data["transfer_message"]["call"] = ""
+
+        commands = self._edit_and_push(edit)
+        by_type = {c.type: c for c in commands}
+        self.assertEqual(
+            set(by_type), {"handoff_reason_update", "handoff_settings_set_transfer_message"}
+        )
+        update = by_type["handoff_reason_update"].handoff_reason_update
+        self.assertEqual(update.id, "REASON-1")
+        self.assertEqual(update.description, "The caller disputes a charge on their bill.")
+        self.assertEqual(update.outcomes.call.transfer.destination_id, "HANDOFF-1")
+        self.assertFalse(update.outcomes.call.transfer.HasField("wording"))
+        message = by_type["handoff_settings_set_transfer_message"]
+        self.assertEqual(message.handoff_settings_set_transfer_message.message, "")
+        self.assertTrue(message.handoff_settings_set_transfer_message.HasField("message"))
+
+    def test_reasons_are_deleted_before_their_destination(self):
+        """The platform refuses to delete a destination a reason still transfers to."""
+
+        def remove(data):
+            del data["handoffs"][1]
+            data["reasons"] = [r for r in data["reasons"] if r["name"] != "Billing dispute"]
+
+        commands = self._edit_and_push(remove)
+        self.assertEqual([c.type for c in commands], ["handoff_reason_delete", "handoff_delete"])
+        self.assertEqual(commands[0].handoff_reason_delete.id, "REASON-1")
+        self.assertEqual(commands[1].handoff_delete.id, "HANDOFF-2")
+
+    def test_deleting_a_destination_a_reason_uses_fails_validation(self):
+        """A reason left pointing at a removed destination is caught locally."""
+        commands_data = self._pull()
+        del commands_data["handoffs"][1]
+        self._write(commands_data)
+        success, message, commands = self._push()
+        self.assertFalse(success)
+        self.assertIn("not a destination", message)
+        self.assertEqual(commands, [])
+
+    def test_renamed_reason_is_replaced_and_keeps_its_key(self):
+        """A rename is a delete and a create; the create carries the key from the file."""
+        commands = self._edit_and_push(
+            lambda data: data["reasons"][1].update(name="Talk to a human")
+        )
+        self.assertEqual(
+            [c.type for c in commands], ["handoff_reason_delete", "handoff_reason_create"]
+        )
+        self.assertEqual(commands[0].handoff_reason_delete.id, "REASON-2")
+        self.assertEqual(commands[1].handoff_reason_create.name, "Talk to a human")
+        self.assertEqual(commands[1].handoff_reason_create.key, "SPEAK_TO")
+
+    def test_pull_keeps_a_reason_whose_destination_is_gone(self):
+        """The platform's id is written as-is: a pull then push sends nothing, validate flags it."""
+        reason = self.projection["handoff"]["reasons"]["entities"]["REASON-1"]
+        reason["outcomes"]["call"]["outcome"]["value"]["destinationId"] = "HANDOFF-GONE"
+        data = self._pull()
+        self.assertEqual(data["reasons"][0]["call"]["transfer_to"], "HANDOFF-GONE")
+        success, message, commands = self._push()
+        self.assertTrue(success, message)
+        self.assertEqual(commands, [])
+        errors = AgentStudioProject.from_file_path(self.root).validate_project()
+        self.assertTrue(any("HANDOFF-GONE" in e and "not a destination" in e for e in errors))
 
 
 if __name__ == "__main__":

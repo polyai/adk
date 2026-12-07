@@ -21,6 +21,8 @@ from google.protobuf.json_format import MessageToDict
 from jsonschema import ValidationError
 
 import poly.resources.resource_utils as resource_utils
+from poly.handlers.protobuf.channels_pb2 import ChannelType
+from poly.handlers.protobuf.handoff_pb2 import HANDOFF_CHANNEL_CALL
 from poly.handlers.protobuf.knowledge_base_pb2 import KnowledgeBase_DeleteTopic
 from poly.handlers.protobuf.variant_pb2 import Variant_UpdateVariant
 from poly.resources.agent_settings import (
@@ -42,14 +44,22 @@ from poly.resources.api_integration import (
     ApiIntegrationEnvironments,
     ApiIntegrationOperation,
 )
-from poly.resources.asr_settings import AsrSettings, BargeIn, VoiceBargeInConfig
+from poly.resources.asr_settings import (
+    ASRModelConfig,
+    AsrSettings,
+    BargeIn,
+    VoiceASRModel,
+    VoiceBargeInConfig,
+)
 from poly.resources.channel_settings import (
     ChatGreeting,
+    ChatLLMSettings,
     ChatStylePrompt,
     VoiceBackgroundAmbience,
     VoiceDisclaimerMessage,
     VoiceFillerPhrases,
     VoiceGreeting,
+    VoiceLLMSettings,
     VoiceStylePrompt,
 )
 from poly.resources.child_topic import ChildTopic
@@ -83,7 +93,7 @@ from poly.resources.function import (
     LatencyControl,
 )
 from poly.resources.guardrails import MAX_CUSTOM_GUARDRAILS, CustomGuardrail, PlatformGuardrail
-from poly.resources.handoff import Handoff
+from poly.resources.handoff import Handoff, HandoffReason, HandoffTransferMessage, ReasonOutcome
 from poly.resources.keyphrase_boosting import KeyphraseBoosting
 from poly.resources.languages import (
     AdditionalLanguage,
@@ -152,6 +162,7 @@ from poly.resources.variant_attributes import (
     VariantAttribute,
     _read_attribute_type,
 )
+from poly.tests.library_test import make_library
 from poly.tests.testing_utils import (
     campaign_entity,
     campaigns_projection,
@@ -5189,6 +5200,530 @@ prompt: This is a default step
         self.assertEqual(result["extracted_entities"], ["apple", "mango", "zebra"])
 
 
+class FlowStepModelNamesTest(unittest.TestCase):
+    """Step ASR and LLM overrides are written by model name when the library knows them."""
+
+    FILE_PATH = os.path.join("flows", "test_flow", "steps", "test_step.yaml")
+
+    def setUp(self):
+        self.library = make_library()
+
+    def _step(self, asr: ASRConfig = None, llm: LLMConfig = None) -> FlowStep:
+        return FlowStep(
+            resource_id="flow-123_step-1",
+            step_id="step-1",
+            name="Test Step",
+            flow_id="flow-123",
+            flow_name="test_flow",
+            step_type=StepType.ADVANCED_STEP,
+            settings=FlowSettings(flow_id="flow-123", step_id="step-1", asr=asr, llm=llm),
+            conditions=[],
+            prompt="Hello",
+            position={"x": 0.0, "y": 0.0},
+        )
+
+    def _pretty(self, step: FlowStep, library=None) -> dict:
+        return yaml.safe_load(step.to_pretty(resource_mappings=[], library=library))
+
+    def _read(self, raw: str, library=None) -> FlowStep:
+        with mock_read_from_file(raw):
+            return FlowStep.read_local_resource(
+                file_path=self.FILE_PATH,
+                resource_id="flow-123_step-1",
+                resource_name="Test Step",
+                resource_mappings=[],
+                library=library,
+            )
+
+    def test_asr_override_is_written_by_name(self):
+        """A known provider and model pair is written as the model's name alone."""
+        step = self._step(asr=ASRConfig(provider="deepgram", model="nova-3"))
+
+        self.assertEqual(self._pretty(step, self.library)["asr"], {"name": "Deepgram Nova 3"})
+
+    def test_llm_override_is_written_by_name(self):
+        """A known provider model ID is written as `name`, keeping reasoning effort."""
+        step = self._step(
+            llm=LLMConfig(provider_model_id="polywhirl-3-5", reasoning_effort=ReasoningEffort.HIGH)
+        )
+
+        self.assertEqual(
+            self._pretty(step, self.library)["llm"],
+            {"name": "PolyAI Raven 3.5", "reasoning_effort": "high"},
+        )
+
+    def test_unknown_models_are_written_as_stored(self):
+        """Values missing from the library keep their raw IDs."""
+        step = self._step(
+            asr=ASRConfig(provider="deepgram", model="nova-9"),
+            llm=LLMConfig(provider_model_id="custom-model"),
+        )
+        pretty = self._pretty(step, self.library)
+
+        self.assertEqual(pretty["asr"], {"provider": "deepgram", "model": "nova-9"})
+        self.assertEqual(pretty["llm"]["provider_model_id"], "custom-model")
+
+    def test_models_sharing_a_name_are_written_as_ids(self):
+        """When two models have the same name, the IDs are written so the push can't pick
+        the wrong one."""
+        library = make_library()
+        library.asr_models.append(dataclasses.replace(library.asr_models[0], model="nova-3-medical"))
+        library.llm_models.append(dataclasses.replace(library.llm_models[0], provider_model_id="other"))
+        step = self._step(
+            asr=ASRConfig(provider="deepgram", model="nova-3"),
+            llm=LLMConfig(provider_model_id="polywhirl-3-5"),
+        )
+        pretty = self._pretty(step, library)
+
+        self.assertEqual(pretty["asr"], {"provider": "deepgram", "model": "nova-3"})
+        self.assertEqual(pretty["llm"]["provider_model_id"], "polywhirl-3-5")
+        self.assertNotIn("name", pretty["llm"])
+
+    def test_without_a_library_ids_are_written(self):
+        """With no library, overrides are written exactly as before."""
+        step = self._step(
+            asr=ASRConfig(provider="deepgram", model="nova-3"),
+            llm=LLMConfig(provider_model_id="polywhirl-3-5"),
+        )
+        pretty = self._pretty(step)
+
+        self.assertEqual(pretty["asr"], {"provider": "deepgram", "model": "nova-3"})
+        self.assertEqual(pretty["llm"]["provider_model_id"], "polywhirl-3-5")
+
+    def test_names_are_read_back_as_ids(self):
+        """Reading a file written by name resolves each name to the platform's IDs."""
+        step = self._read(
+            "step_type: advanced_step\nname: Test Step\nprompt: Hello\n"
+            "asr:\n  name: Deepgram Nova 3\n"
+            "llm:\n  name: PolyAI Raven 3.5\n  reasoning_effort: high\n",
+            library=self.library,
+        )
+
+        self.assertEqual(step.settings.asr, ASRConfig(provider="deepgram", model="nova-3"))
+        self.assertEqual(step.settings.llm.provider_model_id, "polywhirl-3-5")
+        self.assertEqual(step.settings.llm.reasoning_effort, ReasoningEffort.HIGH)
+
+    def test_llm_model_is_written_before_other_settings(self):
+        """In the written file, the model name comes before reasoning_effort."""
+        step = self._step(
+            llm=LLMConfig(provider_model_id="polywhirl-3-5", reasoning_effort=ReasoningEffort.HIGH)
+        )
+
+        self.assertEqual(list(self._pretty(step, self.library)["llm"]), ["name", "reasoning_effort"])
+
+    def test_partial_asr_override_with_only_a_model_is_still_read(self):
+        """An override that sets only the ASR model isn't mistaken for a name."""
+        step = self._read(
+            "step_type: advanced_step\nname: Test Step\nprompt: Hello\nasr:\n  model: nova-3\n",
+            library=self.library,
+        )
+
+        self.assertEqual(step.settings.asr, ASRConfig(provider=None, model="nova-3"))
+
+    def test_unresolved_names_are_kept_and_written_back(self):
+        """A name the library doesn't know is read into the override and written back as is."""
+        raw = (
+            "step_type: advanced_step\nname: Test Step\nprompt: Hello\n"
+            "asr:\n  name: Typo ASR\n"
+            "llm:\n  name: Typo LLM\n"
+        )
+        step = self._read(raw, library=self.library)
+
+        self.assertEqual(step.settings.asr.name, "Typo ASR")
+        self.assertEqual(step.settings.llm.name, "Typo LLM")
+        pretty = self._pretty(step, self.library)
+        self.assertEqual(pretty["asr"], {"name": "Typo ASR"})
+        self.assertEqual(pretty["llm"]["name"], "Typo LLM")
+
+    def test_names_without_a_library_are_kept(self):
+        """With no library, names stay as names for validate to report."""
+        step = self._read(
+            "step_type: advanced_step\nname: Test Step\nprompt: Hello\n"
+            "asr:\n  name: Deepgram Nova 3\nllm:\n  name: PolyAI Raven 3.5\n"
+        )
+
+        self.assertEqual(step.settings.asr, ASRConfig(name="Deepgram Nova 3"))
+        self.assertEqual(step.settings.llm.name, "PolyAI Raven 3.5")
+        self.assertIsNone(step.settings.llm.provider_model_id)
+
+    def test_ids_are_still_read(self):
+        """A file that still holds raw IDs reads the same with a library loaded."""
+        step = self._read(
+            "step_type: advanced_step\nname: Test Step\nprompt: Hello\n"
+            "asr:\n  provider: deepgram\n  model: nova-3\n"
+            "llm:\n  provider_model_id: polywhirl-3-5\n",
+            library=self.library,
+        )
+
+        self.assertEqual(step.settings.asr, ASRConfig(provider="deepgram", model="nova-3"))
+        self.assertEqual(step.settings.llm.provider_model_id, "polywhirl-3-5")
+
+    def test_named_overrides_round_trip(self):
+        """Writing by name then reading back gives the same step settings."""
+        step = self._step(
+            asr=ASRConfig(provider="deepgram", model="nova-3"),
+            llm=LLMConfig(provider_model_id="polywhirl-3-5", reasoning_effort=ReasoningEffort.LOW),
+        )
+
+        read_back = self._read(
+            step.to_pretty(resource_mappings=[], library=self.library), self.library
+        )
+
+        self.assertEqual(read_back.settings.asr, step.settings.asr)
+        self.assertEqual(read_back.settings.llm, step.settings.llm)
+
+
+
+class ModelOverrideValidationTest(unittest.TestCase):
+    """Step ASR and LLM overrides are checked against the model library in validate."""
+
+    def setUp(self):
+        self.library = make_library()
+
+    def _settings(self, asr: ASRConfig = None, llm: LLMConfig = None) -> FlowSettings:
+        return FlowSettings(flow_id="flow-123", step_id="step-1", asr=asr, llm=llm)
+
+    def test_known_models_validate_without_warnings(self):
+        """Overrides the library knows pass silently."""
+        settings = self._settings(
+            asr=ASRConfig(provider="deepgram", model="nova-3"),
+            llm=LLMConfig(provider_model_id="polywhirl-3-5"),
+        )
+
+        with self.assertNoLogs("poly.resources.flows", level="WARNING"):
+            settings.validate(library=self.library)
+
+    def test_unresolved_llm_name_is_an_error(self):
+        """A language model name the library doesn't know fails validation."""
+        with self.assertRaisesRegex(ValueError, "Unknown language model 'Typo'"):
+            LLMConfig(name="Typo").validate(library=self.library)
+
+    def test_llm_name_without_a_library_says_to_refresh_it(self):
+        """With no library a name can't become an ID, and the error says why."""
+        with self.assertRaisesRegex(ValueError, "no model library is saved.*poly library refresh"):
+            LLMConfig(name="PolyAI Raven 3.5").validate()
+
+    def test_llm_name_shared_by_two_models_is_an_error(self):
+        """A name more than one model has can't pick one, so validate asks for the ID."""
+        library = make_library()
+        library.llm_models.append(dataclasses.replace(library.llm_models[0], provider_model_id="other"))
+
+        with self.assertRaisesRegex(ValueError, "More than one language model.*provider_model_id"):
+            LLMConfig(name="PolyAI Raven 3.5").validate(library=library)
+
+    def test_unresolved_llm_name_cannot_become_a_proto(self):
+        """A name that never resolved can't be pushed, even with validation skipped."""
+        with self.assertRaisesRegex(ValueError, "Use a known model name"):
+            LLMConfig(name="PolyAI Raven 3.5").to_proto()
+
+    def test_llm_model_and_provider_model_id_together_is_an_error(self):
+        """An override can't give both a name and an ID."""
+        with self.assertRaisesRegex(ValueError, "not both"):
+            LLMConfig(name="PolyAI Raven 3.5", provider_model_id="polywhirl-3-5").validate(
+                library=self.library
+            )
+
+    def test_llm_id_missing_from_the_library_only_warns(self):
+        """An ID the list doesn't have, such as a deprecated model, warns but validates."""
+        with self.assertLogs("poly.library", level="WARNING") as logs:
+            LLMConfig(provider_model_id="old-model").validate(library=self.library)
+
+        self.assertIn("old-model", logs.output[0])
+
+    def test_llm_id_without_a_library_validates(self):
+        """With no library, a raw ID can't be checked and passes."""
+        LLMConfig(provider_model_id="anything").validate()
+
+    def test_unresolved_asr_name_is_an_error(self):
+        """An ASR name the library doesn't know fails validation."""
+        with self.assertRaisesRegex(ValueError, "Unknown ASR model 'Typo'"):
+            ASRConfig(name="Typo").validate(library=self.library)
+
+    def test_asr_name_without_a_library_says_to_refresh_it(self):
+        """With no library a name can't become IDs, and the error says why."""
+        with self.assertRaisesRegex(ValueError, "no model library is saved.*poly library refresh"):
+            ASRConfig(name="Deepgram Nova 3").validate()
+
+    def test_unresolved_asr_name_cannot_become_a_proto(self):
+        """A name that never resolved can't be pushed, even with validation skipped."""
+        with self.assertRaisesRegex(ValueError, "Use a known model name"):
+            ASRConfig(name="Deepgram Nova 3").to_proto()
+
+    def test_resolved_overrides_become_protos(self):
+        """Overrides holding IDs convert to protos as before."""
+        self.assertEqual(ASRConfig(provider="deepgram", model="nova-3").to_proto().model, "nova-3")
+        self.assertEqual(
+            LLMConfig(provider_model_id="polywhirl-3-5").to_proto().provider_model_id,
+            "polywhirl-3-5",
+        )
+
+    def test_asr_name_with_provider_or_model_is_an_error(self):
+        """An ASR override can't give both a name and IDs."""
+        with self.assertRaisesRegex(ValueError, "not both"):
+            ASRConfig(name="Deepgram Nova 3", provider="deepgram").validate(library=self.library)
+
+    def test_asr_pair_missing_from_the_library_only_warns(self):
+        """A pair the list doesn't have warns but validates."""
+        with self.assertLogs("poly.library", level="WARNING") as logs:
+            ASRConfig(provider="deepgram", model="nova-9").validate(library=self.library)
+
+        self.assertIn("nova-9", logs.output[0])
+
+    def test_partial_asr_override_validates_without_warnings(self):
+        """An override that sets only the model can't be checked on its own, so it passes."""
+        with self.assertNoLogs("poly.resources.flows", level="WARNING"):
+            ASRConfig(model="nova-3").validate(library=self.library)
+
+    def test_settings_pass_the_library_to_both_overrides(self):
+        """FlowSettings.validate checks each override against the library it's given."""
+        with self.assertRaisesRegex(ValueError, "Unknown ASR model"):
+            self._settings(asr=ASRConfig(name="Typo")).validate(library=self.library)
+        with self.assertRaisesRegex(ValueError, "Unknown language model"):
+            self._settings(llm=LLMConfig(name="Typo")).validate(library=self.library)
+
+
+class AsrModelLibraryTest(unittest.TestCase):
+    """asr_model by name, checked against the model library."""
+
+    def setUp(self):
+        self.library = make_library()
+
+    def _settings(self, **fields) -> AsrSettings:
+        return AsrSettings(resource_id="asr_settings", name="asr_settings", **fields)
+
+    def _voice_llm(self, model_id: str) -> VoiceLLMSettings:
+        return VoiceLLMSettings(
+            resource_id="voice_llm_settings", name="voice_llm_settings", model_id=model_id
+        )
+
+    def test_known_pair_is_written_by_name(self):
+        """Pull writes a provider and model the library knows as the model's name."""
+        pretty = AsrSettings.to_pretty_dict(
+            {"asr_model": {"provider": "deepgram", "model": "nova-3"}}, library=self.library
+        )
+
+        self.assertEqual(pretty["asr_model"], {"name": "Deepgram Nova 3"})
+
+    def test_unknown_pair_is_written_as_stored(self):
+        """A pair the library doesn't have keeps its IDs."""
+        pretty = AsrSettings.to_pretty_dict(
+            {"asr_model": {"provider": "deepgram", "model": "nova-9"}}, library=self.library
+        )
+
+        self.assertEqual(pretty["asr_model"], {"provider": "deepgram", "model": "nova-9"})
+
+    def test_name_is_read_back_as_ids(self):
+        """A known name resolves to the provider and model, ignoring case."""
+        yaml_dict = AsrSettings.from_pretty_dict(
+            {"asr_model": {"name": "deepgram nova 3"}}, library=self.library
+        )
+
+        self.assertEqual(yaml_dict["asr_model"], {"provider": "deepgram", "model": "nova-3"})
+
+    def test_unknown_name_is_kept_for_validate(self):
+        """A name the library doesn't know stays a name, and validate refuses it."""
+        yaml_dict = AsrSettings.from_pretty_dict(
+            {"asr_model": {"name": "Typo"}}, library=self.library
+        )
+        settings = self._settings(asr_model=yaml_dict["asr_model"])
+
+        self.assertEqual(settings.asr_model, VoiceASRModel(name="Typo"))
+        with self.assertRaisesRegex(ValueError, "Unknown ASR model 'Typo'"):
+            settings.validate(library=self.library)
+
+    def test_name_with_ids_is_an_error(self):
+        """asr_model takes a name or IDs, not both."""
+        settings = self._settings(asr_model={"name": "Deepgram Nova 3", "provider": "deepgram"})
+
+        with self.assertRaisesRegex(ValueError, "not both"):
+            settings.validate(library=self.library)
+
+    def test_name_without_a_library_says_to_refresh_it(self):
+        """With no library the name can't become IDs, and the error says why."""
+        settings = self._settings(asr_model={"name": "Deepgram Nova 3"})
+
+        with self.assertRaisesRegex(ValueError, "no model library is saved.*poly library refresh"):
+            settings.validate()
+
+    def test_pair_missing_from_the_library_warns(self):
+        """A pair the list doesn't have warns but validates."""
+        settings = self._settings(asr_model={"provider": "deepgram", "model": "nova-9"})
+
+        with self.assertLogs("poly.library", level="WARNING"):
+            settings.validate(library=self.library)
+
+    def test_asr_model_with_end_to_end_voice_model_is_refused(self):
+        """asr_model doesn't apply while the voice language model is end to end."""
+        settings = self._settings(asr_model={"provider": "deepgram", "model": "nova-3"})
+
+        with self.assertRaisesRegex(ValueError, "asr_model doesn't apply"):
+            settings.validate(library=self.library, voice_llm_settings=self._voice_llm("MODEL-2"))
+
+    def test_speech_end_delay_with_end_to_end_voice_model_is_refused(self):
+        """speech_end_delay_ms doesn't apply while the voice language model is end to end."""
+        settings = self._settings(speech_end_delay_ms=800)
+
+        with self.assertRaisesRegex(ValueError, "speech_end_delay_ms doesn't apply"):
+            settings.validate(library=self.library, voice_llm_settings=self._voice_llm("MODEL-2"))
+
+    def test_settings_with_a_traditional_voice_model_validate(self):
+        """With a voice model that isn't end to end, both settings are fine."""
+        settings = self._settings(
+            asr_model={"provider": "deepgram", "model": "nova-3"}, speech_end_delay_ms=800
+        )
+
+        settings.validate(library=self.library, voice_llm_settings=self._voice_llm("MODEL-1"))
+
+    def test_end_to_end_check_needs_the_library(self):
+        """Without a library there's no way to tell the model is end to end, so it passes."""
+        settings = self._settings(speech_end_delay_ms=800)
+
+        settings.validate(voice_llm_settings=self._voice_llm("MODEL-2"))
+
+
+class ChannelLLMSettingsTests(unittest.TestCase):
+    """The voice and web chat language models, by name."""
+
+    def setUp(self):
+        self.library = make_library()
+
+    def _settings(self, cls=VoiceLLMSettings, **fields):
+        resource_id = "voice_llm_settings" if cls is VoiceLLMSettings else "chat_llm_settings"
+        return cls(resource_id=resource_id, name=resource_id, **fields)
+
+    def test_from_projection_reads_each_channels_model(self):
+        """Each channel's llmSettings.modelId becomes that channel's model_id."""
+        projection = {
+            "channels": {
+                "voice": {"config": {"llmSettings": {"modelId": "MODEL-1"}}},
+                "webChat": {"config": {"llmSettings": {"modelId": "MODEL-2"}}},
+            }
+        }
+
+        voice = VoiceLLMSettings.from_projection(projection)["voice_llm_settings"]
+        chat = ChatLLMSettings.from_projection(projection)["chat_llm_settings"]
+
+        self.assertEqual(voice.model_id, "MODEL-1")
+        self.assertEqual(chat.model_id, "MODEL-2")
+
+    def test_no_channel_access_pulls_nothing(self):
+        """Without the channels slice there's nothing to pull."""
+        self.assertEqual(VoiceLLMSettings.from_projection({}), {})
+        self.assertEqual(ChatLLMSettings.from_projection({}), {})
+
+    def test_channel_with_no_model_pulls_nothing(self):
+        """An empty stored model ID isn't pulled, so it can't show up as a local delete."""
+        projection = {
+            "channels": {
+                "voice": {"config": {"llmSettings": {"modelId": ""}}},
+                "webChat": {"config": {}},
+            }
+        }
+
+        self.assertEqual(VoiceLLMSettings.from_projection(projection), {})
+        self.assertEqual(ChatLLMSettings.from_projection(projection), {})
+
+    def test_setting_a_model_on_a_channel_without_one_sends_the_update(self):
+        """A new llm section pushes as the update command, since Agent Studio has no create."""
+        settings = self._settings(model_id="MODEL-1")
+
+        self.assertEqual(settings.create_command_type, "channel_update_llm_settings")
+        self.assertEqual(settings.build_create_proto(), settings.build_update_proto())
+
+    def test_removing_a_channels_model_is_refused(self):
+        """Agent Studio can't unset a channel's model, so a removed llm section is an error."""
+        errors = VoiceLLMSettings.validate_creates_and_deletes(
+            {}, {VoiceLLMSettings: {"voice_llm_settings": self._settings(model_id="MODEL-1")}}
+        )
+
+        self.assertEqual(len(errors), 1)
+        self.assertIn("llm can't be removed", errors[0])
+
+    def test_known_model_id_is_written_by_name(self):
+        """Pull writes a model ID the library knows as the model's name."""
+        pretty = VoiceLLMSettings.to_pretty_dict({"model_id": "MODEL-1"}, library=self.library)
+
+        self.assertEqual(pretty, {"name": "PolyAI Raven 3.5"})
+
+    def test_unknown_model_id_is_written_as_stored(self):
+        """A model ID the library doesn't have stays as the ID."""
+        pretty = VoiceLLMSettings.to_pretty_dict({"model_id": "MODEL-9"}, library=self.library)
+
+        self.assertEqual(pretty, {"model_id": "MODEL-9"})
+
+    def test_name_is_read_back_as_the_model_id(self):
+        """A known name resolves to the model ID, ignoring case."""
+        yaml_dict = VoiceLLMSettings.from_pretty_dict(
+            {"name": "polyai raven 3.5"}, library=self.library
+        )
+
+        self.assertEqual(yaml_dict, {"model_id": "MODEL-1"})
+
+    def test_name_without_a_library_is_kept(self):
+        """Loading never fails on a model name, even with no library."""
+        self.assertEqual(
+            VoiceLLMSettings.from_pretty_dict({"name": "PolyAI Raven 3.5"}),
+            {"name": "PolyAI Raven 3.5"},
+        )
+
+    def test_yaml_round_trips_by_name_and_by_id(self):
+        """The section is written back as it was read."""
+        for yaml_dict in ({"name": "Typo"}, {"model_id": "MODEL-9"}):
+            with self.subTest(yaml_dict=yaml_dict):
+                settings = VoiceLLMSettings.from_yaml_dict(
+                    yaml_dict, resource_id="voice_llm_settings", name="voice_llm_settings"
+                )
+
+                self.assertEqual(settings.to_yaml_dict(), yaml_dict)
+
+    def test_update_proto_names_the_channel_and_model(self):
+        """Push sends the model ID with the right channel type."""
+        for cls, channel_type in (
+            (VoiceLLMSettings, ChannelType.VOICE),
+            (ChatLLMSettings, ChannelType.WEB_CHAT),
+        ):
+            with self.subTest(cls=cls.__name__):
+                proto = self._settings(cls, model_id="MODEL-1").build_update_proto()
+
+                self.assertEqual(proto.channel_type, channel_type)
+                self.assertEqual(proto.llm_settings.model_id, "MODEL-1")
+
+    def test_unresolved_name_cannot_be_pushed(self):
+        """A name that never resolved can't become a command."""
+        with self.assertRaisesRegex(ValueError, "Unknown language model 'Typo'"):
+            self._settings(model_name="Typo").build_update_proto()
+
+    def test_unknown_name_is_an_error(self):
+        """A name the library doesn't know fails validation."""
+        with self.assertRaisesRegex(ValueError, "Unknown language model 'Typo'"):
+            self._settings(model_name="Typo").validate(library=self.library)
+
+    def test_name_and_model_id_together_is_an_error(self):
+        """The section takes a name or a model ID, not both."""
+        with self.assertRaisesRegex(ValueError, "not both"):
+            self._settings(model_name="PolyAI Raven 3.5", model_id="MODEL-1").validate(
+                library=self.library
+            )
+
+    def test_name_without_a_library_says_to_refresh_it(self):
+        """With no library a name can't become an ID, and the error says why."""
+        with self.assertRaisesRegex(ValueError, "no model library is saved.*poly library refresh"):
+            self._settings(model_name="PolyAI Raven 3.5").validate()
+
+    def test_model_id_missing_from_the_library_warns(self):
+        """An ID the list doesn't have warns but validates."""
+        with self.assertLogs("poly.library", level="WARNING"):
+            self._settings(model_id="MODEL-9").validate(library=self.library)
+
+    def test_web_chat_refuses_a_model_without_web_chat_support(self):
+        """Web chat only takes models that support it."""
+        with self.assertRaisesRegex(ValueError, "does not support chat"):
+            self._settings(ChatLLMSettings, model_id="MODEL-2").validate(library=self.library)
+
+    def test_voice_takes_a_model_without_web_chat_support(self):
+        """The voice channel takes any model."""
+        self._settings(model_id="MODEL-2").validate(library=self.library)
+
 class EntityTests(unittest.TestCase):
     def test_validate_entity(self):
         """Test validation of entity config fields."""
@@ -7526,6 +8061,14 @@ class HandoffTests(unittest.TestCase):
         defaults.update(kwargs)
         return Handoff(**defaults)
 
+    def test_validate_refuses_a_non_bool_transfer_test_calls(self):
+        """A quoted or empty value would silently change whether test calls transfer."""
+        self._handoff(transfer_test_calls=False).validate()
+        for value in ("false", None, 0):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, "transfer_test_calls"):
+                    self._handoff(transfer_test_calls=value).validate()
+
     def test_validate_fields_at_their_length_limits_pass(self):
         """Name, description, phone number and outbound endpoint at their limits are valid."""
         self._handoff(
@@ -7654,6 +8197,251 @@ class HandoffTests(unittest.TestCase):
         self.assertEqual(len(discovered), 1)
         self.assertIn("handoffs", discovered[0])
         self.assertIn("H1", discovered[0])
+
+
+def _reason_mappings() -> list[ResourceMapping]:
+    """A destination and a variable, as a project with both maps them."""
+    return [
+        ResourceMapping(
+            resource_id="HANDOFF-1",
+            resource_type=Handoff,
+            resource_name="Front desk",
+            file_path=None,
+            flow_name=None,
+            resource_prefix="ho",
+        ),
+        ResourceMapping(
+            resource_id="VAR-1",
+            resource_type=Variable,
+            resource_name="caller_name",
+            file_path=None,
+            flow_name=None,
+            resource_prefix="vrbl",
+        ),
+    ]
+
+
+class HandoffReasonTests(unittest.TestCase):
+    @staticmethod
+    def _reason(**changes) -> HandoffReason:
+        fields = {
+            "resource_id": "R",
+            "name": "Complaint",
+            "description": "The caller complains.",
+            "call": ReasonOutcome(kind="message", message="Apologise."),
+        }
+        return HandoffReason(**{**fields, **changes})
+
+    def test_yaml_round_trip_keeps_every_outcome_shape(self):
+        """to_yaml_dict -> from_yaml_dict gives back the same reason."""
+        reason = self._reason(
+            key="COMPLAINT",
+            call=ReasonOutcome(kind="transfer", destination_id="HANDOFF-1", wording="Hold on."),
+            chat=ReasonOutcome(kind="not_offered"),
+        )
+        again = HandoffReason.from_yaml_dict(reason.to_yaml_dict(), "R")
+        self.assertEqual(again, reason)
+        self.assertEqual(again.to_yaml_dict()["chat"], "not_offered")
+
+    def test_file_path_is_inside_handoffs_yaml(self):
+        """A reason lives under `reasons` in config/handoffs.yaml."""
+        self.assertEqual(
+            self._reason(name="Can't help").file_path,
+            os.path.join("config", "handoffs.yaml", "reasons", "Can_t_help"),
+        )
+
+    def test_outcome_shape_is_strict(self):
+        """Any outcome other than the three shapes is refused."""
+        cases = [
+            ({"transfer_to": "X", "message": "Y"}, "can't go with"),
+            ({"kind": "transfer"}, "unknown keys"),
+            ("transfer", "must be `not_offered`"),
+            ({"wording": "Hi"}, "needs `transfer_to` or `message`"),
+        ]
+        for value, error in cases:
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, error):
+                    ReasonOutcome.from_yaml_value(value, "call", "R")
+
+    def test_missing_call_is_refused(self):
+        """A reason needs a call outcome."""
+        with self.assertRaisesRegex(ValueError, "needs a `call` outcome"):
+            HandoffReason.from_yaml_dict({"name": "R", "description": "d"}, "R")
+
+    def test_validate_applies_the_platform_rules(self):
+        """Keys, descriptions, chat transfers and destinations are checked."""
+        self._reason().validate(resource_mappings=[])
+        cases = [
+            ({"key": "lower"}, "key"),
+            ({"description": " "}, "needs a description"),
+            ({"chat": ReasonOutcome(kind="transfer", destination_id="H")}, "chat can't transfer"),
+            ({"call": ReasonOutcome(kind="transfer", destination_id="Nowhere")}, "not a dest"),
+            ({"call": ReasonOutcome(kind="message", message=" ")}, "message is empty"),
+            ({"call": ReasonOutcome(kind="message", message="x" * 301)}, "longer than 300"),
+        ]
+        for changes, error in cases:
+            with self.subTest(changes=changes):
+                with self.assertRaisesRegex(ValueError, error):
+                    self._reason(**changes).validate(resource_mappings=[])
+
+    def test_validate_collection_refuses_duplicate_names_and_keys(self):
+        """Names and keys are unique across reasons."""
+        with self.assertRaisesRegex(ValueError, "keys must be unique"):
+            HandoffReason.validate_collection(
+                {"A": self._reason(key="K"), "B": self._reason(resource_id="B", name="B", key="K")}
+            )
+        with self.assertRaisesRegex(ValueError, "names must be unique"):
+            HandoffReason.validate_collection(
+                {"A": self._reason(), "B": self._reason(resource_id="B", name="complaint")}
+            )
+
+    def test_pretty_dict_shows_destination_and_variable_names(self):
+        """Pull shows `transfer_to` and `{{vrbl:}}` by name; push turns them back into ids."""
+        stored = {
+            "name": "Complaint",
+            "description": "The caller complains.",
+            "call": {"transfer_to": "HANDOFF-1", "wording": "Hold on, {{vrbl:VAR-1}}."},
+            "chat": {"message": "Sorry, {{vrbl:VAR-1}}."},
+        }
+        pretty = HandoffReason.to_pretty_dict(stored, resource_mappings=_reason_mappings())
+        self.assertEqual(
+            pretty["call"], {"transfer_to": "Front desk", "wording": "Hold on, {{vrbl:caller_name}}."}
+        )
+        self.assertEqual(pretty["chat"], {"message": "Sorry, {{vrbl:caller_name}}."})
+        self.assertEqual(
+            HandoffReason.from_pretty_dict(pretty, resource_mappings=_reason_mappings()), stored
+        )
+
+    def test_unknown_variable_fails_validation(self):
+        """A `{{vrbl:}}` the project doesn't have is reported, as for other resources."""
+        reason = HandoffReason.from_yaml_dict(
+            HandoffReason.from_pretty_dict(
+                {
+                    "name": "Complaint",
+                    "description": "The caller complains.",
+                    "call": {"transfer_to": "Front desk", "wording": "Hi {{vrbl:nobody}}."},
+                },
+                resource_mappings=_reason_mappings(),
+            ),
+            "R",
+        )
+        with self.assertRaisesRegex(ValueError, "invalid references"):
+            reason.validate(resource_mappings=_reason_mappings())
+
+    def test_other_reference_types_fail_validation(self):
+        """Wording and messages only take `{{vrbl:}}` references."""
+        reason = self._reason(call=ReasonOutcome(kind="message", message="See {{fn:lookup}}."))
+        with self.assertRaisesRegex(ValueError, "not a valid reference type"):
+            reason.validate(resource_mappings=_reason_mappings())
+
+    def test_from_projection_keeps_a_missing_destination(self):
+        """A transfer to a deleted destination keeps its id, so validate reports it."""
+        projection = {
+            "handoff": {
+                "handoffs": {"entities": {}},
+                "reasons": {
+                    "entities": {
+                        "R": {
+                            "name": "Complaint",
+                            "key": "COMPLAINT",
+                            "description": "d",
+                            "active": True,
+                            "outcomes": {
+                                "call": {
+                                    "outcome": {
+                                        "$case": "transfer",
+                                        "value": {"destinationId": "HANDOFF-GONE"},
+                                    }
+                                }
+                            },
+                        },
+                        "OLD": {"name": "Old", "active": False},
+                    }
+                },
+            }
+        }
+        reasons = HandoffReason.from_projection(projection)
+        self.assertEqual(list(reasons), ["R"])
+        self.assertEqual(reasons["R"].call.destination_id, "HANDOFF-GONE")
+        self.assertIsNone(reasons["R"].chat)
+        with self.assertRaisesRegex(ValueError, "HANDOFF-GONE.*not a destination"):
+            reasons["R"].validate(resource_mappings=_reason_mappings())
+
+    def test_from_projection_skips_a_reason_without_a_call_outcome(self):
+        """A reason with no call outcome can't be written to the file."""
+        projection = {"handoff": {"reasons": {"entities": {"R": {"name": "R", "active": True}}}}}
+        with self.assertLogs("poly.resources.handoff", level="WARNING"):
+            self.assertEqual(HandoffReason.from_projection(projection), {})
+
+    def test_create_sends_the_key_and_update_does_not(self):
+        """The key is set on create only; the platform fixes it afterwards."""
+        reason = self._reason(key="COMPLAINT", chat=ReasonOutcome(kind="not_offered"))
+        create = reason.build_create_proto()
+        self.assertEqual(create.key, "COMPLAINT")
+        self.assertTrue(create.outcomes.chat.HasField("not_offered"))
+        self.assertFalse(self._reason().build_create_proto().HasField("key"))
+        self.assertEqual(reason.build_update_proto().outcomes.call.message.message, "Apologise.")
+        self.assertEqual(reason.build_delete_proto().id, "R")
+
+
+class HandoffTransferMessageTests(unittest.TestCase):
+    def test_chat_is_refused_when_read(self):
+        """Chat has no default transfer message."""
+        with self.assertRaisesRegex(ValueError, "only takes `call`"):
+            HandoffTransferMessage.from_yaml_dict({"call": "Hi", "chat": "Hello"}, "id")
+
+    def test_empty_call_transfers_without_a_line(self):
+        """`call: ""` is sent as an empty message, which the platform keeps."""
+        proto = HandoffTransferMessage.from_yaml_dict({"call": ""}, "id").build_update_proto()
+        self.assertEqual(proto.channel, HANDOFF_CHANNEL_CALL)
+        self.assertTrue(proto.HasField("message"))
+        self.assertEqual(proto.message, "")
+
+    def test_delete_unsets_the_message(self):
+        """Removing the section unsets the message."""
+        proto = HandoffTransferMessage(call="Hi").build_delete_proto()
+        self.assertEqual(proto.channel, HANDOFF_CHANNEL_CALL)
+        self.assertFalse(proto.HasField("message"))
+
+    def test_pretty_dict_round_trips_variables(self):
+        """`{{vrbl:}}` shows by name and goes back to an id."""
+        stored = {"call": "One moment, {{vrbl:VAR-1}}."}
+        pretty = HandoffTransferMessage.to_pretty_dict(stored, resource_mappings=_reason_mappings())
+        self.assertEqual(pretty, {"call": "One moment, {{vrbl:caller_name}}."})
+        self.assertEqual(
+            HandoffTransferMessage.from_pretty_dict(pretty, resource_mappings=_reason_mappings()),
+            stored,
+        )
+
+    def test_validate(self):
+        """The message is at most 300 characters and references known variables."""
+        HandoffTransferMessage(call="One moment, {{vrbl:VAR-1}}.").validate(
+            resource_mappings=_reason_mappings()
+        )
+        with self.assertRaisesRegex(ValueError, "longer than 300"):
+            HandoffTransferMessage(call="x" * 301).validate(resource_mappings=[])
+        with self.assertRaisesRegex(ValueError, "invalid references"):
+            HandoffTransferMessage(call="{{vrbl:nobody}}").validate(resource_mappings=[])
+
+    def test_from_projection_reads_only_a_set_call_message(self):
+        """An unset message, or a chat-only one, gives no resource."""
+        settings = {"callTransferMessage": "Hi", "chatTransferMessage": "Hello"}
+        messages = HandoffTransferMessage.from_projection({"handoff": {"settings": settings}})
+        self.assertEqual(messages[HandoffTransferMessage.RESOURCE_ID].call, "Hi")
+        chat_only = {"handoff": {"settings": {"chatTransferMessage": "Hello"}}}
+        self.assertEqual(HandoffTransferMessage.from_projection(chat_only), {})
+
+    def test_no_section_empty_section_and_null_call_are_one_state(self):
+        """Each of these means the project has no default message."""
+        for section in ("", "transfer_message:\n", "transfer_message:\n  call: null\n"):
+            with self.subTest(section=section), tempfile.TemporaryDirectory() as base_path:
+                os.makedirs(os.path.join(base_path, "config"))
+                with open(
+                    os.path.join(base_path, "config", "handoffs.yaml"), "w", encoding="utf-8"
+                ) as f:
+                    f.write("handoffs: []\n" + section)
+                self.assertEqual(HandoffTransferMessage.discover_resources(base_path), [])
+                MultiResourceYamlResource._file_cache.clear()
 
 
 QUERY_SCHEMA = {"type": "object", "properties": {"family": {"type": "string"}}}
@@ -8880,6 +9668,55 @@ class AsrSettingsTests(unittest.TestCase):
         """A file with no sections writes back with no sections."""
         self.assertEqual(self._from_yaml({}).to_yaml_dict(), {})
 
+    def test_asr_model_round_trips_by_name_and_by_ids(self):
+        """asr_model is written back as it was read, whether by name or by IDs."""
+        for asr_model in ({"name": "Deepgram Nova 3"}, {"provider": "deepgram", "model": "nova-3"}):
+            with self.subTest(asr_model=asr_model):
+                yaml_dict = {**self.FULL_YAML, "asr_model": asr_model}
+
+                self.assertEqual(self._from_yaml(yaml_dict).to_yaml_dict(), yaml_dict)
+
+    def test_adding_asr_model_pushes_an_update(self):
+        """A new asr_model is sent with the voice channel's ASR config command."""
+        new = {**self.FULL_YAML, "asr_model": {"provider": "deepgram", "model": "nova-3"}}
+
+        _, updated, deleted = self._changes(new, self.FULL_YAML)
+
+        asr = [sub for sub in updated if isinstance(sub, ASRModelConfig)]
+        self.assertEqual(len(asr), 1)
+        proto = asr[0].build_update_proto()
+        self.assertEqual((proto.asr_config.provider_id, proto.asr_config.model_id), ("deepgram", "nova-3"))
+        self.assertEqual(deleted, [])
+
+    def test_removing_asr_model_pushes_a_reset(self):
+        """Removing asr_model resets the voice channel to Auto."""
+        old = {**self.FULL_YAML, "asr_model": {"provider": "deepgram", "model": "nova-3"}}
+
+        _, updated, deleted = self._changes(self.FULL_YAML, old)
+
+        asr = [sub for sub in deleted if isinstance(sub, ASRModelConfig)]
+        self.assertEqual(len(asr), 1)
+        self.assertEqual(asr[0].delete_command_type, "voice_channel_reset_asr_config")
+        asr[0].build_delete_proto()
+        self.assertFalse(any(isinstance(sub, ASRModelConfig) for sub in updated))
+
+    def test_unchanged_asr_model_pushes_nothing(self):
+        """An asr_model that hasn't changed sends no ASR command."""
+        yaml_dict = {**self.FULL_YAML, "asr_model": {"provider": "deepgram", "model": "nova-3"}}
+
+        _, updated, deleted = self._changes(yaml_dict, yaml_dict)
+
+        self.assertFalse(any(isinstance(sub, ASRModelConfig) for sub in updated + deleted))
+
+    def test_unresolved_asr_model_name_cannot_be_pushed(self):
+        """A name that never resolved to a provider and model can't become a command."""
+        config = ASRModelConfig(
+            resource_id="asr_settings", name="asr_model", asr_model=VoiceASRModel(name="Typo")
+        )
+
+        with self.assertRaisesRegex(ValueError, "Unknown ASR model 'Typo'"):
+            config.build_update_proto()
+
     def test_status_dict_roundtrip(self):
         """The status file form rebuilds an equal resource."""
         asr = self._from_yaml(self.FULL_YAML)
@@ -9175,6 +10012,70 @@ class VoiceBackgroundAmbienceTests(unittest.TestCase):
         """No ambience, or no channel access, pulls no section."""
         self.assertEqual(VoiceBackgroundAmbience.from_projection({"channels": {"voice": {}}}), {})
         self.assertEqual(VoiceBackgroundAmbience.from_projection({}), {})
+
+
+class PronunciationMatchPulledTests(unittest.TestCase):
+    """Matching local rules to pulled rules by content, not by index."""
+
+    @staticmethod
+    def _rules(*regexes: str, ids: bool = True) -> list[Pronunciation]:
+        return [
+            Pronunciation(
+                resource_id=f"P-{regex}" if ids else None,
+                regex=regex,
+                replacement=regex.lower(),
+                position=index,
+            )
+            for index, regex in enumerate(regexes)
+        ]
+
+    def test_insert_keeps_every_other_rule_matched(self):
+        """Inserting a rule only adds a new one; later rules keep their ids."""
+        pulled = self._rules("A", "B", "C")
+        local = self._rules("A", "X", "B", "C", ids=False)
+        self.assertEqual(Pronunciation.match_pulled(pulled, local), ["P-A", None, "P-B", "P-C"])
+
+    def test_delete_leaves_later_rules_matched(self):
+        pulled = self._rules("A", "B", "C")
+        local = self._rules("A", "C", ids=False)
+        self.assertEqual(Pronunciation.match_pulled(pulled, local), ["P-A", "P-C"])
+
+    def test_moved_rule_keeps_its_id(self):
+        pulled = self._rules("A", "B", "C")
+        local = self._rules("B", "C", "A", ids=False)
+        self.assertEqual(Pronunciation.match_pulled(pulled, local), ["P-B", "P-C", "P-A"])
+
+    def test_edited_rule_keeps_its_id_when_apart_from_an_insert(self):
+        pulled = self._rules("A", "B", "C", "D")
+        local = self._rules("A", "X", "B", "C", "D2", ids=False)
+        self.assertEqual(
+            Pronunciation.match_pulled(pulled, local), ["P-A", None, "P-B", "P-C", "P-D"]
+        )
+
+    def test_identical_rules_each_match_one_pulled_rule(self):
+        pulled = self._rules("A", "A", "B")
+        local = self._rules("A", "X", "A", "B", ids=False)
+        matches = Pronunciation.match_pulled(pulled, local)
+        self.assertIsNone(matches[1])
+        self.assertCountEqual([matches[0], matches[2]], ["P-A", "P-A"])
+        self.assertEqual(matches[3], "P-B")
+
+    def test_from_projection_follows_ids_order(self):
+        """Rules are pulled in `ids` (position) order, not the order `entities` holds them."""
+
+        def entity(regex: str) -> dict:
+            return {"regex": regex, "replacement": regex.lower(), "caseSensitive": False}
+
+        projection = {
+            "pronunciations": {
+                "pronunciations": {
+                    "ids": ["P-2", "P-1"],
+                    "entities": {"P-1": entity("A"), "P-2": entity("B")},
+                }
+            }
+        }
+        rules = Pronunciation.from_projection(projection)
+        self.assertEqual([rules["P-2"].position, rules["P-1"].position], [0, 1])
 
 
 class PronunciationReadByIndexTests(unittest.TestCase):
@@ -11055,8 +11956,8 @@ class TestCaseTests(unittest.TestCase):
             language="en-GB",
         )
 
-    def test_assertions_sorted_by_name(self):
-        """Function call assertions and their arguments serialize in alphabetical order."""
+    def test_assertions_keep_order_and_arguments_sorted(self):
+        """Function call assertions keep their order; their arguments serialize sorted."""
         assertions = TestCaseAssertion(
             resource_id="TEST-ordering",
             name="assertions",
@@ -11081,11 +11982,40 @@ class TestCaseTests(unittest.TestCase):
 
         self.assertEqual(
             [call["name"] for call in function_calls],
-            ["book_appointment", "lookup_order", "transfer_call"],
+            ["transfer_call", "book_appointment", "lookup_order"],
         )
         self.assertEqual(
             [arg["parameter_name"] for arg in function_calls[0]["arguments"]],
             ["apple", "monkey", "zebra"],
+        )
+
+    def test_reordering_function_call_assertions_is_pushed(self):
+        """Reordering the assertions changes the hash and pushes the new order."""
+
+        def test_case(order: list[str]) -> TestCase:
+            return TestCase.from_yaml_dict(
+                {
+                    "name": "Booking",
+                    "scenario": "Book a table.",
+                    "channel": "voice",
+                    "language": "en-GB",
+                    "function_call_assertions": [{"name": name} for name in order],
+                },
+                resource_id="TEST-booking",
+                name="Booking",
+            )
+
+        original = test_case(["start_booking", "confirm_booking"])
+        reordered = test_case(["confirm_booking", "start_booking"])
+
+        self.assertNotEqual(original.compute_hash(), reordered.compute_hash())
+        _, updated, _ = reordered.get_new_updated_deleted_subresources(old_resource=original)
+        self.assertEqual(
+            [
+                assertion.function_call.name
+                for assertion in updated[0].build_update_proto().assertions
+            ],
+            ["confirm_booking", "start_booking"],
         )
 
     def test_to_yaml_dict_from_yaml_dict_roundtrip(self):
@@ -11424,6 +12354,25 @@ class TestCaseTests(unittest.TestCase):
         self._test_case_asserting_function("register_phone_number").validate(
             resource_mappings=self._function_mappings()
         )
+
+    def test_validate_accepts_builtin_handoff_assertion(self):
+        """With handoff reasons the agent hands off through this platform tool."""
+        self._test_case_asserting_function("builtin_handoff").validate(
+            resource_mappings=self._function_mappings()
+        )
+
+    def test_builtin_handoff_assertion_round_trips_by_name(self):
+        """The platform tool's name is not swapped for an id on pull or push."""
+        test_case = self._test_case_asserting_function("builtin_handoff")
+        mappings = self._function_mappings()
+        pretty = TestCase.to_pretty_dict(test_case.to_yaml_dict(), resource_mappings=mappings)
+        again = TestCase.from_yaml_dict(
+            TestCase.from_pretty_dict(pretty, resource_mappings=mappings),
+            resource_id=test_case.resource_id,
+            name=test_case.name,
+        )
+        self.assertEqual(again.assertions.function_calls[0].name, "builtin_handoff")
+        self.assertEqual(again.assertions.build_update_proto(), test_case.assertions.build_update_proto())
 
     def test_validate_rejects_unknown_function_assertion(self):
         with self.assertRaises(ValueError) as cm:
@@ -14255,15 +15204,26 @@ class ValidateWebchatSiblingsTests(unittest.TestCase):
             resource_prefix=None,
         )
 
-    def test_all_three_present_no_error(self):
+    def test_all_present_no_error(self):
         """No error when all webchat config types are present."""
         mappings = [
             self._make_mapping(ChatGreeting),
+            self._make_mapping(ChatLLMSettings),
             self._make_mapping(ChatSafetyFilters),
             self._make_mapping(ChatStylePrompt),
         ]
         # Should not raise
         resource_utils.validate_webchat_siblings(ChatGreeting, mappings)
+
+    def test_missing_chat_llm_settings_raises(self):
+        """The chat language model is one of the webchat config resources that go together."""
+        mappings = [
+            self._make_mapping(ChatGreeting),
+            self._make_mapping(ChatSafetyFilters),
+            self._make_mapping(ChatStylePrompt),
+        ]
+        with self.assertRaisesRegex(ValueError, "ChatLLMSettings"):
+            resource_utils.validate_webchat_siblings(ChatGreeting, mappings)
 
     def test_none_present_no_error(self):
         """No error when resource_mappings is empty."""
@@ -15977,6 +16937,22 @@ class AsrSettingsFromProjection(unittest.TestCase):
                 "barge_in": {"enabled": True, "allow_on_first_turn": False, "max_per_call": 5},
             },
         )
+
+    def test_asr_config_is_pulled_as_asr_model(self):
+        """The voice channel's ASR config becomes asr_model, by provider and model."""
+        projection = {
+            "channels": {"voice": {"asrConfig": {"providerId": "deepgram", "modelId": "nova-3"}}}
+        }
+
+        asr = AsrSettings.from_projection(projection)["asr_settings"]
+
+        self.assertEqual(asr.asr_model, VoiceASRModel(provider="deepgram", model="nova-3"))
+
+    def test_no_asr_config_pulls_no_asr_model(self):
+        """A voice channel on Auto has no asrConfig, and pulls no asr_model."""
+        asr = AsrSettings.from_projection({"channels": {"voice": {}}})["asr_settings"]
+
+        self.assertIsNone(asr.asr_model)
 
     def test_unset_fields_pull_only_the_legacy_barge_in(self):
         """A voice channel with nothing set pulls barge-in off, from the unset legacy flag."""
