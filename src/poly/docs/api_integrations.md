@@ -16,9 +16,9 @@ API integrations let you define external HTTP APIs in your project and call them
 
 Each API integration has:
 
-- **name**: Identifier for the API, unique within the file. Becomes the namespace at runtime: `conv.api.<name>`. At least 2 characters: lowercase letters, digits and underscores, starting with a letter or underscore.
+- **name**: Identifier for the API, unique within the file. Becomes the namespace at runtime: `conv.api.<name>`, or `conv.connectors.<name>` for an MCP integration. At least 2 characters: lowercase letters, digits and underscores, starting with a letter or underscore.
 - **description**: Optional description of what the API is used for.
-- **kind**: Optional. `mcp` for an integration whose operations are an MCP server's tools (see [MCP integrations](#mcp-integrations)); left out for an HTTP API. Set when the integration is created and can't be changed afterwards: `poly push` refuses, so delete the integration and create a new one.
+- **kind**: Optional. `mcp` for an integration whose operations are an MCP server's tools (see [MCP integrations](#mcp-integrations)); left out for an HTTP API. Set when the integration is created and can't be changed afterwards: `poly push` refuses. To change it, remove the integration and push, then add it back with the new `kind` and push again.
 - **environments**: Per-environment config (see below).
 - **operations**: List of HTTP operations (method, name, resource path).
 
@@ -41,7 +41,7 @@ This lets you test against staging in sandbox and promote without changing code.
 
 Each operation is one HTTP endpoint. You define:
 
-- **name**: Operation name, unique within the integration; used at runtime as `conv.api.<api_name>.<operation_name>(...)`. Lowercase letters, digits and underscores, starting with a letter or underscore.
+- **name**: Operation name, unique within the integration; used at runtime as `conv.api.<api_name>.<operation_name>(...)`, or `conv.connectors.<api_name>.<operation_name>(...)` on an MCP integration. Lowercase letters, digits and underscores, starting with a letter or underscore.
 - **description**: Optional note on what the operation does (up to 1000 characters).
 - **method**: HTTP method (e.g. `GET`, `POST`, `PUT`, `DELETE`).
 - **resource**: Path template (e.g. `/tickets/{id}`). Path variables are exposed as arguments when calling the operation.
@@ -99,6 +99,8 @@ api_integrations:
 result = conv.connectors.weather.get_forecast(city="Paris")
 return {"content": result.text}
 ```
+
+An MCP integration is for functions and flows to call a server's tools. A server in `config/mcp.yaml` ([MCP servers](mcp.md)) instead gives its tools to the agent's model, which chooses when to call them during a conversation. Use an MCP integration when your code should call the tools, and `config/mcp.yaml` when the model should.
 
 ## Usage
 

@@ -815,8 +815,8 @@ class ApiIntegration(MultiResourceYamlResource):
         if self.saved_kind and self.saved_kind != self.kind:
             raise ValueError(
                 f"API integration '{self.name}': kind can't change from "
-                f"'{self.saved_kind}' to '{self.kind}'. Delete the integration and "
-                "create a new one."
+                f"'{self.saved_kind}' to '{self.kind}'. Remove the integration and push, "
+                "then add it back with the new kind and push again."
             )
 
         for env_name in ("sandbox", "pre_release", "live"):

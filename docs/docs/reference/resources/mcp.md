@@ -9,6 +9,8 @@ description: Connect the agent to MCP (Model Context Protocol) servers and choos
 MCP servers give the agent tools hosted outside the project. Declare each server in YAML, choose which of its tools the agent may call, and keep the connection settings under version control like any other resource.
 </p>
 
+The model chooses when to call these tools during a conversation. For functions and flows to call a server's tools themselves, declare it as an [API integration with `kind: mcp`](./api_integrations.md#mcp-integrations) instead.
+
 ## Location
 
 ~~~text

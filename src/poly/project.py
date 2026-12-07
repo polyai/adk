@@ -3784,11 +3784,11 @@ class AgentStudioProject:
                 additional_kwargs["functions"] = resources_dict.get(Function, {})
             # Test cases check an MCP tool's mocks against the tool result shape
             if issubclass(resource_type, TestCase):
-                additional_kwargs["mcp_integrations"] = {
+                additional_kwargs["mcp_integrations"] = frozenset(
                     integration.name
                     for integration in resources_dict.get(ApiIntegration, {}).values()
                     if integration.kind == MCP_KIND
-                }
+                )
             for resource_id, resource in resources.items():
                 try:
                     kwargs = {}

@@ -11641,6 +11641,24 @@ class ApiIntegrationSyncTest(unittest.TestCase):
         self.assertTrue(update.HasField("mcp_annotations"))
         self.assertEqual(dict(update.mcp_annotations), {})
 
+    def test_new_mcp_integration_creates_with_its_kind_and_tool(self):
+        """A new `kind: mcp` entry creates the integration as MCP, then its tool under it."""
+        data = self._yaml()
+        added = deepcopy(self._integration(data, "weather_tools"))
+        added["name"] = "tide_tools"
+        data["api_integrations"].append(added)
+        self._write_yaml(data)
+
+        pushed = self._push()
+
+        [create] = pushed["create_api_integration"]
+        self.assertEqual(create.name, "tide_tools")
+        self.assertEqual(create.kind, "mcp")
+        [tool] = pushed["create_api_integration_operation"]
+        self.assertEqual(tool.integration_id, create.id)
+        self.assertEqual((tool.name, tool.method, tool.resource), ("get_forecast", "POST", "get-forecast"))
+        self.assertEqual(dict(tool.mcp_annotations), {"readOnlyHint": True, "title": "Forecast"})
+
     def test_changing_kind_fails_validation_before_anything_is_sent(self):
         """kind is fixed when an integration is created, so editing it stops the push."""
         data = self._yaml()

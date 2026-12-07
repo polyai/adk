@@ -45,7 +45,7 @@ All integrations for the project live in this one file, listed under the `api_in
 
 | Field | Required | Description |
 |---|---|---|
-| `name` | Yes | Identifier for the API. Becomes the runtime namespace: `conv.api.<name>`. At least 2 characters, matching `^[a-z_][a-z0-9_]*$` — lowercase letters, digits, and underscores, starting with a letter or underscore. |
+| `name` | Yes | Identifier for the API. Becomes the runtime namespace: `conv.api.<name>`, or `conv.connectors.<name>` for an MCP integration. At least 2 characters, matching `^[a-z_][a-z0-9_]*$` — lowercase letters, digits, and underscores, starting with a letter or underscore. |
 | `description` | No | Free-text note on what the API is used for. |
 | `kind` | No | `mcp` for an integration whose operations are an MCP server's tools — see [MCP integrations](#mcp-integrations). Left out for an HTTP API. Set when the integration is created and can't be changed afterwards. |
 | `environments` | Yes | Per-environment base URL and auth type — see below. |
@@ -68,7 +68,7 @@ Each entry is one HTTP endpoint:
 
 | Field | Description |
 |---|---|
-| `name` | Operation name. Called at runtime as `conv.api.<api_name>.<name>(...)`. Must match `^[a-z_][a-z0-9_]*$`. |
+| `name` | Operation name. Called at runtime as `conv.api.<api_name>.<name>(...)`, or `conv.connectors.<api_name>.<name>(...)` on an MCP integration. Must match `^[a-z_][a-z0-9_]*$`. |
 | `description` | Optional note on what the operation does, up to 1000 characters. |
 | `method` | One of `GET`, `POST`, `PATCH`, `PUT`, `DELETE`. |
 | `resource` | Path template, e.g. `/tickets/{id}`. Path variables become call arguments. |
@@ -131,6 +131,8 @@ api_integrations:
           title: Get forecast
           readOnlyHint: true
 ~~~
+
+An MCP integration is for functions and flows to call a server's tools. A server in [`config/mcp.yaml`](./mcp.md) instead gives its tools to the agent's model, which chooses when to call them during a conversation. Use an MCP integration when your code should call the tools, and `config/mcp.yaml` when the model should.
 
 ### Example
 
@@ -223,7 +225,7 @@ return {"content": result.text}
 - `request_body_schema` is not allowed on `GET` or `DELETE` operations.
 - `response_schemas` keys match `^([1-5]\d{2}|[1-5]XX|default)$`.
 - `schema_source` is one of `default`, `manual`, `observed`, `openapi`.
-- `kind`, if set, is `rest` or `mcp`. It can't change on an existing integration: `poly push` refuses before sending anything, so delete the integration and create a new one.
+- `kind` is `mcp`, or left out for an HTTP API. It can't change on an existing integration: `poly push` refuses before sending anything. To change it, remove the integration and push, then add it back with the new `kind` and push again.
 - On an MCP integration, every operation's `method` is `POST`, each tool appears in one operation only, there is no `request_query_schema`, and `response_schemas` has only `default`.
 - `mcp_annotations` is only allowed on an MCP integration's operations. It's a mapping whose `title` is text and whose `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint` are `true` or `false`, at most 4096 characters as JSON.
 - `$ref`, `$id` and `$schema` values must be valid URIs. The ADK does not check this locally; Agent Studio refuses them on push.
