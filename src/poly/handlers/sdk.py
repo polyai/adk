@@ -17,12 +17,12 @@ from typing import TYPE_CHECKING, Any, Optional
 
 from poly.utils import retrieve_api_key
 
-from .protobuf.commands_pb2 import Command, CommandBatch
-
 if TYPE_CHECKING:
     import requests
 
     from poly.handlers.platform_api import PlatformAPIError
+
+    from .protobuf.commands_pb2 import Command
 
 logger = logging.getLogger(__name__)
 
@@ -714,6 +714,8 @@ class SourcererSDK:
             SourcererAPIError: If the API request fails or no commands in queue
         """
         import requests
+
+        from .protobuf.commands_pb2 import CommandBatch
 
         if not self._command_queue:
             raise SourcererAPIError("No commands in queue to send")

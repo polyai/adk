@@ -7,10 +7,13 @@ import json
 import logging
 import os
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 import poly.resources.resource_utils as utils
-from poly.handlers.protobuf.experimental_config_pb2 import ExperimentalConfig_UpdateConfig
 from poly.resources.resource import Resource, register_resource
+
+if TYPE_CHECKING:
+    from poly.handlers.protobuf.experimental_config_pb2 import ExperimentalConfig_UpdateConfig
 
 logger = logging.getLogger(__name__)
 
@@ -81,6 +84,8 @@ class ExperimentalConfig(Resource):
         return cls(resource_id=resource_id, name=resource_name, config=content_json)
 
     def build_update_proto(self) -> ExperimentalConfig_UpdateConfig:
+        from poly.handlers.protobuf.experimental_config_pb2 import ExperimentalConfig_UpdateConfig
+
         return ExperimentalConfig_UpdateConfig(
             id=self.resource_id,
             features=self.config,

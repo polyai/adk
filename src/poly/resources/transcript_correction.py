@@ -6,22 +6,23 @@ Copyright PolyAI Limited
 import logging
 import os
 from dataclasses import dataclass, field
-from typing import ClassVar, Optional
+from typing import TYPE_CHECKING, ClassVar, Optional
 
 import poly.resources.resource_utils as utils
-from poly.handlers.protobuf.transcript_corrections_pb2 import (
-    RegularExpression as RegularExpressionProto,
-)
-from poly.handlers.protobuf.transcript_corrections_pb2 import (
-    TranscriptCorrection as TranscriptCorrectionProto,
-)
-from poly.handlers.protobuf.transcript_corrections_pb2 import (
-    TranscriptCorrections_CreateTranscriptCorrections,
-    TranscriptCorrections_DeleteTranscriptCorrections,
-    TranscriptCorrections_UpdateTranscriptCorrections,
-    TranscriptCorrectionsUpdateData,
-)
 from poly.resources.resource import MultiResourceYamlResource, ResourceMapping, register_resource
+
+if TYPE_CHECKING:
+    from poly.handlers.protobuf.transcript_corrections_pb2 import (
+        RegularExpression as RegularExpressionProto,
+    )
+    from poly.handlers.protobuf.transcript_corrections_pb2 import (
+        TranscriptCorrection as TranscriptCorrectionProto,
+    )
+    from poly.handlers.protobuf.transcript_corrections_pb2 import (
+        TranscriptCorrections_CreateTranscriptCorrections,
+        TranscriptCorrections_DeleteTranscriptCorrections,
+        TranscriptCorrections_UpdateTranscriptCorrections,
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +45,10 @@ class RegularExpressionRule:
         }
 
     def to_proto(self, rule_id: str = "") -> RegularExpressionProto:
+        from poly.handlers.protobuf.transcript_corrections_pb2 import (
+            RegularExpression as RegularExpressionProto,
+        )
+
         return RegularExpressionProto(
             id=rule_id,
             regular_expression=self.regular_expression,
@@ -163,6 +168,10 @@ class TranscriptCorrection(MultiResourceYamlResource):
         ]
 
     def _build_correction_proto(self) -> TranscriptCorrectionProto:
+        from poly.handlers.protobuf.transcript_corrections_pb2 import (
+            TranscriptCorrection as TranscriptCorrectionProto,
+        )
+
         return TranscriptCorrectionProto(
             id=self.resource_id,
             name=self.name,
@@ -171,6 +180,10 @@ class TranscriptCorrection(MultiResourceYamlResource):
         )
 
     def build_create_proto(self) -> TranscriptCorrections_CreateTranscriptCorrections:
+        from poly.handlers.protobuf.transcript_corrections_pb2 import (
+            TranscriptCorrections_CreateTranscriptCorrections,
+        )
+
         return TranscriptCorrections_CreateTranscriptCorrections(
             id=self.resource_id,
             name=self.name,
@@ -179,6 +192,11 @@ class TranscriptCorrection(MultiResourceYamlResource):
         )
 
     def build_update_proto(self) -> TranscriptCorrections_UpdateTranscriptCorrections:
+        from poly.handlers.protobuf.transcript_corrections_pb2 import (
+            TranscriptCorrections_UpdateTranscriptCorrections,
+            TranscriptCorrectionsUpdateData,
+        )
+
         return TranscriptCorrections_UpdateTranscriptCorrections(
             data=TranscriptCorrectionsUpdateData(
                 corrections=[self._build_correction_proto()],
@@ -186,6 +204,10 @@ class TranscriptCorrection(MultiResourceYamlResource):
         )
 
     def build_delete_proto(self) -> TranscriptCorrections_DeleteTranscriptCorrections:
+        from poly.handlers.protobuf.transcript_corrections_pb2 import (
+            TranscriptCorrections_DeleteTranscriptCorrections,
+        )
+
         return TranscriptCorrections_DeleteTranscriptCorrections(
             transcript_corrections_id=self.resource_id,
         )

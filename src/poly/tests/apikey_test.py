@@ -1487,9 +1487,11 @@ class CommandRegistration(unittest.TestCase):
         self.assertEqual(ApiKeyCommand.group, GETTING_STARTED_GROUP)
 
     def test_registered_in_cli_commands(self):
-        from poly.cli import COMMANDS
+        from poly.cli import AgentStudioCLI
 
-        self.assertIn(ApiKeyCommand, COMMANDS)
+        cli = AgentStudioCLI()
+        cli.register_commands()
+        self.assertIn(ApiKeyCommand, cli.commands)
 
 
 if __name__ == "__main__":
