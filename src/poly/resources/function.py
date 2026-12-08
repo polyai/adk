@@ -50,6 +50,57 @@ SCHEMA_TO_PY = {v: k for k, v in PY_TO_SCHEMA.items()}
 
 _FUNCTIONS_ATTRIBUTE = re.compile(r"\.[\s\\]*functions\b")
 
+# The runtime refuses any other result with a ValueError, after stripping whitespace.
+_JOURNEY_RESULTS = ("answered", "voicemail", "wrong_number", "replied")
+_JOURNEY_STATE_SIGNATURE = inspect.Signature(
+    [
+        inspect.Parameter(name, inspect.Parameter.POSITIONAL_OR_KEYWORD, default=None)
+        for name in ("state", "result")
+    ]
+)
+
+
+def _is_none(node: Optional[ast.expr]) -> bool:
+    return node is None or (isinstance(node, ast.Constant) and node.value is None)
+
+
+def _journey_state_call_error(call: ast.Call) -> Optional[str]:
+    """Why the runtime refuses an `update_journey_state` call, judging by its literal arguments.
+
+    Only literals are judged; a variable could hold anything, so it passes.
+    """
+    if any(isinstance(a, ast.Starred) for a in call.args) or any(
+        k.arg is None for k in call.keywords
+    ):
+        return None
+    try:
+        bound = _JOURNEY_STATE_SIGNATURE.bind(*call.args, **{k.arg: k.value for k in call.keywords})
+    except TypeError as e:
+        return str(e)
+    state = bound.arguments.get("state")
+    result = bound.arguments.get("result")
+
+    if isinstance(state, ast.Constant) and isinstance(state.value, str):
+        return (
+            "is given a string as state, which must be a dict. A string first argument is "
+            'taken as state, so pass a result by name, as result="answered"'
+        )
+    if not _is_none(state) and isinstance(
+        state, (ast.Constant, ast.List, ast.Tuple, ast.Set, ast.JoinedStr)
+    ):
+        return "is given a state that is not a dict"
+    if isinstance(result, ast.Constant) and result.value is not None:
+        value = result.value.strip() if isinstance(result.value, str) else None
+        if value not in _JOURNEY_RESULTS:
+            return (
+                f"is given result {result.value!r}, which must be "
+                f"{', '.join(_JOURNEY_RESULTS[:-1])} or {_JOURNEY_RESULTS[-1]}"
+            )
+    no_state = _is_none(state) or (isinstance(state, ast.Dict) and not state.keys)
+    if no_state and _is_none(result):
+        return "is given neither a state nor a result"
+    return None
+
 
 @dataclass(frozen=True)
 class FunctionMetadata:
@@ -889,6 +940,28 @@ class Function(Resource):
 
         if resource_mappings:
             self._validate_function_calls(resource_mappings, functions or {})
+
+        self._validate_journey_state_calls()
+
+    def _validate_journey_state_calls(self) -> None:
+        """Check each `update_journey_state` call the runtime would refuse outright.
+
+        The runtime raises ValueError for a string or other non-dict `state`, an unknown
+        `result`, or neither, so the campaign never hears from the conversation.
+        """
+        if "update_journey_state" not in self.code:
+            return
+
+        for node in ast.walk(utils.parse_python(self.code)):
+            if not (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "update_journey_state"
+            ):
+                continue
+            error = _journey_state_call_error(node)
+            if error:
+                raise ValueError(f"{ast.unparse(node.func)}(...) {error}.")
 
     def _validate_function_calls(
         self, resource_mappings: list[ResourceMapping], functions: dict[str, "Function"]
