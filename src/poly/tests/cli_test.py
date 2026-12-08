@@ -8739,3 +8739,43 @@ class LibraryCommandTest(unittest.TestCase):
 
         self.assertIn("PolyAI", auto_row)
         self.assertNotIn("PolyAI", soniox_row)
+
+
+class RunningCommandTest(unittest.TestCase):
+    """Tests for naming the running command in X-Poly-Command."""
+
+    def test_every_real_command_fits_the_accepted_shape(self):
+        """Every command and subcommand fits the shape the platform accepts."""
+        cli = AgentStudioCLI()
+        cli.register_commands()
+        commands = next(
+            a for a in cli._create_parser()._actions if isinstance(a, _SubParsersAction)
+        ).choices
+        self.assertIn("pull", commands)
+        for name, parser in commands.items():
+            subparsers = [a for a in parser._actions if isinstance(a, _SubParsersAction)]
+            for sub in [None, *(subparsers[0].choices if subparsers else [])]:
+                value = f"{name} {sub}" if sub else name
+                self.assertRegex(value, r"^[a-z][a-z_ -]{0,39}$")
+
+    def test_command_is_named_while_it_runs_and_cleared_after_a_failure(self):
+        """The command and subcommand are current during run, and cleared even if it raises."""
+        from poly.utils.request_context import current_command
+
+        seen = []
+
+        class Failing(BaseCommand):
+            command = "branch"
+
+            @classmethod
+            def run(cls, args):
+                seen.append(current_command())
+                raise ValueError("bad")
+
+        cli = AgentStudioCLI()
+        cli.commands = [Failing]
+        with self.assertRaises(ValueError):
+            cli._run_command(Namespace(command="branch", branch_subcommand="list"))
+
+        self.assertEqual(seen, ["branch list"])
+        self.assertIsNone(current_command())

@@ -207,12 +207,6 @@ poly pull --json --output-json-projection | jq .projection > proj.json
 poly push --json --dry-run --output-json-commands
 ~~~
 
-## Request headers
-
-Each request the ADK makes to the PolyAI platform sends `X-Poly-Source: adk` and `User-Agent: polyai-adk/<version>`. When it comes from a `poly` command, it also names that command in an `X-Poly-Command` header (for example `pull` or `branch list`). The platform already knows your account from the API key; the headers say which command and client sent the request. They never carry arguments, paths or project data.
-
-Set `POLY_NO_TELEMETRY=1` or `DO_NOT_TRACK=1` to leave out `X-Poly-Command`. `X-Poly-Source` and the `User-Agent` name only the client and are always sent.
-
 ## Related pages
 
 - [Working locally](../development/working-locally.md) — the edit, push, and test loop these commands fit into

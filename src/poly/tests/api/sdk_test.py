@@ -14,6 +14,8 @@ from poly.handlers.protobuf.commands_pb2 import Command, CommandBatch
 from poly.handlers.sdk import SourcererAPIError, SourcererSDK
 from poly.handlers.sync_client import SyncClientHandler
 from poly.tests.testing_utils import make_mock_response
+from poly.utils.request_context import running_command
+from poly.version import __version__
 
 
 def build_sdk(branch_id="branch-1"):
@@ -46,6 +48,16 @@ class Init(unittest.TestCase):
             sdk = build_sdk()
 
         self.assertEqual(sdk.email, "dev@poly.ai")
+
+    @patch("poly.handlers.sdk.retrieve_api_key", return_value="secret-key")
+    def test_session_names_the_client_and_running_command(self, _mock_key):
+        """The session sends the ADK User-Agent, and the command it was made under."""
+        with running_command("pull"):
+            headers = build_sdk().session.headers
+
+        self.assertEqual(headers["User-Agent"], f"polyai-adk/{__version__}")
+        self.assertEqual(headers["X-Poly-Source"], "adk")
+        self.assertEqual(headers["X-Poly-Command"], "pull")
 
 
 class FetchProjection(unittest.TestCase):
