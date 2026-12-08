@@ -8,13 +8,16 @@ import os
 import re
 from dataclasses import dataclass
 from functools import cached_property
+from typing import TYPE_CHECKING
 
-from poly.handlers.protobuf.documents_pb2 import (
-    Document_Create,
-    Document_Delete,
-    Document_Update,
-)
 from poly.resources.resource import Resource, register_resource
+
+if TYPE_CHECKING:
+    from poly.handlers.protobuf.documents_pb2 import (
+        Document_Create,
+        Document_Delete,
+        Document_Update,
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -104,14 +107,20 @@ class Document(Resource):
 
     def build_update_proto(self) -> Document_Update:
         """Create a proto for updating the resource."""
+        from poly.handlers.protobuf.documents_pb2 import Document_Update
+
         return Document_Update(path=self.path, content=self.contents)
 
     def build_create_proto(self) -> Document_Create:
         """Create a proto for creating the resource."""
+        from poly.handlers.protobuf.documents_pb2 import Document_Create
+
         return Document_Create(path=self.path, content=self.contents)
 
     def build_delete_proto(self) -> Document_Delete:
         """Create a proto for deleting the resource."""
+        from poly.handlers.protobuf.documents_pb2 import Document_Delete
+
         return Document_Delete(path=self.path)
 
     @property

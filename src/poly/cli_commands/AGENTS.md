@@ -2,8 +2,10 @@
 
 Rules for `src/poly/cli_commands/`. The repo-wide rules in the root `AGENTS.md` still apply.
 
-- A command class subclasses `BaseCommand` (`base.py`), defines `add_arguments` and `run`, and is
-  listed in `COMMANDS` in `src/poly/cli.py`. Subcommands dispatch from `run` to one classmethod
+- A command class subclasses `BaseCommand` (`base.py`), defines `add_arguments` and `run`, and has
+  an entry in `COMMAND_REGISTRY` in `src/poly/cli.py`. The entry repeats the command's name, group
+  and `add_parser` help line, so `poly --help` can list it without importing the module;
+  `LazyCommandLoadingTest` checks they match. Subcommands dispatch from `run` to one classmethod
   per action.
 - This layer handles user interaction only: parse arguments, prompt or confirm, call
   `AgentStudioProject` methods, and print the result or exit. Get the project with

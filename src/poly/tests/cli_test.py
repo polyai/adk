@@ -4,8 +4,10 @@ Copyright PolyAI Limited
 """
 
 import dataclasses
+import importlib
 import json
 import os
+import pkgutil
 import shlex
 import subprocess
 import sys
@@ -24,13 +26,15 @@ import argcomplete
 import requests
 from rich.console import Console
 
-from poly.cli import AgentStudioCLI
+import poly.cli_commands
+from poly.cli import COMMAND_REGISTRY, AgentStudioCLI, invoked_command
 from poly.cli_commands import testing as testing_cli
 from poly.cli_commands.audio_cache import AudioCacheCommand
 from poly.cli_commands.base import (
     BUILDER_API_GROUP,
     COMMAND_GROUP_ORDER,
     OTHER_GROUP,
+    BaseCommand,
     GroupedHelpFormatter,
     add_grouped_subparsers,
     group_subcommands,
@@ -5369,7 +5373,14 @@ class StartupImportsTest(unittest.TestCase):
 
     # Heavy modules that only some commands need. Each command imports them where it
     # uses them, so every other command, --help and shell completion skip the cost.
-    DEFERRED_MODULES = ["requests", "rich", "asyncio", "webbrowser", "dateutil"]
+    DEFERRED_MODULES = [
+        "requests",
+        "rich",
+        "asyncio",
+        "webbrowser",
+        "dateutil",
+        "google.protobuf",
+    ]
 
     def test_heavy_modules_are_not_imported_at_startup(self):
         script = (
@@ -5384,6 +5395,96 @@ class StartupImportsTest(unittest.TestCase):
             [sys.executable, "-c", script], capture_output=True, text=True, check=True
         )
         self.assertEqual(result.stdout.strip(), "", msg="imported at startup")
+
+
+class LazyCommandLoadingTest(unittest.TestCase):
+    """Tests for loading only the command that runs."""
+
+    def test_registry_matches_the_command_classes(self):
+        for entry in COMMAND_REGISTRY:
+            with self.subTest(command=entry.command):
+                command = entry.load()
+                self.assertEqual(command.command, entry.command)
+                self.assertEqual(command.group, entry.group)
+
+    def test_every_command_class_is_registered(self):
+        """A command class missing from COMMAND_REGISTRY could never run."""
+
+        def subclasses(cls):
+            for subclass in cls.__subclasses__():
+                yield subclass
+                yield from subclasses(subclass)
+
+        for module in pkgutil.iter_modules(poly.cli_commands.__path__):
+            importlib.import_module(f"poly.cli_commands.{module.name}")
+        command_classes = {
+            (cls.__module__.removeprefix("poly.cli_commands."), cls.__name__)
+            for cls in subclasses(BaseCommand)
+            if "command" in vars(cls)
+        }
+
+        self.assertEqual(
+            command_classes, {(entry.module, entry.class_name) for entry in COMMAND_REGISTRY}
+        )
+
+    def test_help_is_the_same_without_loading_commands(self):
+        """Placeholder subparsers render exactly like the real ones in `poly --help`."""
+        full = AgentStudioCLI()
+        full.register_commands()
+        lazy = AgentStudioCLI()
+        lazy.register_commands([])
+
+        self.assertEqual(
+            _format_help_at_fixed_width(lazy._create_parser()),
+            _format_help_at_fixed_width(full._create_parser()),
+        )
+
+    def test_invoked_command(self):
+        cases = [
+            (["pull", "--json"], "pull"),
+            (["--", "status"], "status"),
+            (["audio-cache", "list"], "audio-cache"),
+            (["--help"], None),
+            (["--version"], None),
+            ([], None),
+            (["not-a-command"], None),
+        ]
+        for argv, expected in cases:
+            with self.subTest(argv=argv):
+                self.assertEqual(invoked_command(argv), expected)
+
+    def test_main_loads_only_the_invoked_command(self):
+        cli = AgentStudioCLI()
+        with (
+            patch("poly.cli_commands.update.display_update_message"),
+            patch.object(CompletionCommand, "run") as run,
+        ):
+            cli.main(["completion", "bash"])
+
+        self.assertEqual(cli.commands, [CompletionCommand])
+        run.assert_called_once()
+
+    def test_main_loads_no_command_for_version(self):
+        cli = AgentStudioCLI()
+        with patch("sys.stdout", new_callable=StringIO), self.assertRaises(SystemExit):
+            cli.main(["--version"])
+
+        self.assertEqual(cli.commands, [])
+
+    def test_help_and_version_import_no_command_module(self):
+        script = (
+            "import sys\n"
+            "from poly.cli import AgentStudioCLI\n"
+            "cli = AgentStudioCLI()\n"
+            "cli.register_commands([])\n"
+            "cli._create_parser().format_help()\n"
+            "print(' '.join(m for m in sys.modules if m.startswith('poly.cli_commands.')"
+            " and m != 'poly.cli_commands.base'))\n"
+        )
+        result = subprocess.run(
+            [sys.executable, "-c", script], capture_output=True, text=True, check=True
+        )
+        self.assertEqual(result.stdout.strip(), "", msg="imported for --help")
 
 
 class GroupedHelpOutputTest(unittest.TestCase):

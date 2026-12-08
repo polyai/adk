@@ -6,15 +6,17 @@ Copyright PolyAI Limited
 import logging
 import os
 from dataclasses import dataclass
-from typing import ClassVar, Optional
+from typing import TYPE_CHECKING, ClassVar, Optional
 
 import poly.resources.resource_utils as utils
-from poly.handlers.protobuf.keyphrase_boosting_pb2 import (
-    KeyphraseBoosting_CreateKeyphrase,
-    KeyphraseBoosting_DeleteKeyphrase,
-    KeyphraseBoosting_UpdateKeyphrase,
-)
 from poly.resources.resource import MultiResourceYamlResource, register_resource
+
+if TYPE_CHECKING:
+    from poly.handlers.protobuf.keyphrase_boosting_pb2 import (
+        KeyphraseBoosting_CreateKeyphrase,
+        KeyphraseBoosting_DeleteKeyphrase,
+        KeyphraseBoosting_UpdateKeyphrase,
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -162,6 +164,8 @@ class KeyphraseBoosting(MultiResourceYamlResource):
         return "keyphrase_boosting"
 
     def build_create_proto(self) -> KeyphraseBoosting_CreateKeyphrase:
+        from poly.handlers.protobuf.keyphrase_boosting_pb2 import KeyphraseBoosting_CreateKeyphrase
+
         return KeyphraseBoosting_CreateKeyphrase(
             id=self.resource_id,
             keyphrase=self.keyphrase,
@@ -169,6 +173,8 @@ class KeyphraseBoosting(MultiResourceYamlResource):
         )
 
     def build_update_proto(self) -> KeyphraseBoosting_UpdateKeyphrase:
+        from poly.handlers.protobuf.keyphrase_boosting_pb2 import KeyphraseBoosting_UpdateKeyphrase
+
         return KeyphraseBoosting_UpdateKeyphrase(
             id=self.resource_id,
             keyphrase=self.keyphrase,
@@ -176,6 +182,8 @@ class KeyphraseBoosting(MultiResourceYamlResource):
         )
 
     def build_delete_proto(self) -> KeyphraseBoosting_DeleteKeyphrase:
+        from poly.handlers.protobuf.keyphrase_boosting_pb2 import KeyphraseBoosting_DeleteKeyphrase
+
         return KeyphraseBoosting_DeleteKeyphrase(
             id=self.resource_id,
         )

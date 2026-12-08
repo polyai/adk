@@ -60,7 +60,7 @@ class SecretsCommandTest(unittest.TestCase):
         key_patch = patch("poly.handlers.platform_api.retrieve_api_key", return_value="test-key")
         key_patch.start()
         self.addCleanup(key_patch.stop)
-        update_patch = patch("poly.cli.display_update_message")
+        update_patch = patch("poly.cli_commands.update.display_update_message")
         update_patch.start()
         self.addCleanup(update_patch.stop)
 

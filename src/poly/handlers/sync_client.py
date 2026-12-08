@@ -6,10 +6,12 @@ Copyright PolyAI Limited
 import logging
 import uuid
 from copy import deepcopy
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
-from poly.handlers.protobuf.commands_pb2 import Command
 from poly.handlers.sdk import SourcererAPIError, SourcererSDK
+
+if TYPE_CHECKING:
+    from poly.handlers.protobuf.commands_pb2 import Command
 
 logger = logging.getLogger(__name__)
 
