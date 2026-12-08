@@ -379,6 +379,34 @@ class SignupEvent(ApiKeyTestCase):
                 [event] = self._events("cli_signin")
                 self.assertIs(event["properties"]["new_account"], expected)
 
+    def test_apikey_signup_is_kept_alongside_for_a_studio_first_login(self):
+        """A studio first login also sends apikey_signup under the account, as before."""
+        self.mocks["authorise"].return_value = {"user": {"is_first_login": True, "email": ME}}
+
+        self._apikey(region="studio")
+
+        [event] = self._events("apikey_signup")
+        self.assertEqual(event["distinct_id"], FAKE_ACCOUNT)
+        self.assertEqual(event["properties"]["source"], "apikey")
+        self.assertNotIn(ME, json.dumps(event))
+
+    def test_apikey_signup_only_for_a_studio_first_login(self):
+        """Returning users and enterprise first logins send no apikey_signup."""
+        cases = [
+            ("studio", {"user": {"is_first_login": False}}),
+            ("us-1", {"user": {"is_first_login": True}}),
+            ("studio", None),
+            ("studio", {}),
+        ]
+        for region, response in cases:
+            with self.subTest(region=region, response=response):
+                usage_data._pending.clear()
+                self.mocks["authorise"].return_value = response
+
+                self._apikey(region=region)
+
+                self.assertEqual(self._events("apikey_signup"), [])
+
     def test_milestones_are_reported_in_order(self):
         """apikey_step goes signed_in, account_ready, key_ready, env_written."""
         self._apikey(region="studio")
@@ -1018,9 +1046,7 @@ class ModelKeyHasItsOwnVariable(ApiKeyTestCase):
         stdout, _, code = self.run_apikey(region="studio", key_type="model")
 
         self.assertIsNone(code)
-        self.mocks["write_env"].assert_called_once_with(
-            "POLY_MODEL_API_KEY", FAKE_KEY, force=False
-        )
+        self.mocks["write_env"].assert_called_once_with("POLY_MODEL_API_KEY", FAKE_KEY, force=False)
         self.mocks["save_cred"].assert_not_called()
         self.mocks["load_cred"].assert_not_called()
         self.assertNotIn(FAKE_KEY, stdout)
@@ -1288,9 +1314,7 @@ class ExpiryAndLookupFallbacks(ApiKeyTestCase):
 
     def test_expiry_without_a_timezone_is_read_as_utc(self):
         naive = (datetime.now(UTC) + timedelta(days=3, hours=1)).replace(tzinfo=None)
-        self.mocks["list_keys"].return_value = [
-            _record(PROFILE_KEY, expires_at=naive.isoformat())
-        ]
+        self.mocks["list_keys"].return_value = [_record(PROFILE_KEY, expires_at=naive.isoformat())]
 
         stdout, _, _ = self.run_apikey(region="studio")
 

@@ -183,8 +183,16 @@ _pending: list[dict] = []
 _popen = subprocess.Popen
 
 
-def track(region: str | None, event: str, **properties: object) -> bool:
+def track(
+    region: str | None, event: str, *, distinct_id: str | None = None, **properties: object
+) -> bool:
     """Queue a CLI event with the base properties, for ``send_in_background``.
+
+    Args:
+        region: The region whose PostHog project the event lands in.
+        event: The event name.
+        distinct_id: Who the event is sent under. Defaults to the install id.
+        **properties: Event properties; ``None`` values are left out.
 
     Returns:
         False if usage data is off or the event could not be built.
@@ -201,7 +209,7 @@ def track(region: str | None, event: str, **properties: object) -> bool:
             {
                 "region": region,
                 "event": event,
-                "distinct_id": install_id(),
+                "distinct_id": distinct_id or install_id(),
                 "properties": payload,
                 "groups": groups,
             }

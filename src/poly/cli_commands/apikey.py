@@ -811,6 +811,14 @@ class ApiKeyCommand(BaseCommand):
 
             # Saves who signed in; sends cli_signup only for a new studio account.
             report_signin(region, auth_response)
+            # apikey_signup still feeds PostHog actions and insights, so it is sent
+            # alongside cli_signin, under the account as before, until those move.
+            if region == "studio" and bool(
+                ((auth_response or {}).get("user") or {}).get("is_first_login")
+            ):
+                track(
+                    region, "apikey_signup", distinct_id=resolved_account_id, source=APIKEY_SOURCE
+                )
             report_step("account_ready")
 
             step = "key"
