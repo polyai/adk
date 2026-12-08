@@ -448,13 +448,15 @@ def _remap_campaign_routes(
 
 
 def create_operations_after_kind_change(
+    state: ResourceMap,
     new_resources: ResourceMap,
     updated_resources: ResourceMap,
     post_push_new_resources: ResourceMap,
+    post_push_updated_resources: ResourceMap,
 ) -> None:
-    """Create a retyped API integration's operations after the update that changes its kind."""
+    """Send a retyped API integration's operations and test case mocks after its kind update."""
     retyped = {
-        integration.resource_id
+        integration.resource_id: integration.name
         for integration in updated_resources.get(ApiIntegration, {}).values()
         if integration.saved_kind not in (None, integration.kind)
     }
@@ -464,7 +466,20 @@ def create_operations_after_kind_change(
             post_push_new_resources.setdefault(ApiIntegrationOperation, {})[resource_id] = (
                 new_operations.pop(resource_id)
             )
-    _prune_empty((new_resources,), (ApiIntegrationOperation,))
+
+    retyped_names = set(retyped.values())
+    updated_mocks = updated_resources.get(TestCaseApiOperationMock, {})
+    for case in state.get(TestCase, {}).values():
+        mocks, _ = case._diff_api_mocks({})
+        for mock in mocks:
+            if mock.integration_name in retyped_names:
+                updated_mocks.pop(mock.resource_id, None)
+                post_push_updated_resources.setdefault(TestCaseApiOperationMock, {})[
+                    mock.resource_id
+                ] = mock
+    _prune_empty(
+        (new_resources, updated_resources), (ApiIntegrationOperation, TestCaseApiOperationMock)
+    )
 
 
 def replace_retyped_campaign_nodes(

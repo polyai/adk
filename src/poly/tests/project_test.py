@@ -11690,6 +11690,32 @@ class ApiIntegrationSyncTest(unittest.TestCase):
         )
         self.assertTrue(all(i > update_at for i in creates))
 
+    def test_changing_kind_resends_unchanged_test_case_mocks_after_the_operations(self):
+        """A mock left as it was is sent again once its operation is created under the new kind."""
+        self._pull_with_mcp_mock()
+        data = self._yaml()
+        integration = self._integration(data, "weather_tools")
+        del integration["kind"]
+        [tool] = integration["operations"]
+        tool["resource"] = "/forecast"
+        del tool["mcp_annotations"]
+        self._write_yaml(data)
+
+        success, message, commands = self.project.push_project(dry_run=True)
+
+        self.assertTrue(success, message)
+        types = [command.type for command in commands]
+        create_at = types.index("create_api_integration_operation")
+        [mock_at] = [i for i, t in enumerate(types) if t == "update_test_case_api_operation_mock"]
+        self.assertGreater(mock_at, create_at)
+        self.assertGreater(mock_at, types.index("update_api_integration"))
+        mock = commands[mock_at].update_test_case_api_operation_mock
+        self.assertEqual(
+            (mock.id, mock.integration_name, mock.operation_name),
+            ("TEST-forecast", "weather_tools", "get_forecast"),
+        )
+        self.assertEqual(len(mock.responses), 1)
+
     def test_changing_kind_with_an_operation_that_does_not_fit_fails_validation(self):
         """An operation left in the old kind's shape stops the push before anything is sent."""
         data = self._yaml()
