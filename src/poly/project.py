@@ -1831,10 +1831,12 @@ class AgentStudioProject:
 
         # Push Algorithm
         # 1. Get new/kept/deleted resources
+        read_errors: list[str] = []
         new_resource_mappings, kept_resource_mappings, deleted_resource_mappings = (
             self.find_new_kept_deleted(
                 self.discover_local_resources(),
                 parent_lookup=parent_branch_paths_to_resource,
+                read_errors=read_errors,
             )
         )
         local_resource_mappings = new_resource_mappings + kept_resource_mappings
@@ -1876,14 +1878,21 @@ class AgentStudioProject:
                 )
             else:
                 original_resource = None
-            local_resource = self.read_local_resource(
-                resource=resource_mapping,
-                resource_mappings=resource_mappings,
-                original_resource=original_resource,
-            )
+            try:
+                local_resource = self.read_local_resource(
+                    resource=resource_mapping,
+                    resource_mappings=resource_mappings,
+                    original_resource=original_resource,
+                )
+            except Exception as e:
+                read_errors.append(str(e))
+                continue
             new_state.setdefault(resource_mapping.resource_type, {})[
                 resource_mapping.resource_id
             ] = local_resource
+
+        if read_errors:
+            raise resource_utils.ProjectReadError(read_errors)
 
         # 3. Work out kept resources that have changed
         new_resources: ResourceMap = {}
@@ -2892,6 +2901,7 @@ class AgentStudioProject:
         discovered_resources: dict[type[Resource], list[str]],
         conflict_files: Optional[list[str]] = None,
         parent_lookup: Optional[dict[str, Resource]] = None,
+        read_errors: Optional[list[str]] = None,
     ) -> tuple[
         list[ResourceMapping],
         list[ResourceMapping],
@@ -2908,6 +2918,9 @@ class AgentStudioProject:
             parent_lookup (Optional[dict[str, Resource]]): Parent branch resources keyed by
                 absolute file path. When provided, a new resource whose file path-matches a
                 parent resource adopts the parent's id at mint time instead of a fresh one.
+            read_errors (Optional[list[str]]): If provided, a file that can't be read while its
+                name is recovered is left out of the results and its error appended here, so
+                the caller can report every such file together. If None, the error propagates.
 
         Returns:
             tuple[
@@ -2996,17 +3009,25 @@ class AgentStudioProject:
                 )
 
                 if resource_type == FlowStep:
-                    flow_step: FlowStep = self.read_local_resource(
-                        ResourceMapping(
-                            resource_id="temp_id",
-                            resource_type=FlowStep,
-                            resource_name=resource_name,
-                            file_path=file_path,
-                            flow_name=flow_name,
-                            resource_prefix=resource_type.get_resource_prefix(file_path=file_path),
-                        ),
-                        resource_mappings=[],
-                    )
+                    try:
+                        flow_step: FlowStep = self.read_local_resource(
+                            ResourceMapping(
+                                resource_id="temp_id",
+                                resource_type=FlowStep,
+                                resource_name=resource_name,
+                                file_path=file_path,
+                                flow_name=flow_name,
+                                resource_prefix=resource_type.get_resource_prefix(
+                                    file_path=file_path
+                                ),
+                            ),
+                            resource_mappings=[],
+                        )
+                    except Exception as e:
+                        if read_errors is None:
+                            raise
+                        read_errors.append(str(e))
+                        continue
                     resource_name = flow_step.name
 
                 if resource_type == FlowConfig:
@@ -3018,17 +3039,25 @@ class AgentStudioProject:
                     or resource_type == Topic
                     or resource_type == ChildTopic
                 ):
-                    resource = self.read_local_resource(
-                        ResourceMapping(
-                            resource_id="temp_id",
-                            resource_type=resource_type,
-                            resource_name=resource_name,
-                            file_path=file_path,
-                            flow_name=flow_name,
-                            resource_prefix=resource_type.get_resource_prefix(file_path=file_path),
-                        ),
-                        resource_mappings=[],
-                    )
+                    try:
+                        resource = self.read_local_resource(
+                            ResourceMapping(
+                                resource_id="temp_id",
+                                resource_type=resource_type,
+                                resource_name=resource_name,
+                                file_path=file_path,
+                                flow_name=flow_name,
+                                resource_prefix=resource_type.get_resource_prefix(
+                                    file_path=file_path
+                                ),
+                            ),
+                            resource_mappings=[],
+                        )
+                    except Exception as e:
+                        if read_errors is None:
+                            raise
+                        read_errors.append(str(e))
+                        continue
                     resource_name = resource.name
 
                 if resource_type is Pronunciation:
@@ -3696,8 +3725,9 @@ class AgentStudioProject:
             list[str]: A list of validation error messages.
         """
         # Read local resources
+        read_errors: list[str] = []
         new_resource_mappings, kept_resource_mappings, deleted_resource_mappings = (
-            self.find_new_kept_deleted(self.discover_local_resources())
+            self.find_new_kept_deleted(self.discover_local_resources(), read_errors=read_errors)
         )
         local_resource_mappings = new_resource_mappings + kept_resource_mappings
 
@@ -3705,13 +3735,20 @@ class AgentStudioProject:
 
         resources: ResourceMap = {}
         for resource_mapping in local_resource_mappings:
-            local_resource = self.read_local_resource(
-                resource=resource_mapping,
-                resource_mappings=resource_mappings,
-            )
+            try:
+                local_resource = self.read_local_resource(
+                    resource=resource_mapping,
+                    resource_mappings=resource_mappings,
+                )
+            except Exception as e:
+                read_errors.append(str(e))
+                continue
             resources.setdefault(resource_mapping.resource_type, {})[
                 resource_mapping.resource_id
             ] = local_resource
+
+        if read_errors:
+            raise resource_utils.ProjectReadError(read_errors)
 
         new_resources: ResourceMap = {}
         for mapping in new_resource_mappings:

@@ -253,6 +253,17 @@ class MergeConflictError(ValueError):
         super().__init__(message)
 
 
+class ProjectReadError(ValueError):
+    """Raised when one or more local files can't be read into the project.
+
+    Every file is tried, so the error lists each one that failed.
+    """
+
+    def __init__(self, errors: list[str]):
+        self.errors = errors
+        super().__init__("\n".join(errors))
+
+
 def raise_if_merge_conflicts(conflict_files: list[str]) -> None:
     """Raise a single aggregated error if any files contain merge conflict markers."""
     if conflict_files:

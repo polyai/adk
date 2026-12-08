@@ -2239,6 +2239,28 @@ class PushProjectTest(unittest.TestCase):
         self.assertEqual(message, "No changes detected")
         self.mock_api_handler.queue_resources.assert_not_called()
 
+    def test_push_project_reports_every_file_it_cannot_read(self):
+        """A push stops on files that fail to read, listing all of them."""
+        project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+        with mock_read_from_file(
+            {
+                os.path.join(TEST_DIR, "topics", "topic_1.yaml"): (
+                    "name: Renamed topic\ncontent: c\nexample_queries:\n- q\n"
+                    "enabled: true\nactions: a\n"
+                ),
+                os.path.join(TEST_DIR, "test_suite", "greeting_flow_test.yaml"): (
+                    "name: Renamed one\nscenario: s\nchannel: voice\n"
+                ),
+                os.path.join(TEST_DIR, "test_suite", "webchat_smoke_test.yaml"): (
+                    "name: Renamed two\nscenario: s\nchannel: webchat\n"
+                ),
+            }
+        ):
+            with self.assertRaises(resource_utils.ProjectReadError) as cm:
+                project.push_project(force=True)
+        self.assertEqual(len(cm.exception.errors), 3)
+        self.mock_api_handler.queue_resources.assert_not_called()
+
     def test_push_project_function_with_blank_lines_after_docstring_has_no_changes(self):
         """A function written to disk and read back unchanged is not pushed as an update."""
         root = _copy_test_project(self)
@@ -3143,6 +3165,30 @@ class ValidateProjectTest(unittest.TestCase):
             "Invalid references: ['global_functions: FUNCTION-missing_function']", error_texts
         )
         self.assertIn("Start step 'missing_step' not found.", error_texts)
+
+    def test_validate_project_reports_every_file_it_cannot_read(self):
+        """Files that fail to read are all reported together, not just the first."""
+        project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+        with mock_read_from_file(
+            {
+                os.path.join(TEST_DIR, "topics", "topic_1.yaml"): (
+                    "name: Renamed topic\ncontent: c\nexample_queries:\n- q\n"
+                    "enabled: true\nactions: a\n"
+                ),
+                os.path.join(TEST_DIR, "test_suite", "greeting_flow_test.yaml"): (
+                    "name: Renamed one\nscenario: s\nchannel: voice\n"
+                ),
+                os.path.join(TEST_DIR, "test_suite", "webchat_smoke_test.yaml"): (
+                    "name: Renamed two\nscenario: s\nchannel: webchat\n"
+                ),
+            }
+        ):
+            with self.assertRaises(resource_utils.ProjectReadError) as cm:
+                project.validate_project()
+        self.assertEqual(len(cm.exception.errors), 3)
+        message = str(cm.exception)
+        for file_name in ("topic_1.yaml", "greeting_flow_test.yaml", "webchat_smoke_test.yaml"):
+            self.assertIn(file_name, message)
 
     def test_validate_project_reports_duplicate_entry_names(self):
         """Entries sharing a name are reported, whether new or already on the platform."""
@@ -10668,8 +10714,9 @@ class OutboundCampaignSyncTest(unittest.TestCase):
         trigger_file = os.path.join(self.folder, "functions", "trigger.py")
         self.assertEqual(conflicts, [trigger_file])
         self.assertEqual(self.project.project_status()[0], [trigger_file])
-        with self.assertRaises(resource_utils.MergeConflictError):
+        with self.assertRaises(resource_utils.ProjectReadError) as cm:
             self.project.push_project(dry_run=True)
+        self.assertIn("resolve the conflict markers", str(cm.exception))
 
     def test_force_pull_removes_function_files_no_node_owns(self):
         data = self._yaml()
