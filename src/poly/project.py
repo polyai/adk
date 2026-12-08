@@ -860,17 +860,21 @@ class AgentStudioProject:
         Unlike save_config, this doesn't write the in-memory resources or change the
         last pulled time, so it's safe to call from a read in the middle of any operation.
         The read and the write happen under one lock, so another command's save can't land
-        between them and be overwritten.
+        between them and be overwritten. The names only save an API call, so a status file that
+        can't be written, e.g. a read-only one, is left as it was.
         """
         status_file_path = os.path.join(self.root_path, STATUS_FILE)
         if not os.path.exists(status_file_path):
             return
-        with open_locked(status_file_path) as f:
-            status_dict = json.loads(base64.b64decode(f.read()).decode("utf-8"))
-            status_dict["branch_names"] = self.branch_names
-            f.seek(0)
-            f.write(base64.b64encode(json.dumps(status_dict).encode("utf-8")))
-            f.truncate()
+        try:
+            with open_locked(status_file_path) as f:
+                status_dict = json.loads(base64.b64decode(f.read()).decode("utf-8"))
+                status_dict["branch_names"] = self.branch_names
+                f.seek(0)
+                f.write(base64.b64encode(json.dumps(status_dict).encode("utf-8")))
+                f.truncate()
+        except OSError as error:
+            logger.debug(f"Couldn't save branch names to {status_file_path}: {error}")
 
     def load_project(
         self,

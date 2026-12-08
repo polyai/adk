@@ -10,6 +10,7 @@ import dataclasses
 import json
 import os
 import shutil
+import stat
 import tempfile
 import threading
 import unittest
@@ -5989,6 +5990,19 @@ class BranchNamesTest(unittest.TestCase):
         saved = self._saved_status()
         self.assertEqual(saved["project_name"], "saved by a pull")
         self.assertEqual(saved["branch_names"], {"branch-abc": "my-feature"})
+
+    def test_listing_branches_with_a_read_only_status_file_leaves_it_alone(self):
+        status_path = os.path.join(self.root, STATUS_FILE)
+        before = self._saved_status()
+        os.chmod(status_path, stat.S_IREAD)
+        self.addCleanup(os.chmod, status_path, stat.S_IREAD | stat.S_IWRITE)
+
+        current_branch, branches = self.project.get_branches()
+
+        self.assertEqual(current_branch, "my-feature")
+        self.assertIn("main", branches)
+        self.assertEqual(self.project.get_current_branch(), "my-feature")
+        self.assertEqual(self._saved_status(), before)
 
     def test_names_survive_reloading_the_project(self):
         self.project.get_branches()
