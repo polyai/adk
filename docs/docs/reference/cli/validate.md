@@ -16,7 +16,9 @@ poly validate --path /path/to/project
 
 Returns a list of validation errors for the whole project. These indicate project misconfiguration that will either be rejected on [`poly push`](./push.md) or break the project's runtime behavior.
 
-Imports between function files are checked across the whole project with [ty](https://docs.astral.sh/ty/), which ships with the ADK. Each import of another function file in the project must resolve to a file and a name that exist. In a flow's functions, `from ..helper import x` resolves to the global `functions/helper.py`, as it does on the platform. Imports of packages the platform provides aren't checked, since they aren't installed locally, and neither are imports inside a `try` that catches `ImportError` or under `if TYPE_CHECKING:`.
+Imports between function files are checked across the whole project with [ty](https://docs.astral.sh/ty/), which ships with the ADK. Each import of another function file in the project must resolve to a file and a name that exist. In a flow's functions, `from ..helper import x` resolves to the global `functions/helper.py`, as it does on the platform. Imports of packages the platform provides aren't checked, since they aren't installed locally, and neither are imports inside a `try` that catches `ImportError`, inside `with contextlib.suppress(ImportError):`, or under `if TYPE_CHECKING:`. To accept a single import that doesn't resolve, end its line with `# ty: ignore[unresolved-import]`.
+
+If ty can't run, validation fails with an error saying why, so an import check that didn't run never reads as a pass.
 
 `--json` output shape:
 

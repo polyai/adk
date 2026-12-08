@@ -91,7 +91,7 @@ from poly.resources.resource import (
 from poly.utils import prepush
 from poly.utils.commands import queue_set_default_commands
 from poly.utils.locked_file import open_locked, read_locked
-from poly.utils.ty_check import function_code_errors
+from poly.utils.ty_check import ImportCheckError, function_code_errors
 from poly.version import __version__ as ADK_VERSION
 
 if TYPE_CHECKING:
@@ -3826,11 +3826,15 @@ class AgentStudioProject:
         """Imports between functions that don't resolve.
 
         Each file compiles on its own, so a function importing a helper that no longer exists
-        only fails at runtime; ty resolves imports across the project. If ty can't run, imports
-        aren't checked.
+        only fails at runtime; ty resolves imports across the project. If ty can't run, that is
+        an error too, so the check can't pass without having run.
         """
+        try:
+            errors = function_code_errors(self.root_path)
+        except ImportCheckError as e:
+            return [f"Validation error: Couldn't check imports between functions with ty: {e}"]
         messages = []
-        for error in function_code_errors(self.root_path) or []:
+        for error in errors:
             path = os.path.join(self.root_path, *error.path.split("/"))
             messages.append(f"Validation error in {path}, line {error.line}: {error.message}")
         return messages
