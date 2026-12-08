@@ -13,6 +13,7 @@ import shutil
 import stat
 import tempfile
 import threading
+import time
 import unittest
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
@@ -26,7 +27,12 @@ from poly.handlers.interface import AgentStudioInterface
 from poly.handlers.platform_api import PlatformAPIError
 from poly.handlers.protobuf.commands_pb2 import Command
 from poly.handlers.sdk import SourcererAPIError
-from poly.project import STATUS_FILE, AgentStudioProject, DeploymentMode
+from poly.project import (
+    BRANCH_NAMES_MAX_AGE_SECONDS,
+    STATUS_FILE,
+    AgentStudioProject,
+    DeploymentMode,
+)
 from poly.resources import (
     AsrSettings,
     AttributeKind,
@@ -5971,7 +5977,9 @@ class BranchNamesTest(unittest.TestCase):
 
         after = self._saved_status()
         self.assertEqual(after.pop("branch_names"), {"main": "main", "branch-abc": "my-feature"})
-        before.pop("branch_names")
+        for status in (before, after):
+            status.pop("branch_names", None)
+            status.pop("branch_names_listed_at", None)
         self.assertEqual(after, before)
 
     def test_saving_names_waits_for_another_save_and_keeps_it(self):
@@ -6017,6 +6025,69 @@ class BranchNamesTest(unittest.TestCase):
         self.project.branch_id = "main"
 
         self.assertEqual(self.project.get_current_branch(), "main")
+
+    def test_completion_uses_saved_names_without_an_api_call(self):
+        self.project.branch_names = {"main": "main", "branch-abc": "my-feature"}
+        self.project.branch_names_listed_at = time.time()
+
+        self.assertEqual(self.project.branch_names_starting_with("my"), ["my-feature"])
+        self.mock_api.get_branches.assert_not_called()
+
+    def test_completion_fetches_when_the_saved_names_are_old(self):
+        """A branch created elsewhere completes even when a saved name also matches."""
+        self.project.branch_names = {"main": "main", "branch-abc": "my-feature"}
+        self.project.branch_names_listed_at = time.time() - BRANCH_NAMES_MAX_AGE_SECONDS - 1
+        self.mock_api.get_branches.return_value["my-other"] = {"branchId": "branch-other"}
+
+        names = self.project.branch_names_starting_with("my")
+
+        self.assertEqual(sorted(names), ["my-feature", "my-other"])
+        self.assertGreater(self._saved_status()["branch_names_listed_at"], time.time() - 60)
+
+    def test_an_unchanged_listing_saves_only_once_the_saved_time_is_old(self):
+        """Listing branches mustn't rewrite the status file every time."""
+        self.project.get_branches()
+        listed_at = self._saved_status()["branch_names_listed_at"]
+
+        with patch.object(AgentStudioProject, "_save_branch_names") as save:
+            self.project.get_branches()
+        save.assert_not_called()
+
+        old_listed_at = listed_at - BRANCH_NAMES_MAX_AGE_SECONDS - 1
+        self.project.branch_names_listed_at = old_listed_at
+        self.project._save_branch_names()
+        self.project.get_branches()
+        self.assertGreater(self._saved_status()["branch_names_listed_at"], old_listed_at)
+
+    def test_a_listing_time_in_the_future_counts_as_stale(self):
+        """After a clock correction, the saved names must still expire."""
+        self.project.branch_names = {"main": "main", "branch-abc": "my-feature"}
+        self.project.branch_names_listed_at = time.time() + 3600
+        self.mock_api.get_branches.return_value["my-other"] = {"branchId": "branch-other"}
+
+        names = self.project.branch_names_starting_with("my")
+
+        self.assertEqual(sorted(names), ["my-feature", "my-other"])
+        self.assertLessEqual(self._saved_status()["branch_names_listed_at"], time.time())
+
+    def test_completion_fetches_when_no_saved_name_matches(self):
+        """A branch created elsewhere still completes, and the saved names catch up."""
+        self.project.branch_names = {"main": "main", "branch-abc": "my-feature"}
+        self.mock_api.get_branches.return_value["new-elsewhere"] = {"branchId": "branch-new"}
+
+        self.assertEqual(self.project.branch_names_starting_with("new"), ["new-elsewhere"])
+        self.assertEqual(self._saved_status()["branch_names"]["branch-new"], "new-elsewhere")
+
+    def test_completion_leaves_out_excluded_names(self):
+        """An excluded saved match is still a match, so it doesn't make completion fetch."""
+        self.project.branch_names = {"main": "main", "branch-abc": "my-feature"}
+        self.project.branch_names_listed_at = time.time()
+
+        self.assertEqual(
+            self.project.branch_names_starting_with("", exclude=("main",)), ["my-feature"]
+        )
+        self.assertEqual(self.project.branch_names_starting_with("ma", exclude=("main",)), [])
+        self.mock_api.get_branches.assert_not_called()
 
     def test_create_branch_saves_the_new_name(self):
         self.project.branch_id = "main"
