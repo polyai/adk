@@ -2,6 +2,23 @@
 
 <!-- version list -->
 
+## v0.97.2 (2026-12-08)
+
+### Performance Improvements
+
+- Keep reference tables for the last few mappings lists
+  ([#462](https://github.com/polyai/adk/pull/462),
+  [`447724e`](https://github.com/polyai/adk/commit/447724effbd51b7d01a0d7d5728c5b9953094754))
+
+- Load only the invoked command and import protobuf where it is used
+  ([#463](https://github.com/polyai/adk/pull/463),
+  [`f2d6466`](https://github.com/polyai/adk/commit/f2d64668f8d2e6ae6315b60c047d42b39a78a720))
+
+- Reuse the parsed tree when checking function syntax
+  ([#460](https://github.com/polyai/adk/pull/460),
+  [`1cdfd4c`](https://github.com/polyai/adk/commit/1cdfd4ca28cbd584aba916c1cd35c8934380c441))
+
+
 ## v0.97.1 (2026-12-07)
 
 ### Bug Fixes
