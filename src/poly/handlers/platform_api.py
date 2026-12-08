@@ -19,6 +19,7 @@ from ruamel.yaml import YAML
 from poly.constants import DEFAULT_VOICE_ID_FALLBACK, DEFAULT_VOICE_IDS
 from poly.handlers.utils import camel_to_snake_keys
 from poly.utils import raise_if_no_credentials, retrieve_api_key
+from poly.utils.request_context import source_headers
 
 if ty.TYPE_CHECKING:
     import requests
@@ -194,7 +195,7 @@ class PlatformAPIHandler:
         """
         return {
             "X-PolyAI-Correlation-Id": f"adk-{uuid.uuid4()}",
-            "X-Poly-Source": "adk",
+            **source_headers(),
             **auth,
         }
 
@@ -305,7 +306,7 @@ class PlatformAPIHandler:
             headers = {
                 "X-API-KEY": retrieve_api_key(region),
                 "X-PolyAI-Correlation-Id": correlation_id,
-                "X-Poly-Source": "adk",
+                **source_headers(),
             }
             if not files:
                 headers["Content-Type"] = "application/json"
@@ -564,7 +565,7 @@ class PlatformAPIHandler:
             headers={
                 "X-API-KEY": api_key,
                 "X-PolyAI-Correlation-Id": f"adk-{uuid.uuid4()}",
-                "X-Poly-Source": "adk",
+                **source_headers(),
                 "Content-Type": "application/json",
             },
         )
@@ -1224,7 +1225,7 @@ class PlatformAPIHandler:
             "Authorization": f"Bearer {jwt_token}",
             "Content-Type": "application/json",
             "X-PolyAI-Correlation-Id": f"adk-{uuid.uuid4()}",
-            "X-Poly-Source": source,
+            **source_headers(source),
         }
 
     @staticmethod
@@ -1447,7 +1448,7 @@ class PlatformAPIHandler:
         headers = {
             "X-API-KEY": retrieve_api_key(region),
             "X-PolyAI-Correlation-Id": correlation_id,
-            "X-Poly-Source": "adk",
+            **source_headers(),
         }
         if email := os.environ.get("ADK_COMMAND_USER_OVERRIDE"):
             headers["X-PolyAI-Email"] = email
@@ -1514,7 +1515,7 @@ class PlatformAPIHandler:
         headers = {
             "X-API-KEY": retrieve_api_key(region),
             "X-PolyAI-Correlation-Id": correlation_id,
-            "X-Poly-Source": "adk",
+            **source_headers(),
         }
         if email := os.environ.get("ADK_COMMAND_USER_OVERRIDE"):
             headers["X-PolyAI-Email"] = email
@@ -1559,7 +1560,7 @@ class PlatformAPIHandler:
         headers = {
             "X-API-KEY": retrieve_api_key(region),
             "X-PolyAI-Correlation-Id": correlation_id,
-            "X-Poly-Source": "adk",
+            **source_headers(),
             "Content-Type": "audio/wav",
         }
         if email := os.environ.get("ADK_COMMAND_USER_OVERRIDE"):
@@ -1609,7 +1610,7 @@ class PlatformAPIHandler:
         headers = {
             "X-API-KEY": retrieve_api_key(region),
             "X-PolyAI-Correlation-Id": correlation_id,
-            "X-Poly-Source": "adk",
+            **source_headers(),
         }
         if email := os.environ.get("ADK_COMMAND_USER_OVERRIDE"):
             headers["X-PolyAI-Email"] = email
@@ -1694,7 +1695,7 @@ class PlatformAPIHandler:
         headers = {
             "X-API-KEY": retrieve_api_key(region),
             "X-PolyAI-Correlation-Id": correlation_id,
-            "X-Poly-Source": "adk",
+            **source_headers(),
             "Content-Type": "application/json",
         }
         if email := os.environ.get("ADK_COMMAND_USER_OVERRIDE"):

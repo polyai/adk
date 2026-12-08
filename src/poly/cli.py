@@ -296,6 +296,21 @@ def invoked_command(argv: list[str]) -> str | None:
     return first if first in names else None
 
 
+def _run(command: type[BaseCommand], args) -> None:
+    """Run a command, naming it in the ``X-Poly-Command`` header of its platform requests."""
+    from poly.utils.request_context import clear_current_command, set_current_command
+
+    subcommand = next(
+        (v for k, v in vars(args).items() if k.endswith("_subcommand") and isinstance(v, str)),
+        None,
+    )
+    set_current_command(args.command, subcommand)
+    try:
+        command.run(args)
+    finally:
+        clear_current_command()
+
+
 class AgentStudioCLI:
     """Agent Development Kit (ADK) CLI for managing Agent Studio projects."""
 
@@ -412,7 +427,7 @@ class AgentStudioCLI:
         try:
             for command in self.commands:
                 if args.command == command.command:
-                    command.run(args)
+                    _run(command, args)
                     return
         except Exception as e:
             if getattr(args, "json", False) or getattr(args, "output_json_commands", False):
