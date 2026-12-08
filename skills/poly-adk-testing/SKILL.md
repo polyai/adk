@@ -34,7 +34,7 @@ Four layers of verification, catching different problems:
 
 ## 1. Validate while editing
 
-`poly validate` checks local files without contacting the platform — malformed resources, missing required values, and `{{prefix:name}}` references that don't resolve. Run it as you edit, not just before pushing; `poly push` runs the same validation and rejects anything validate rejects.
+`poly validate` checks local files without contacting the platform — malformed resources, missing required values, `{{prefix:name}}` references that don't resolve, and functions, flows, steps or entities that function code refers to but that don't exist. Run it as you edit, not just before pushing; `poly push` runs the same validation and rejects anything validate rejects.
 
 ## 2. Chat with the agent
 

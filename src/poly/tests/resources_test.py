@@ -1219,6 +1219,64 @@ def test_code(conv: Conversation, test_param: int):
                     func.validate(resource_mappings=mappings, functions=functions)
                 self.assertIn("calls a function that does not exist", str(cm.exception))
 
+    @staticmethod
+    def _entity_mappings(*names: str) -> list[ResourceMapping]:
+        """Mappings for entities with the given names."""
+        return [
+            ResourceMapping(
+                resource_id=f"ENTITY-{i}",
+                resource_name=name,
+                resource_type=Entity,
+                file_path="config/entities.yaml",
+                resource_prefix="entity",
+                flow_name=None,
+            )
+            for i, name in enumerate(names)
+        ]
+
+    def test_validate_references_to_existing_entities_pass(self):
+        """Entities read by name pass when declared, as do dict methods and guarded reads."""
+        mappings = self._entity_mappings("order_id", "Phone Number")
+        for line in [
+            "x = conv.entities.order_id.value",
+            "x = conv.entities['Phone Number'].value",
+            "x = conv.entities.get('order_id')",
+            "x = conv.entities.items()",
+            "x = 'missing' in conv.entities",
+            "x = getattr(conv.entities, 'missing', None)",
+            "conv.entities.order_id.value = None",
+            "x = 'conv.entities.missing'  # conv.entities.missing",
+        ]:
+            with self.subTest(line=line):
+                func = self._calling(line, FunctionType.TRANSITION)
+                self.assertIsNone(func.validate(resource_mappings=mappings))
+
+    def test_validate_reference_to_a_missing_entity_raises(self):
+        """An entity read by attribute, key or get must exist, in every kind of function."""
+        mappings = self._entity_mappings("order_id")
+        for line, function_type, reference in [
+            ("x = conv.entities.ordr_id.value", FunctionType.GLOBAL, "conv.entities.ordr_id"),
+            ("x = conv.entities['Order ID']", FunctionType.TRANSITION, "conv.entities['Order ID']"),
+            (
+                "x = conv.entities.get('ordr_id')",
+                FunctionType.START,
+                "conv.entities.get('ordr_id')",
+            ),
+            ("conv.entities.ordr_id.value = None", FunctionType.END, "conv.entities.ordr_id"),
+        ]:
+            with self.subTest(line=line):
+                func = self._calling(line, function_type)
+                with self.assertRaises(ValueError) as cm:
+                    func.validate(resource_mappings=mappings)
+                self.assertIn(
+                    f"{reference} references an entity that does not exist", str(cm.exception)
+                )
+
+    def test_validate_entity_references_skipped_without_entities(self):
+        """With no entities known, entity reads are not checked."""
+        func = self._calling("x = conv.entities.order_id.value")
+        self.assertIsNone(func.validate(resource_mappings=self._callees()[0]))
+
     def test_validate_ascii_function_and_parameter_names_pass(self):
         """ASCII identifiers are accepted for the function and its parameters."""
         func = self._global_function(
