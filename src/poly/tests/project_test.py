@@ -24,6 +24,7 @@ from poly.handlers.interface import AgentStudioInterface
 from poly.handlers.platform_api import PlatformAPIError
 from poly.handlers.protobuf.commands_pb2 import Command
 from poly.handlers.sdk import SourcererAPIError
+from poly.library import Library
 from poly.project import STATUS_FILE, AgentStudioProject, DeploymentMode
 from poly.resources import (
     AsrSettings,
@@ -3211,7 +3212,7 @@ class UnchangedFilesTest(unittest.TestCase):
         self.assertNotIn(os.path.join("topics", "topic_2.yaml"), reads)
         self.assertLess(len(reads), len(full_reads))
 
-    def _plain_pull(self, change_upstream=None, force: bool = False) -> None:
+    def _plain_pull(self, change_upstream=None, force: bool = False, format: bool = False) -> None:
         """Run `poly pull` (a merge pull) with the API returning the saved resources, changed."""
         project = AgentStudioProject.from_file_path(self.root)
         incoming = deepcopy(project.resources)
@@ -3220,7 +3221,7 @@ class UnchangedFilesTest(unittest.TestCase):
         api_handler = MagicMock(branch_id=project.branch_id)
         api_handler.pull_resources.return_value = (incoming, list(project.slim_resources), {})
         project._api_handler = api_handler
-        conflicts, _ = project.pull_project(force=force)
+        conflicts, _ = project.pull_project(force=force, format=format)
         self.assertEqual(conflicts, [])
 
     @staticmethod
@@ -3358,6 +3359,126 @@ class UnchangedFilesTest(unittest.TestCase):
         self.assertIn(self.TOPIC, reads)
         self.assertTrue(any("topic_1" in error for error in errors), errors)
 
+    def _use_library(self, model_name: str) -> None:
+        """Load every project with a library that names the fixture's voice model this."""
+        llm_models = [
+            *LLM_RESPONSE,
+            {"id": "MODEL-raven035", "name": model_name, "providerModelId": "raven-035"},
+        ]
+        library = Library.build_library("us-1", ASR_RESPONSE, llm_models)
+        patcher = patch.object(Library, "load_library_from_file", return_value=library)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_renaming_a_model_in_the_library_reads_the_files_that_name_it(self):
+        """Reading turns a model's name into its ID through the library, which can change."""
+        self._use_library("Raven test")
+        self._plain_pull(force=True)
+        with open(os.path.join(self.root, "voice", "configuration.yaml"), encoding="utf-8") as f:
+            self.assertIn("name: Raven test", f.read())
+        self._use_library("Raven renamed")
+
+        errors, reads, _ = self._assert_same_as_full_read("validate_project")
+
+        self.assertIn(os.path.join("voice", "configuration.yaml", "llm"), reads)
+        self.assertTrue(any("Raven test" in error for error in errors), errors)
+
+    def test_a_plain_pull_records_a_file_naming_a_model(self):
+        """The pull's render resolves model names through the library, as the pull does."""
+        self._use_library("Raven test")
+        AgentStudioProject.from_file_path(self.root).revert_changes()  # Writes the model's name.
+
+        self._plain_pull()
+
+        _, reads, _ = self._assert_same_as_full_read()
+        self.assertNotIn(os.path.join("voice", "configuration.yaml", "llm"), reads)
+
+    def test_a_plain_pull_records_a_file_whose_sections_are_in_another_order(self):
+        """A pull keeps a YAML file's section order, so the render must start from it too."""
+        path = os.path.join(self.root, "voice", "configuration.yaml")
+        with open(path, encoding="utf-8") as f:
+            sections = resource_utils.load_yaml(f.read())
+        Resource.save_to_file(resource_utils.dump_yaml(dict(reversed(sections.items()))), path)
+
+        self._plain_pull()
+
+        (_, modified, _, _), reads, _ = self._assert_same_as_full_read()
+        self.assertEqual(modified, [])
+        self.assertFalse([r for r in reads if r.startswith("voice")], reads)
+
+    def test_a_formatted_pull_records_files_it_didnt_rewrite(self):
+        """pull --format formats only what it writes, so unformatted files it left still match."""
+        function_file = os.path.join("functions", "format_date.py")
+        with open(os.path.join(self.root, function_file), encoding="utf-8") as f:
+            self.assertIn("'Format date for display.'", f.read())
+
+        self._plain_pull(self._change_topic_upstream, format=True)
+
+        _, reads, _ = self._assert_same_as_full_read()
+        self.assertNotIn(function_file, reads)
+        self.assertNotIn(self.TOPIC, reads)
+
+    def test_a_file_edited_after_a_forced_pull_wrote_it_is_read(self):
+        """What a forced pull records is what it wrote, not what's there when it finishes."""
+
+        def edit_while_pulling(*args, **kwargs):
+            self._edit(self.TOPIC, "uses global functions.", "edited during the pull.")
+
+        with patch.object(OutboundCampaign, "remove_empty_files", side_effect=edit_while_pulling):
+            self._plain_pull(force=True)
+
+        (_, modified, _, _), reads, _ = self._assert_same_as_full_read()
+        self.assertIn(self.TOPIC, reads)
+        self.assertIn(os.path.join(self.root, self.TOPIC), modified)
+
+    def test_an_unresolved_start_step_reads_the_flow_once_the_step_exists(self):
+        """A flow names its start step within the flow, and the name can resolve later."""
+        flow_dir = os.path.join(self.root, "flows", "test_flow")
+        project = AgentStudioProject.from_file_path(self.root)
+        flow = project.resources[FlowConfig]["FLOW_CONFIG-test_flow"]
+        flow.start_step = "later_step"
+        flow.save(
+            self.root,
+            resource_name=flow.name,
+            resource_mappings=project._make_resource_mappings(project.resources),
+        )
+        project.file_structure_info = project.compute_file_structure_info(project.resources)
+        project._record_fingerprints()
+        project.save_config()
+        errors, _, _ = self._assert_same_as_full_read("validate_project")
+        self.assertTrue(any("later_step" in error for error in errors), errors)
+        with open(os.path.join(flow_dir, "steps", "final_step.yaml"), encoding="utf-8") as f:
+            step = f.read().replace("name: final_step", "name: later_step", 1)
+        with open(os.path.join(flow_dir, "steps", "later_step.yaml"), "w", encoding="utf-8") as f:
+            f.write(step)
+
+        errors, reads, _ = self._assert_same_as_full_read("validate_project")
+
+        self.assertIn(os.path.join("flows", "test_flow", "flow_config.yaml"), reads)
+        self.assertFalse([error for error in errors if "later_step" in error], errors)
+
+    def test_a_malformed_fingerprint_is_read(self):
+        """A hand-edited status file makes the files stale, rather than an error."""
+        cases = {
+            "files is null": lambda fingerprints: fingerprints.update(files=None),
+            "a resolved entry is short": lambda fingerprints: fingerprints["files"][
+                self.TOPIC
+            ].update(resolved=[["Handoff"]]),
+            "an unresolved entry is null": lambda fingerprints: fingerprints["files"][
+                self.TOPIC
+            ].update(unresolved=[None]),
+        }
+        for case, corrupt in cases.items():
+            with self.subTest(case):
+                self._record()
+                project = AgentStudioProject.from_file_path(self.root)
+                corrupt(project.file_fingerprints)
+                project.save_config()
+
+                _, reads, _ = self._assert_same_as_full_read()
+
+                self.assertIn(self.TOPIC, reads)
+
     def test_a_fingerprint_missing_a_field_is_read(self):
         """A truncated or hand-edited status file makes the file stale, rather than an error."""
         for field in ("bytes", "saved", "resolved", "unresolved"):
@@ -3381,6 +3502,29 @@ class ReferencesTest(unittest.TestCase):
         code = "functions.a\nmyfunctions.b\nx.functions.c\nflows.d.functions\nmyflows.e.functions"
         self.assertEqual(_FUNCTIONS_IMPORT.findall(code), ["a", "c"])
         self.assertEqual(_FLOWS_IMPORT.findall(code), ["d"])
+
+    def test_flow_imports_are_rewritten_only_where_the_import_patterns_match(self):
+        """refers_to lists what the patterns find, so reading and writing must rewrite only that."""
+        mappings = [
+            ResourceMapping("FLOW-a", FlowConfig, "Booking", None, None, None),
+            ResourceMapping("FLOW-a_b", FlowConfig, "Other", None, None, None),
+        ]
+        on_disk = (
+            "from flows.booking.functions.x import y\n"
+            "from workflows.booking.functions import z\n\n\n"
+            "def f(conv: Conversation):\n    return y, z\n"
+        )
+
+        read = Function.from_pretty(on_disk, resource_mappings=mappings, resource_name="f")
+        written = Function.make_pretty(
+            "from functions.flow_a_b import y\nfrom my_functions.flow_a import z\n",
+            resource_mappings=mappings,
+        )
+
+        self.assertIn("from functions.flow_a.x import y\n", read)
+        self.assertIn("from workflows.booking.functions import z\n", read)
+        self.assertIn("from flows.other.functions import y\n", written)
+        self.assertIn("from my_functions.flow_a import z\n", written)
 
     def test_template_references_lists_every_reference_reading_swaps(self):
         """Names with spaces and prefixes without a reference name are swapped when read too."""
@@ -3418,13 +3562,43 @@ class ReferencesTest(unittest.TestCase):
         AgentStudioProject.from_dict(deepcopy(PROJECT_DATA), root).save_config(
             write_project_yaml=True
         )
+        # Types whose fixture files reference nothing get a reference, so they're checked too.
+        for rel_path, old, new_text in (
+            ("config/sms_templates.yaml", "a test template", "a template for {{vrbl:customer_name}}"),
+            ("voice/configuration.yaml", "service assistant.", "assistant to {{vrbl:customer_name}}."),
+            ("voice/configuration.yaml", "quality assurance.", "{{vrbl:customer_name}}."),
+            ("agent_settings/guardrails.yaml", "action: warn", "action: warn {{vrbl:customer_name}}"),
+            ("test_suite/greeting_flow_test.yaml", "channel: voice\n", "channel: voice\nvariant: spanish\n"),
+        ):
+            path = os.path.join(root, *rel_path.split("/"))
+            with open(path, encoding="utf-8") as f:
+                contents = f.read()
+            self.assertIn(old, contents)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(contents.replace(old, new_text, 1))
         project = AgentStudioProject.from_file_path(root)
         new, kept, _ = project.find_new_kept_deleted(project.discover_local_resources())
-        everything = new + kept + project.slim_resources
-        known = KnownIds.from_mappings(everything)
+        original = new + kept + project.slim_resources
+        for mapping in kept:  # The saved resources are what the edited files now read as.
+            MultiResourceYamlResource._file_cache.clear()
+            project.resources[mapping.resource_type][mapping.resource_id] = (
+                project.read_local_resource(mapping, original)
+            )
+        known = KnownIds.from_mappings(original)
+        # The fixture's IDs equal their names, so a read missing a mapping would leave the name
+        # in place of an identical ID. Read with every ID suffixed, so a missing mapping shows.
+        new, kept, slim = (
+            [dataclasses.replace(m, resource_id=f"{m.resource_id}-id") for m in mappings]
+            for mappings in (new, kept, project.slim_resources)
+        )
+        everything = new + kept + slim
+        # Reading keeps what it can't get from the file, such as a step's function ID, from the
+        # saved resource with the mapping's ID.
+        for resources in project.resources.values():
+            resources.update({f"{rid}-id": r for rid, r in list(resources.items())})
         checked = 0
         for mapping in kept:
-            saved = project.resources[mapping.resource_type][mapping.resource_id]
+            saved = project.resources[mapping.resource_type][mapping.resource_id.removesuffix("-id")]
             if saved.refers_to is None:
                 continue
             needed = {
@@ -3436,10 +3610,10 @@ class ReferencesTest(unittest.TestCase):
                 m
                 for m in everything
                 if m is mapping
-                or m.resource_id in needed
+                or m.resource_id.removesuffix("-id") in needed
                 or (
                     m.resource_type is FlowConfig
-                    and resource_utils.clean_name(m.resource_id) in needed
+                    and resource_utils.clean_name(m.resource_id.removesuffix("-id")) in needed
                 )
             ]
             with self.subTest(mapping.file_path):

@@ -584,12 +584,15 @@ class Function(Resource):
             else:
                 code = FUNCTION_HEADER + contents
 
-        # Convert `functions.{flow_id}` to `flows.{flow_name}.functions`
+        # Convert `functions.{flow_id}` to `flows.{flow_name}.functions`, matching whole names
+        # as _FUNCTIONS_IMPORT does.
         for resource in resource_mappings:
             if resource.resource_type.__name__ == "FlowConfig":
-                code = code.replace(
-                    f"functions.{utils.clean_name(resource.resource_id)}",
-                    f"flows.{utils.clean_name(resource.resource_name)}.functions",
+                flow_module = f"flows.{utils.clean_name(resource.resource_name)}.functions"
+                code = re.sub(
+                    rf"(?<!\w)functions\.{re.escape(utils.clean_name(resource.resource_id))}\b",
+                    lambda _, module=flow_module: module,
+                    code,
                 )
 
         code = Function._swap_latency_control_references(
@@ -621,12 +624,16 @@ class Function(Resource):
         # Remove leading newlines
         code = code.lstrip("\n")
 
-        # Convert `flows.{flow_name}.functions` to `functions.{flow_id}`
+        # Convert `flows.{flow_name}.functions` to `functions.{flow_id}`, matching whole names
+        # as _FLOWS_IMPORT does.
         for resource in resource_mappings:
             if resource.resource_type.__name__ == "FlowConfig":
-                code = code.replace(
-                    f"flows.{utils.clean_name(resource.resource_name)}.functions",
-                    f"functions.{utils.clean_name(resource.resource_id)}",
+                flow_module = f"functions.{utils.clean_name(resource.resource_id)}"
+                code = re.sub(
+                    rf"(?<!\w)flows\.{re.escape(utils.clean_name(resource.resource_name))}"
+                    r"\.functions\b",
+                    lambda _, module=flow_module: module,
+                    code,
                 )
 
         code = utils.restore_function_def_line(code, resource_name)

@@ -3,9 +3,12 @@
 Copyright PolyAI Limited
 """
 
+import hashlib
 import os
 import threading
 from abc import ABC, abstractmethod
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field, fields
 from typing import TYPE_CHECKING, ClassVar, Optional, TypeAlias
 
@@ -13,6 +16,24 @@ import poly.resources.resource_utils as utils
 
 if TYPE_CHECKING:
     from google.protobuf.message import Message
+
+
+# While recording_writes runs: the SHA-256 of what Resource.save_to_file wrote, by file path.
+_written_hashes: Optional[dict[str, str]] = None
+
+
+@contextmanager
+def recording_writes() -> Iterator[dict[str, str]]:
+    """Collect the SHA-256 of the bytes each Resource.save_to_file call writes, by file path.
+
+    The hashes are of what was written, so an edit made to a file afterwards doesn't match.
+    """
+    global _written_hashes
+    _written_hashes = {}
+    try:
+        yield _written_hashes
+    finally:
+        _written_hashes = None
 
 
 @dataclass
@@ -299,6 +320,10 @@ class Resource(BaseResource, ABC):
                 file.write(content)
         except Exception as e:
             raise ValueError(f"Error saving resource to file: {file_path}") from e
+        if _written_hashes is not None:
+            # Text mode writes each "\n" as os.linesep.
+            written = content.replace("\n", os.linesep).encode("utf-8")
+            _written_hashes[file_path] = hashlib.sha256(written).hexdigest()
 
     @classmethod
     def read_from_file(cls, file_path: str) -> str:

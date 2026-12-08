@@ -268,8 +268,8 @@ class ChannelLLMSettings(MultiResourceYamlResource):
 
     @property
     def refers_to(self) -> set[tuple[str, str]]:
-        """A channel's language model references nothing else in the project."""
-        return set()
+        """The model library, when a model is set: reading resolves its name there."""
+        return {("model_library", "library")} if self.model_id or self.model_name else set()
 
     def build_update_proto(self) -> Channel_UpdateLLMSettings:
         """Create a proto for updating the resource."""

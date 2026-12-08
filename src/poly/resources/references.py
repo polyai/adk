@@ -7,21 +7,32 @@ means exactly its saved resource, so the ADK needn't read it.
 Copyright PolyAI Limited
 """
 
+import hashlib
+import json
 from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Optional
 
 import poly.resources.resource_utils as utils
 from poly.resources.flows import BaseFlowStep, FlowConfig
 from poly.resources.resource import ResourceMapping
+
+if TYPE_CHECKING:
+    from poly.library import Library
 
 # (kind, value). The kind is a template reference kind from utils.reference_kind, such as
 # "global_functions", a resource class name such as "Variant", or one of the shared kinds below.
 # The value is an ID, or a name that didn't resolve.
 Reference = tuple[str, str]
 
-# Any flow step (FlowStep or FunctionStep), by "<flow ID>_<step ID>".
+# Any flow step (FlowStep or FunctionStep), by "<flow ID>_<step ID>". Its name is
+# "<flow ID>_<step name>", since a flow names its steps and names are unique only within it.
 FLOW_STEP = "flow_step"
+# The models in the region's library, which reading uses to turn model names into IDs. Its one
+# ID is "library", and its name is a digest of the models, so any change to them re-reads the
+# files that name a model.
+MODEL_LIBRARY = "model_library"
 # A flow as code imports it: functions.<cleaned flow ID>, flows.<cleaned flow name>.functions.
 FLOW_MODULE = "flow_module"
 
@@ -40,9 +51,13 @@ class KnownIds:
         self.names[kind][name].add(resource_id)
 
     @classmethod
-    def from_mappings(cls, mappings: Iterable[ResourceMapping]) -> "KnownIds":
-        """Index mappings by class name, template reference kind and the shared kinds."""
+    def from_mappings(
+        cls, mappings: Iterable[ResourceMapping], library: Optional["Library"] = None
+    ) -> "KnownIds":
+        """Index mappings by class name, template reference kind and the shared kinds, and the
+        library's models."""
         known = cls()
+        known._add(MODEL_LIBRARY, "library", _models_digest(library))
         for mapping in mappings:
             known._add(mapping.resource_type.__name__, mapping.resource_id, mapping.resource_name)
             if mapping.resource_prefix:
@@ -52,7 +67,9 @@ class KnownIds:
                     mapping.resource_name,
                 )
             if issubclass(mapping.resource_type, BaseFlowStep):
-                known._add(FLOW_STEP, mapping.resource_id, mapping.resource_name)
+                known._add(
+                    FLOW_STEP, mapping.resource_id, f"{mapping.flow_id}_{mapping.resource_name}"
+                )
             if mapping.resource_type is FlowConfig:
                 known._add(
                     FLOW_MODULE,
@@ -82,3 +99,12 @@ class KnownIds:
             return [value], True
         ids = self.names.get(kind, {}).get(value)
         return sorted(ids or ()), bool(ids)
+
+
+def _models_digest(library: Optional["Library"]) -> str:
+    """A digest of the library's models, which is the same for the same models."""
+    models = {
+        "asr": [model.to_dict() for model in library.asr_models] if library else [],
+        "llm": [model.to_dict() for model in library.llm_models] if library else [],
+    }
+    return hashlib.sha256(json.dumps(models, sort_keys=True).encode("utf-8")).hexdigest()

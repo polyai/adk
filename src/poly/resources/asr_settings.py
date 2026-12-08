@@ -335,8 +335,8 @@ class AsrSettings(YamlResource):
 
     @property
     def refers_to(self) -> set[tuple[str, str]]:
-        """ASR settings reference nothing else in the project."""
-        return set()
+        """The model library, when an ASR model is set: reading resolves its name there."""
+        return {("model_library", "library")} if self.asr_model else set()
 
     def validate(
         self,

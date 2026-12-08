@@ -773,9 +773,12 @@ class FlowStep(BaseFlowStep, YamlResource):
 
     @property
     def refers_to(self) -> set[tuple[str, str]]:
-        """Its flow, template references in its prompt, its entities and its conditions' steps."""
+        """Its flow, template references in its prompt, its entities, its conditions' steps, and
+        the model library when it overrides a model, since reading resolves the name there."""
         refs = utils.template_references(self.prompt or "")
         refs.add(("FlowConfig", self.flow_id))
+        if self.settings.asr or self.settings.llm:
+            refs.add(("model_library", "library"))
         refs |= {("Entity", entity_id) for entity_id in self.extracted_entities or []}
         for condition in self.conditions or []:
             if condition.child_step:

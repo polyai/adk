@@ -9,6 +9,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import shutil
 import tempfile
 import time
@@ -90,6 +91,7 @@ from poly.resources.resource import (
     RESOURCE_NAME_TO_CLASS,
     _parse_multi_resource_path,
     load_resources_from_projection,
+    recording_writes,
 )
 from poly.utils import prepush
 from poly.utils.commands import queue_set_default_commands
@@ -196,6 +198,18 @@ def _active_experiment_message(acknowledged: bool) -> str:
         "against, which may affect its result. To merge anyway, re-run with "
         "--acknowledge-experiment (acknowledge_active_experiment=True), or end the experiment."
     )
+
+
+_TOP_LEVEL_YAML_KEY = re.compile(r"^(\w+):", re.MULTILINE)
+
+
+def _top_level_yaml_keys(path: str) -> list[str]:
+    """The top-level keys of a YAML file, in order, without parsing it. Empty if unreadable."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            return list(dict.fromkeys(_TOP_LEVEL_YAML_KEY.findall(f.read())))
+    except (OSError, UnicodeDecodeError):
+        return []
 
 
 def _non_empty_types(resources: ResourceMap) -> ResourceMap:
@@ -759,7 +773,7 @@ class AgentStudioProject:
                 caches them. A file missing from it is hashed now.
         """
         known = KnownIds.from_mappings(
-            self._make_resource_mappings(self.resources) + self.slim_resources
+            self._make_resource_mappings(self.resources) + self.slim_resources, self.library
         )
         files: dict[str, dict[str, Any]] = {}
         bytes_hashes = {} if bytes_hashes is None else bytes_hashes
@@ -797,9 +811,19 @@ class AgentStudioProject:
             ):
                 stale_files.add(self._real_rel_path(rel_path, type(resource)))
         if stale_files:
-            rendered = self._rendered_bytes_hashes(stale_files, format=format)
+            rendered = self._rendered_bytes_hashes(stale_files)
+            if format:
+                # A formatted pull formats only the files it rewrites, so one it left alone
+                # matches the plain render and one it rewrote the formatted render.
+                unmatched = {
+                    path
+                    for path in stale_files
+                    if rendered.get(path) != self._file_bytes_hash(path, Resource, bytes_hashes)
+                }
+                if unmatched:
+                    rendered.update(self._rendered_bytes_hashes(unmatched, format=True))
         known = KnownIds.from_mappings(
-            self._make_resource_mappings(self.resources) + self.slim_resources
+            self._make_resource_mappings(self.resources) + self.slim_resources, self.library
         )
         files: dict[str, dict[str, Any]] = {}
         for resource in self._all_saved_resources():
@@ -832,6 +856,23 @@ class AgentStudioProject:
         MultiResourceYamlResource._file_cache.clear()
         try:
             with tempfile.TemporaryDirectory() as scratch:
+                # A pull updates a YAML file holding several resources in place, which keeps the
+                # order of its sections, so the render starts from the file's order. A section
+                # no saved resource fills is dropped, so a file with one added locally differs.
+                seeded: dict[str, dict[str, list]] = {}
+                for resource in self._all_saved_resources():
+                    real_path = self._real_rel_path(resource.file_path, type(resource))
+                    if not isinstance(resource, MultiResourceYamlResource):
+                        continue
+                    scratch_path = os.path.join(scratch, real_path)
+                    if real_path not in real_paths or scratch_path in seeded:
+                        continue
+                    sections = {
+                        key: []
+                        for key in _top_level_yaml_keys(os.path.join(self.root_path, real_path))
+                    }
+                    seeded[scratch_path] = dict(sections)
+                    MultiResourceYamlResource._file_cache[scratch_path] = (0.0, sections)
                 for resource in self._all_saved_resources():
                     if self._real_rel_path(resource.file_path, type(resource)) not in real_paths:
                         continue
@@ -839,9 +880,15 @@ class AgentStudioProject:
                         scratch,
                         resource_name=resource.name,
                         resource_mappings=mappings,
+                        library=self.library,
                         format=format,
                         save_to_cache=isinstance(resource, MultiResourceYamlResource),
                     )
+                for scratch_path, placeholders in seeded.items():
+                    sections = MultiResourceYamlResource._file_cache[scratch_path][1]
+                    for key, placeholder in placeholders.items():
+                        if sections.get(key) is placeholder and not placeholder:
+                            del sections[key]
                 MultiResourceYamlResource.write_cache_to_file()
                 hashes = {}
                 for real_path in real_paths:
@@ -889,7 +936,9 @@ class AgentStudioProject:
         Returns:
             Their paths, relative to the project root.
         """
-        known = KnownIds.from_mappings([*new_mappings, *kept_mappings, *self.slim_resources])
+        known = KnownIds.from_mappings(
+            [*new_mappings, *kept_mappings, *self.slim_resources], self.library
+        )
         unchanged: set[str] = set()
         bytes_hashes = {} if bytes_hashes is None else bytes_hashes
         for mapping in kept_mappings:
@@ -900,10 +949,13 @@ class AgentStudioProject:
             resolved, unresolved = fingerprint.get("resolved"), fingerprint.get("unresolved")
             if resolved is None or unresolved is None:
                 continue
-            if not all(known.resolve(kind, name)[0] == ids for kind, name, ids in resolved):
-                continue
-            if any(known.name_exists(kind, name) for kind, name in unresolved):
-                continue
+            try:
+                if not all(known.resolve(kind, name)[0] == ids for kind, name, ids in resolved):
+                    continue
+                if any(known.name_exists(kind, name) for kind, name in unresolved):
+                    continue
+            except (TypeError, ValueError):
+                continue  # A hand-edited or truncated entry; read the file.
             unchanged.add(rel_path)
         return unchanged
 
@@ -943,34 +995,10 @@ class AgentStudioProject:
         """
         if migrated or status_dict.get("adk_version") != ADK_VERSION:
             return {}
-        return status_dict.get("file_fingerprints") or {}
-
-    @staticmethod
-    def _saved_file_structure_info(
-        status_dict: dict, resources: ResourceMap, migrated: bool
-    ) -> dict[str, dict[str, str]]:
-        """Return the file hashes saved in the status file, if they still describe `resources`.
-
-        Every change to the saved resources recomputes the hashes before saving, so they
-        stay valid, except when a migration changed the project on this load or a different
-        ADK version wrote them (it may format and so hash resources differently). In those
-        cases, or when they don't key exactly the loaded resources by the paths this OS gives
-        them, this returns {} and the hashes are computed when needed.
-        """
-        saved = status_dict.get("file_structure_info") or {}
-        if migrated or not saved or status_dict.get("adk_version") != ADK_VERSION:
+        fingerprints = status_dict.get("file_fingerprints")
+        if not isinstance(fingerprints, dict) or not isinstance(fingerprints.get("files"), dict):
             return {}
-        loaded = {
-            resource.file_path: (RESOURCE_CLASS_TO_NAME[resource_type], resource_id)
-            for resource_type, resource_dict in resources.items()
-            for resource_id, resource in resource_dict.items()
-        }
-        saved_ids = {
-            path: (info.get("type"), info.get("resource_id")) for path, info in saved.items()
-        }
-        if saved_ids != loaded:
-            return {}
-        return saved
+        return fingerprints
 
     @staticmethod
     def compute_file_structure_info(
@@ -1276,15 +1304,16 @@ class AgentStudioProject:
         # Update resources
         # -------
 
-        files_with_conflicts = self._update_pulled_resources(
-            original_resources=self.resources,
-            incoming_resources=incoming_resources,
-            force=force,
-            format=format,
-            on_save=on_save,
-            original_slim_resources=self.slim_resources,
-            incoming_slim_resources=slim_resources,
-        )
+        with recording_writes() as written_hashes:
+            files_with_conflicts = self._update_pulled_resources(
+                original_resources=self.resources,
+                incoming_resources=incoming_resources,
+                force=force,
+                format=format,
+                on_save=on_save,
+                original_slim_resources=self.slim_resources,
+                incoming_slim_resources=slim_resources,
+            )
 
         # -------
         # Deal with empty flow folders
@@ -1306,10 +1335,11 @@ class AgentStudioProject:
         # Delete all new resources
         if force:
             self._delete_new_resources()
-        # A forced pull has just written every file from the saved resources, so their bytes
-        # are what a pull writes. A merge pull can leave local edits, so it renders instead.
+        # A forced pull has just written every file from the saved resources, so the bytes it
+        # wrote are what a pull writes. They're taken as written, so an edit made to a file
+        # since then reads as an edit. A merge pull can leave local edits, so it renders instead.
         if force:
-            self._record_fingerprints()
+            self._record_fingerprints(written_hashes)
         else:
             self._record_pulled_fingerprints(format=format)
 
