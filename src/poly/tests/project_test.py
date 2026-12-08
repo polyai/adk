@@ -11659,8 +11659,39 @@ class ApiIntegrationSyncTest(unittest.TestCase):
         self.assertEqual((tool.name, tool.method, tool.resource), ("get_forecast", "POST", "get-forecast"))
         self.assertEqual(dict(tool.mcp_annotations), {"readOnlyHint": True, "title": "Forecast"})
 
-    def test_changing_kind_fails_validation_before_anything_is_sent(self):
-        """kind is fixed when an integration is created, so editing it stops the push."""
+    def test_changing_kind_replaces_the_operations_around_the_kind_update(self):
+        """The old operations are deleted before the kind update and the file's created after it."""
+        data = self._yaml()
+        integration = self._integration(data, "customer_api")
+        old_operations = len(integration["operations"])
+        integration["kind"] = "mcp"
+        integration["operations"] = [
+            {
+                "name": "lookup",
+                "method": "POST",
+                "resource": "lookup",
+                "request_body_schema": {"type": "object"},
+            }
+        ]
+        self._write_yaml(data)
+
+        success, message, commands = self.project.push_project(dry_run=True)
+
+        self.assertTrue(success, message)
+        types = [command.type for command in commands]
+        update_at = types.index("update_api_integration")
+        self.assertEqual(commands[update_at].update_api_integration.kind, "mcp")
+        deletes = [i for i, t in enumerate(types) if t == "delete_api_integration_operation"]
+        creates = [i for i, t in enumerate(types) if t == "create_api_integration_operation"]
+        self.assertEqual(len(deletes), old_operations)
+        self.assertTrue(all(i < update_at for i in deletes))
+        self.assertEqual(
+            [commands[i].create_api_integration_operation.name for i in creates], ["lookup"]
+        )
+        self.assertTrue(all(i > update_at for i in creates))
+
+    def test_changing_kind_with_an_operation_that_does_not_fit_fails_validation(self):
+        """An operation left in the old kind's shape stops the push before anything is sent."""
         data = self._yaml()
         self._integration(data, "customer_api")["kind"] = "mcp"
         self._write_yaml(data)
@@ -11668,8 +11699,7 @@ class ApiIntegrationSyncTest(unittest.TestCase):
         success, message, commands = self.project.push_project(dry_run=True)
 
         self.assertFalse(success)
-        self.assertIn("Validation errors detected", message)
-        self.assertIn("kind can't change from 'rest' to 'mcp'", message)
+        self.assertIn("an MCP integration's operations are always POST", message)
         self.assertEqual(commands, [])
 
 

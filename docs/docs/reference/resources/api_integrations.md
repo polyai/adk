@@ -47,7 +47,7 @@ All integrations for the project live in this one file, listed under the `api_in
 |---|---|---|
 | `name` | Yes | Identifier for the API. Becomes the runtime namespace: `conv.api.<name>`, or `conv.connectors.<name>` for an MCP integration. At least 2 characters, matching `^[a-z_][a-z0-9_]*$` — lowercase letters, digits, and underscores, starting with a letter or underscore. |
 | `description` | No | Free-text note on what the API is used for. |
-| `kind` | No | `mcp` for an integration whose operations are an MCP server's tools — see [MCP integrations](#mcp-integrations). Left out for an HTTP API. Set when the integration is created and can't be changed afterwards. |
+| `kind` | No | `mcp` for an integration whose operations are an MCP server's tools — see [MCP integrations](#mcp-integrations). Left out for an HTTP API. Can change once every operation in the file fits the new kind. |
 | `environments` | Yes | Per-environment base URL and auth type — see below. |
 | `operations` | No | List of HTTP operations this API exposes — see below. |
 
@@ -225,7 +225,7 @@ return {"content": result.text}
 - `request_body_schema` is not allowed on `GET` or `DELETE` operations.
 - `response_schemas` keys match `^([1-5]\d{2}|[1-5]XX|default)$`.
 - `schema_source` is one of `default`, `manual`, `observed`, `openapi`.
-- `kind` is `mcp`, or left out for an HTTP API. It can't change on an existing integration: `poly push` refuses before sending anything. To change it, remove the integration and push, then add it back with the new `kind` and push again.
+- `kind` is `mcp`, or left out for an HTTP API. To change it on an existing integration, change `kind` and rewrite or remove its operations to fit the new kind in the same push. `poly push` deletes the old operations and creates the file's, and the integration keeps its credentials.
 - On an MCP integration, every operation's `method` is `POST`, each tool appears in one operation only, there is no `request_query_schema`, and `response_schemas` has only `default`.
 - `mcp_annotations` is only allowed on an MCP integration's operations. It's a mapping whose `title` is text and whose `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint` are `true` or `false`, at most 4096 characters as JSON.
 - `$ref`, `$id` and `$schema` values must be valid URIs. The ADK does not check this locally; Agent Studio refuses them on push.

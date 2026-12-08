@@ -162,16 +162,18 @@ class ApiIntegration_Create(_message.Message):
     def __init__(self, id: _Optional[str] = ..., name: _Optional[str] = ..., description: _Optional[str] = ..., environments: _Optional[_Union[Environments, _Mapping]] = ..., kind: _Optional[str] = ...) -> None: ...
 
 class ApiIntegration_Update(_message.Message):
-    __slots__ = ("id", "name", "description", "old_name")
+    __slots__ = ("id", "name", "description", "old_name", "kind")
     ID_FIELD_NUMBER: _ClassVar[int]
     NAME_FIELD_NUMBER: _ClassVar[int]
     DESCRIPTION_FIELD_NUMBER: _ClassVar[int]
     OLD_NAME_FIELD_NUMBER: _ClassVar[int]
+    KIND_FIELD_NUMBER: _ClassVar[int]
     id: str
     name: str
     description: str
     old_name: str
-    def __init__(self, id: _Optional[str] = ..., name: _Optional[str] = ..., description: _Optional[str] = ..., old_name: _Optional[str] = ...) -> None: ...
+    kind: str
+    def __init__(self, id: _Optional[str] = ..., name: _Optional[str] = ..., description: _Optional[str] = ..., old_name: _Optional[str] = ..., kind: _Optional[str] = ...) -> None: ...
 
 class ApiIntegration_Delete(_message.Message):
     __slots__ = ("id", "name")

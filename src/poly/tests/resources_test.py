@@ -9204,16 +9204,41 @@ class ApiIntegrationTest(unittest.TestCase):
         _, updated, _ = new.get_new_updated_deleted_subresources(old)
         self.assertEqual([op.name for op in updated], ["get"])
 
-    def test_kind_change_is_refused(self):
-        """kind is fixed at creation, so a file whose kind differs from the pulled one is invalid."""
+    def test_kind_change_is_valid_and_sent_with_the_update(self):
+        """A file whose kind differs from the pulled one is valid, and its update carries the kind."""
         integration = ApiIntegration.from_yaml_dict(
             {"name": "weather", "kind": "mcp"},
             resource_id="int-1",
             name="weather",
             known_kind="rest",
         )
-        with self.assertRaisesRegex(ValueError, "kind can't change from 'rest' to 'mcp'"):
-            integration.validate()
+        integration.validate()
+        self.assertEqual(integration.build_update_proto().kind, "mcp")
+
+    def test_unchanged_kind_is_left_out_of_the_update(self):
+        """An update that doesn't change the kind doesn't send one."""
+        integration = ApiIntegration.from_yaml_dict(
+            {"name": "weather", "kind": "mcp"},
+            resource_id="int-1",
+            name="weather",
+            known_kind="mcp",
+        )
+        self.assertFalse(integration.build_update_proto().HasField("kind"))
+
+    def test_kind_change_replaces_every_operation(self):
+        """Every old operation is deleted and every operation in the file is created anew."""
+        old = _integration_with(_operation(method="POST", resource="get"))
+        new = ApiIntegration(
+            resource_id="int-1",
+            name="api",
+            kind="mcp",
+            operations=[_operation(method="POST", resource="get")],
+        )
+        created, updated, deleted = new.get_new_updated_deleted_subresources(old)
+        self.assertEqual([op.name for op in created], ["get"])
+        self.assertNotEqual(created[0].resource_id, "op-1")
+        self.assertEqual(updated, [])
+        self.assertEqual([op.resource_id for op in deleted], ["op-1"])
 
     def test_kind_matching_the_pulled_one_is_valid(self):
         """The pulled kind written back unchanged passes."""

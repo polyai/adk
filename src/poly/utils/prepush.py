@@ -39,6 +39,7 @@ from poly.resources import (
     Variant,
     VariantAttribute,
 )
+from poly.resources.api_integration import ApiIntegration, ApiIntegrationOperation
 from poly.resources.channel_settings import ChatLLMSettings
 from poly.resources.outbound_campaign import (
     campaign_nodes,
@@ -444,6 +445,26 @@ def _remap_campaign_routes(
         node.data = data
         if node.resource_id not in new_resources.get(OutboundCampaignNode, {}):
             updated_resources.setdefault(OutboundCampaignNode, {})[node.resource_id] = node
+
+
+def create_operations_after_kind_change(
+    new_resources: ResourceMap,
+    updated_resources: ResourceMap,
+    post_push_new_resources: ResourceMap,
+) -> None:
+    """Create a retyped API integration's operations after the update that changes its kind."""
+    retyped = {
+        integration.resource_id
+        for integration in updated_resources.get(ApiIntegration, {}).values()
+        if integration.saved_kind not in (None, integration.kind)
+    }
+    new_operations = new_resources.get(ApiIntegrationOperation, {})
+    for resource_id, operation in list(new_operations.items()):
+        if operation.integration_id in retyped:
+            post_push_new_resources.setdefault(ApiIntegrationOperation, {})[resource_id] = (
+                new_operations.pop(resource_id)
+            )
+    _prune_empty((new_resources,), (ApiIntegrationOperation,))
 
 
 def replace_retyped_campaign_nodes(

@@ -2115,6 +2115,9 @@ class AgentStudioProject:
 
         If a function is new or updated and it references a variable, update the variable references.
 
+        An API integration whose kind changed has its old operations deleted, its kind updated,
+        and the file's operations created after that update.
+
         Args:
             state (ResourceMap): State of the project after pushes.
             new_resources (ResourceMap): New resources to be pushed.
@@ -2140,6 +2143,9 @@ class AgentStudioProject:
             queue_command=lambda command: self.api_handler.queue_command(command),
         )
         prepush.pair_renamed_test_cases(state, new_resources, updated_resources, deleted_resources)
+        prepush.create_operations_after_kind_change(
+            new_resources, updated_resources, post_push_new_resources
+        )
         prepush.group_outbound_campaign_changes(
             state,
             new_resources,

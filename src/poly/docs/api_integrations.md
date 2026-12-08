@@ -18,7 +18,7 @@ Each API integration has:
 
 - **name**: Identifier for the API, unique within the file. Becomes the namespace at runtime: `conv.api.<name>`, or `conv.connectors.<name>` for an MCP integration. At least 2 characters: lowercase letters, digits and underscores, starting with a letter or underscore.
 - **description**: Optional description of what the API is used for.
-- **kind**: Optional. `mcp` for an integration whose operations are an MCP server's tools (see [MCP integrations](#mcp-integrations)); left out for an HTTP API. Set when the integration is created and can't be changed afterwards: `poly push` refuses. To change it, remove the integration and push, then add it back with the new `kind` and push again.
+- **kind**: Optional. `mcp` for an integration whose operations are an MCP server's tools (see [MCP integrations](#mcp-integrations)); left out for an HTTP API. To change it on an existing integration, rewrite or remove its operations to fit the new kind in the same push: `poly push` deletes the old operations and creates the file's, and the integration keeps its credentials.
 - **environments**: Per-environment config (see below).
 - **operations**: List of HTTP operations (method, name, resource path).
 

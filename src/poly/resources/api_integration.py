@@ -812,13 +812,6 @@ class ApiIntegration(MultiResourceYamlResource):
                 f"API integration '{self.name}': kind '{self.kind}' invalid, "
                 f"must be one of {sorted(INTEGRATION_KINDS)}."
             )
-        if self.saved_kind and self.saved_kind != self.kind:
-            raise ValueError(
-                f"API integration '{self.name}': kind can't change from "
-                f"'{self.saved_kind}' to '{self.kind}'. Remove the integration and push, "
-                "then add it back with the new kind and push again."
-            )
-
         for env_name in ("sandbox", "pre_release", "live"):
             config = getattr(self.environments, env_name, None)
             if config is not None:
@@ -863,11 +856,14 @@ class ApiIntegration(MultiResourceYamlResource):
         return proto
 
     def build_update_proto(self) -> ApiIntegration_Update:
-        return ApiIntegration_Update(
+        proto = ApiIntegration_Update(
             id=self.resource_id,
             name=self.name,
             description=self.description,
         )
+        if self.saved_kind not in (None, self.kind):
+            proto.kind = self.kind
+        return proto
 
     def build_delete_proto(self) -> ApiIntegration_Delete:
         return ApiIntegration_Delete(id=self.resource_id)
@@ -884,10 +880,12 @@ class ApiIntegration(MultiResourceYamlResource):
         """
         old_integration = old_resource if isinstance(old_resource, ApiIntegration) else None
         old_ops_list = old_integration.operations if old_integration else []
+        retyped = old_integration is not None and old_integration.kind != self.kind
+        matchable = [] if retyped else old_ops_list
         old_ops_by_id: dict[str, ApiIntegrationOperation] = {
-            op.resource_id: op for op in old_ops_list if op.resource_id
+            op.resource_id: op for op in matchable if op.resource_id
         }
-        old_ops_by_name: dict[str, ApiIntegrationOperation] = {op.name: op for op in old_ops_list}
+        old_ops_by_name: dict[str, ApiIntegrationOperation] = {op.name: op for op in matchable}
         new_ops: list[SubResource] = []
         updated_ops: list[SubResource] = []
         deleted_ops: list[SubResource] = []
@@ -903,7 +901,9 @@ class ApiIntegration(MultiResourceYamlResource):
             # When matched by name but local op has no resource_id, borrow it from remote.
             # For genuinely new ops (no match), generate a stable UUID now so that multiple
             # new ops don't all collide on the "" key when stored in new_subresources.
-            effective_id = op_obj.resource_id or (old.resource_id if old else str(uuid.uuid4()))
+            effective_id = (None if retyped else op_obj.resource_id) or (
+                old.resource_id if old else str(uuid.uuid4())
+            )
             # replace() carries every field, so a new one can't be silently dropped here.
             op_with_parent = replace(
                 op_obj, resource_id=effective_id, integration_id=self.resource_id
