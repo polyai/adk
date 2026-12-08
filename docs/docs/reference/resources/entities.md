@@ -154,6 +154,7 @@ entities:
 - When `has_range` is `true`, `max` cannot be less than `min`.
 - On an `alphanumeric` entity, `regular_expression` must be a valid regular expression.
 - Items in `options` and `country_codes` must be text.
+- Functions can only read entities declared here: `conv.entities.<name>`, `conv.entities["<name>"]` or `conv.entities.get("<name>")` naming any other entity fails validation.
 
 ## Best practices
 
