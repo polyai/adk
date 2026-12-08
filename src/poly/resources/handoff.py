@@ -8,36 +8,29 @@ import os
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import ClassVar, Optional
+from typing import TYPE_CHECKING, ClassVar, Optional
 
 import poly.resources.resource_utils as utils
-from poly.handlers.protobuf.handoff_pb2 import (
-    HANDOFF_CHANNEL_CALL,
-    HANDOFF_REASON_AVAILABILITY_ALWAYS,
-    Handoff_Create,
-    Handoff_Delete,
-    Handoff_Update,
-    HandoffMessageOutcome,
-    HandoffNotOfferedOutcome,
-    HandoffReason_Create,
-    HandoffReason_Delete,
-    HandoffReason_Update,
-    HandoffReasonOutcome,
-    HandoffReasonOutcomes,
-    HandoffSettings_SetTransferMessage,
-    HandoffTransferOutcome,
-    SipByeHandoffConfig,
-    SipConfig,
-    SipHeader,
-    SipHeaders,
-    SipInviteHandoffConfig,
-    SipReferHandoffConfig,
-)
 from poly.resources.resource import (
     MultiResourceYamlResource,
     ResourceMapping,
     register_resource,
 )
+
+if TYPE_CHECKING:
+    from poly.handlers.protobuf.handoff_pb2 import (
+        Handoff_Create,
+        Handoff_Delete,
+        Handoff_Update,
+        HandoffReason_Create,
+        HandoffReason_Delete,
+        HandoffReason_Update,
+        HandoffReasonOutcome,
+        HandoffReasonOutcomes,
+        HandoffSettings_SetTransferMessage,
+        SipConfig,
+        SipHeaders,
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -79,6 +72,13 @@ class HandoffSipConfig:
         return result
 
     def to_proto(self) -> SipConfig:
+        from poly.handlers.protobuf.handoff_pb2 import (
+            SipByeHandoffConfig,
+            SipConfig,
+            SipInviteHandoffConfig,
+            SipReferHandoffConfig,
+        )
+
         if self.method == "invite":
             return SipConfig(
                 invite=SipInviteHandoffConfig(
@@ -247,6 +247,8 @@ class Handoff(MultiResourceYamlResource):
         return "handoff_update"
 
     def _build_sip_headers_proto(self) -> SipHeaders:
+        from poly.handlers.protobuf.handoff_pb2 import SipHeader, SipHeaders
+
         return SipHeaders(
             headers=[
                 SipHeader(key=h["key"], value=h["value"]) for h in self.sip_headers if h.get("key")
@@ -254,6 +256,8 @@ class Handoff(MultiResourceYamlResource):
         )
 
     def build_update_proto(self) -> Handoff_Update:
+        from poly.handlers.protobuf.handoff_pb2 import Handoff_Update
+
         return Handoff_Update(
             id=self.resource_id,
             name=self.name,
@@ -265,9 +269,13 @@ class Handoff(MultiResourceYamlResource):
         )
 
     def build_delete_proto(self) -> Handoff_Delete:
+        from poly.handlers.protobuf.handoff_pb2 import Handoff_Delete
+
         return Handoff_Delete(id=self.resource_id)
 
     def build_create_proto(self) -> Handoff_Create:
+        from poly.handlers.protobuf.handoff_pb2 import Handoff_Create
+
         return Handoff_Create(
             id=self.resource_id,
             name=self.name,
@@ -474,6 +482,13 @@ class ReasonOutcome:
 
     def to_proto(self) -> HandoffReasonOutcome:
         """The outcome proto."""
+        from poly.handlers.protobuf.handoff_pb2 import (
+            HandoffMessageOutcome,
+            HandoffNotOfferedOutcome,
+            HandoffReasonOutcome,
+            HandoffTransferOutcome,
+        )
+
         if self.kind == OUTCOME_NOT_OFFERED:
             return HandoffReasonOutcome(not_offered=HandoffNotOfferedOutcome())
         if self.kind == OUTCOME_MESSAGE:
@@ -700,6 +715,8 @@ class HandoffReason(MultiResourceYamlResource):
         return "handoff_reason_delete"
 
     def _outcomes_proto(self) -> HandoffReasonOutcomes:
+        from poly.handlers.protobuf.handoff_pb2 import HandoffReasonOutcomes
+
         outcomes = HandoffReasonOutcomes(call=self.call.to_proto())
         if self.chat is not None:
             outcomes.chat.CopyFrom(self.chat.to_proto())
@@ -707,6 +724,11 @@ class HandoffReason(MultiResourceYamlResource):
 
     def build_create_proto(self) -> HandoffReason_Create:
         """Create a proto for creating the reason."""
+        from poly.handlers.protobuf.handoff_pb2 import (
+            HANDOFF_REASON_AVAILABILITY_ALWAYS,
+            HandoffReason_Create,
+        )
+
         proto = HandoffReason_Create(
             id=self.resource_id,
             name=self.name,
@@ -720,6 +742,11 @@ class HandoffReason(MultiResourceYamlResource):
 
     def build_update_proto(self) -> HandoffReason_Update:
         """Create a proto for updating the reason; the key can't change."""
+        from poly.handlers.protobuf.handoff_pb2 import (
+            HANDOFF_REASON_AVAILABILITY_ALWAYS,
+            HandoffReason_Update,
+        )
+
         return HandoffReason_Update(
             id=self.resource_id,
             name=self.name,
@@ -730,6 +757,8 @@ class HandoffReason(MultiResourceYamlResource):
 
     def build_delete_proto(self) -> HandoffReason_Delete:
         """Create a proto for deleting the reason."""
+        from poly.handlers.protobuf.handoff_pb2 import HandoffReason_Delete
+
         return HandoffReason_Delete(id=self.resource_id)
 
     def validate(self, resource_mappings: list[ResourceMapping] = None, **kwargs) -> None:
@@ -886,14 +915,29 @@ class HandoffTransferMessage(MultiResourceYamlResource):
 
     def build_create_proto(self) -> HandoffSettings_SetTransferMessage:
         """Set the call message."""
+        from poly.handlers.protobuf.handoff_pb2 import (
+            HANDOFF_CHANNEL_CALL,
+            HandoffSettings_SetTransferMessage,
+        )
+
         return HandoffSettings_SetTransferMessage(channel=HANDOFF_CHANNEL_CALL, message=self.call)
 
     def build_update_proto(self) -> HandoffSettings_SetTransferMessage:
         """Set the call message."""
+        from poly.handlers.protobuf.handoff_pb2 import (
+            HANDOFF_CHANNEL_CALL,
+            HandoffSettings_SetTransferMessage,
+        )
+
         return HandoffSettings_SetTransferMessage(channel=HANDOFF_CHANNEL_CALL, message=self.call)
 
     def build_delete_proto(self) -> HandoffSettings_SetTransferMessage:
         """Unset the call message."""
+        from poly.handlers.protobuf.handoff_pb2 import (
+            HANDOFF_CHANNEL_CALL,
+            HandoffSettings_SetTransferMessage,
+        )
+
         return HandoffSettings_SetTransferMessage(channel=HANDOFF_CHANNEL_CALL)
 
     def validate(self, resource_mappings: list[ResourceMapping] = None, **kwargs) -> None:

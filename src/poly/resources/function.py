@@ -12,44 +12,23 @@ import typing as ty
 from dataclasses import dataclass, field
 from enum import Enum
 from functools import cached_property, lru_cache
-from typing import Any, Literal, Optional
-
-from google.protobuf.message import Message
+from typing import TYPE_CHECKING, Any, Literal, Optional
 
 import poly.resources.resource_utils as utils
-from poly.handlers.protobuf.end_function_pb2 import (
-    EndFunction_Create,
-    EndFunction_Delete,
-    EndFunction_Update,
-)
-from poly.handlers.protobuf.flows_pb2 import (
-    Flow_CreateTransitionFunction,
-    Flow_DeleteTransitionFunction,
-    Flow_UpdateTransitionFunction,
-    Flow_UpdateTransitionFunctionLatencyControl,
-    TransitionFunction_CreateTransitionFunction,
-    TransitionFunction_UpdateTransitionFunction,
-)
-from poly.handlers.protobuf.functions_pb2 import (
-    DelayResponsesUpdate,
-    DelayResponseUpdate,
-    Function_CreateFunction,
-    Function_DeleteFunction,
-    Function_UpdateFunction,
-    Function_UpdateLatencyControl,
-    FunctionCreateLatencyControl,
-    FunctionParameterUpdate,
-    ParametersUpdate,
-)
-from poly.handlers.protobuf.functions_pb2 import (
-    FunctionDelayResponse as FunctionDelayResponseProto,
-)
-from poly.handlers.protobuf.start_function_pb2 import (
-    StartFunction_Create,
-    StartFunction_Delete,
-    StartFunction_Update,
-)
 from poly.resources.resource import Resource, ResourceMapping, SubResource, register_resource
+
+if TYPE_CHECKING:
+    from google.protobuf.message import Message
+
+    from poly.handlers.protobuf.end_function_pb2 import EndFunction_Update
+    from poly.handlers.protobuf.flows_pb2 import Flow_UpdateTransitionFunction
+    from poly.handlers.protobuf.functions_pb2 import (
+        Function_UpdateFunction,
+        Function_UpdateLatencyControl,
+        FunctionCreateLatencyControl,
+        FunctionParameterUpdate,
+    )
+    from poly.handlers.protobuf.start_function_pb2 import StartFunction_Update
 
 logger = logging.getLogger(__name__)
 
@@ -202,6 +181,12 @@ class LatencyControl(SubResource):
         return "flow_transition_function_latency_control" if self.flow_id else "latency_control"
 
     def to_proto(self, enabled_override: Optional[bool] = None) -> Function_UpdateLatencyControl:
+        from poly.handlers.protobuf.functions_pb2 import (
+            DelayResponsesUpdate,
+            DelayResponseUpdate,
+            Function_UpdateLatencyControl,
+        )
+
         enabled = self.latency_control.enabled if enabled_override is None else enabled_override
         delay_responses = DelayResponsesUpdate(
             delay_responses=[
@@ -226,6 +211,8 @@ class LatencyControl(SubResource):
         )
 
     def build_update_proto(self) -> Message:
+        from poly.handlers.protobuf.flows_pb2 import Flow_UpdateTransitionFunctionLatencyControl
+
         proto = self.to_proto()
         if self.flow_id:
             return Flow_UpdateTransitionFunctionLatencyControl(
@@ -1202,6 +1189,8 @@ class Function(Resource):
         parameters: list[FunctionParameters],
     ) -> FunctionParameterUpdate:
         """Create parameter updates for the function."""
+        from poly.handlers.protobuf.functions_pb2 import FunctionParameterUpdate
+
         return [
             FunctionParameterUpdate(
                 id=p.id,
@@ -1221,6 +1210,14 @@ class Function(Resource):
         Function_UpdateFunction,
     ]:
         """Create a proto for updating the resource."""
+
+        from poly.handlers.protobuf.end_function_pb2 import EndFunction_Update
+        from poly.handlers.protobuf.flows_pb2 import (
+            Flow_UpdateTransitionFunction,
+            TransitionFunction_UpdateTransitionFunction,
+        )
+        from poly.handlers.protobuf.functions_pb2 import Function_UpdateFunction, ParametersUpdate
+        from poly.handlers.protobuf.start_function_pb2 import StartFunction_Update
 
         params_update = ParametersUpdate(
             parameters=self._create_function_param_updates(self.parameters)
@@ -1252,6 +1249,11 @@ class Function(Resource):
         return Function_UpdateFunction(**fn_proto)
 
     def _build_create_latency_control_proto(self) -> FunctionCreateLatencyControl:
+        from poly.handlers.protobuf.functions_pb2 import FunctionCreateLatencyControl
+        from poly.handlers.protobuf.functions_pb2 import (
+            FunctionDelayResponse as FunctionDelayResponseProto,
+        )
+
         delay_responses = [
             FunctionDelayResponseProto(
                 id=dr.id,
@@ -1270,6 +1272,14 @@ class Function(Resource):
 
     def build_create_proto(self) -> Message:
         """Create a proto for creating the resource."""
+        from poly.handlers.protobuf.end_function_pb2 import EndFunction_Create
+        from poly.handlers.protobuf.flows_pb2 import (
+            Flow_CreateTransitionFunction,
+            TransitionFunction_CreateTransitionFunction,
+        )
+        from poly.handlers.protobuf.functions_pb2 import Function_CreateFunction
+        from poly.handlers.protobuf.start_function_pb2 import StartFunction_Create
+
         if self.parameters:
             params_update = self._create_function_param_updates(self.parameters)
         else:
@@ -1306,6 +1316,11 @@ class Function(Resource):
 
     def build_delete_proto(self) -> Message:
         """Create a proto for deleting the resource."""
+        from poly.handlers.protobuf.end_function_pb2 import EndFunction_Delete
+        from poly.handlers.protobuf.flows_pb2 import Flow_DeleteTransitionFunction
+        from poly.handlers.protobuf.functions_pb2 import Function_DeleteFunction
+        from poly.handlers.protobuf.start_function_pb2 import StartFunction_Delete
+
         if self.function_type == FunctionType.START:
             return StartFunction_Delete(id=self.resource_id)
         elif self.function_type == FunctionType.END:
