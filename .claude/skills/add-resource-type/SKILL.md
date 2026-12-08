@@ -37,6 +37,8 @@ Create `src/poly/resources/<name>.py`:
   `RESOURCE_CLASS_TO_NAME` and `PROJECTION_REGISTRY`. There is no other registration step.
 - `from_projection` is a classmethod that parses its own keys out of the raw projection dict.
 - `validate` should reject everything the platform would reject.
+- Import protobuf messages inside the method that builds them, not at module level, and put
+  names used only in annotations under `if TYPE_CHECKING:`. Copy `variable.py`.
 
 ## 3. Wire it in
 

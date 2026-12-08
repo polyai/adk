@@ -3,23 +3,24 @@
 Copyright PolyAI Limited
 """
 
+import functools
 import logging
 import os
 from dataclasses import dataclass
-from typing import ClassVar
-
-from google.protobuf.message import Message
+from typing import TYPE_CHECKING, ClassVar
 
 import poly.resources.resource_utils as utils
-from poly.handlers.protobuf.guardrails_pb2 import (
-    Guardrail,
-    GuardrailName,
-    Guardrails_CreateCustomGuardrail,
-    Guardrails_DeleteCustomGuardrail,
-    Guardrails_UpdateCustomGuardrail,
-    Guardrails_UpdateGuardrails,
-)
 from poly.resources.resource import MultiResourceYamlResource, ResourceMapping, register_resource
+
+if TYPE_CHECKING:
+    from google.protobuf.message import Message
+
+    from poly.handlers.protobuf.guardrails_pb2 import (
+        Guardrails_CreateCustomGuardrail,
+        Guardrails_DeleteCustomGuardrail,
+        Guardrails_UpdateCustomGuardrail,
+        Guardrails_UpdateGuardrails,
+    )
 
 GUARDRAILS_FILE = os.path.join("agent_settings", "guardrails.yaml")
 
@@ -53,14 +54,20 @@ def _guardrail_name_from_yaml(yaml_name: str) -> str:
     return f"{_GUARDRAIL_NAME_PREFIX}{yaml_name.upper()}"
 
 
-# The fixed catalog of real platform guardrails, as full GuardrailName enum
-# strings, excluding the GUARDRAIL_NAME_UNSPECIFIED sentinel. Computed once
-# here so every consumer agrees on what counts as a valid guardrail.
-_GUARDRAIL_CATALOG: tuple[str, ...] = tuple(
-    value.name
-    for value in GuardrailName.DESCRIPTOR.values
-    if value.name != "GUARDRAIL_NAME_UNSPECIFIED"
-)
+@functools.cache
+def _guardrail_catalog() -> tuple[str, ...]:
+    """The fixed catalog of real platform guardrails, as full GuardrailName enum strings.
+
+    Excludes the GUARDRAIL_NAME_UNSPECIFIED sentinel. Every consumer reads it from here
+    so they agree on what counts as a valid guardrail.
+    """
+    from poly.handlers.protobuf.guardrails_pb2 import GuardrailName
+
+    return tuple(
+        value.name
+        for value in GuardrailName.DESCRIPTOR.values
+        if value.name != "GUARDRAIL_NAME_UNSPECIFIED"
+    )
 
 
 class _GuardrailYamlResource(MultiResourceYamlResource):
@@ -120,7 +127,7 @@ class PlatformGuardrail(_GuardrailYamlResource):
         guardrails_map = guardrails_section.get("guardrails") or {}
 
         guardrails = {}
-        for proto_name in _GUARDRAIL_CATALOG:
+        for proto_name in _guardrail_catalog():
             short_proto_name = proto_name.removeprefix(_GUARDRAIL_NAME_PREFIX)
             entry = guardrails_map.get(short_proto_name, {})
             if not isinstance(entry, dict):
@@ -181,8 +188,8 @@ class PlatformGuardrail(_GuardrailYamlResource):
             )
 
         proto_name = _guardrail_name_from_yaml(self.name)
-        if proto_name not in _GUARDRAIL_CATALOG:
-            valid_names = sorted(_guardrail_name_to_yaml(n) for n in _GUARDRAIL_CATALOG)
+        if proto_name not in _guardrail_catalog():
+            valid_names = sorted(_guardrail_name_to_yaml(n) for n in _guardrail_catalog())
             raise ValueError(
                 f"Unrecognised platform guardrail '{self.name}'. "
                 f"Must be one of: {', '.join(valid_names)}"
@@ -197,7 +204,7 @@ class PlatformGuardrail(_GuardrailYamlResource):
         a real platform state.
         """
         present_names = {guardrail.name for guardrail in resources.values()}
-        catalog_names = {_guardrail_name_to_yaml(n) for n in _GUARDRAIL_CATALOG}
+        catalog_names = {_guardrail_name_to_yaml(n) for n in _guardrail_catalog()}
         missing = sorted(catalog_names - present_names)
         if missing:
             raise ValueError(
@@ -212,6 +219,8 @@ class PlatformGuardrail(_GuardrailYamlResource):
 
     def build_update_proto(self) -> Guardrails_UpdateGuardrails:
         """Create a proto for updating the resource."""
+        from poly.handlers.protobuf.guardrails_pb2 import Guardrail, Guardrails_UpdateGuardrails
+
         return Guardrails_UpdateGuardrails(
             guardrails=[Guardrail(name=_guardrail_name_from_yaml(self.name), enabled=self.enabled)]
         )
@@ -337,6 +346,8 @@ class CustomGuardrail(_GuardrailYamlResource):
 
     def build_create_proto(self) -> Guardrails_CreateCustomGuardrail:
         """Create a proto for creating the resource."""
+        from poly.handlers.protobuf.guardrails_pb2 import Guardrails_CreateCustomGuardrail
+
         references = utils.get_references_from_prompt(self.action, CUSTOM_GUARDRAIL_REFERENCES)
         return Guardrails_CreateCustomGuardrail(
             id=self.resource_id,
@@ -349,6 +360,8 @@ class CustomGuardrail(_GuardrailYamlResource):
 
     def build_update_proto(self) -> Guardrails_UpdateCustomGuardrail:
         """Create a proto for updating the resource."""
+        from poly.handlers.protobuf.guardrails_pb2 import Guardrails_UpdateCustomGuardrail
+
         references = utils.get_references_from_prompt(self.action, CUSTOM_GUARDRAIL_REFERENCES)
         return Guardrails_UpdateCustomGuardrail(
             id=self.resource_id,
@@ -361,6 +374,8 @@ class CustomGuardrail(_GuardrailYamlResource):
 
     def build_delete_proto(self) -> Guardrails_DeleteCustomGuardrail:
         """Create a proto for deleting the resource."""
+        from poly.handlers.protobuf.guardrails_pb2 import Guardrails_DeleteCustomGuardrail
+
         return Guardrails_DeleteCustomGuardrail(id=self.resource_id)
 
     @property

@@ -51,6 +51,10 @@ Report **blocking** issues first, then **nits**. Don't comment on what the ignor
 - Flags or terms that differ from sibling commands (`--json`, `--path`, `--force`, region names).
 - `--json` output that isn't one object with `"success"`, prints a list as a bare array
   instead of under a named key, or reports errors without `fail()` (`{"success": false, "error": ...}`).
+- A module-level import of protobuf messages (`handlers/protobuf/`, `google.protobuf`) or another
+  heavy library (`requests`, `rich`, `asyncio`). Import it inside the function that uses it, with
+  annotation-only names under `if TYPE_CHECKING:`.
+- A new or renamed command whose `COMMAND_REGISTRY` entry in `cli.py` is missing or out of date.
 - Tests in a new file or class when an existing one fits, or mocks deeper than the API boundary.
 - No manual QA notes for a new or changed command.
 

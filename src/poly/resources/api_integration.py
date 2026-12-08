@@ -10,28 +10,28 @@ import os
 import re
 import uuid
 from dataclasses import dataclass, field, replace
-from typing import ClassVar, Optional
+from typing import TYPE_CHECKING, ClassVar, Optional
 
 import poly.resources.resource_utils as utils
-from poly.handlers.protobuf import api_integrations_pb2
-from poly.handlers.protobuf.api_integrations_pb2 import (
-    ApiIntegration_Create,
-    ApiIntegration_Delete,
-    ApiIntegration_Update,
-    ApiIntegrationConfig_Update,
-    ApiIntegrationOperation_Create,
-    ApiIntegrationOperation_Delete,
-    ApiIntegrationOperation_Update,
-    Environments,
-    OperationHeaders,
-    OperationResponseSchemas,
-)
 from poly.resources.resource import (
     MultiResourceYamlResource,
     ResourceMapping,
     SubResource,
     register_resource,
 )
+
+if TYPE_CHECKING:
+    from poly.handlers.protobuf import api_integrations_pb2
+    from poly.handlers.protobuf.api_integrations_pb2 import (
+        ApiIntegration_Create,
+        ApiIntegration_Delete,
+        ApiIntegration_Update,
+        ApiIntegrationConfig_Update,
+        ApiIntegrationOperation_Create,
+        ApiIntegrationOperation_Delete,
+        ApiIntegrationOperation_Update,
+        Environments,
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -213,6 +213,8 @@ class ApiIntegrationConfig(SubResource):
         return {"base_url": self.base_url, "auth_type": self.auth_type}
 
     def to_proto(self) -> api_integrations_pb2.ApiIntegrationConfig:
+        from poly.handlers.protobuf import api_integrations_pb2
+
         return api_integrations_pb2.ApiIntegrationConfig(
             base_url=self.base_url,
             auth_type=self.auth_type,
@@ -235,6 +237,8 @@ class ApiIntegrationConfig(SubResource):
         self, integration_id: str, environment: str
     ) -> ApiIntegrationConfig_Update:
         """Build proto to update this config for one environment."""
+        from poly.handlers.protobuf.api_integrations_pb2 import ApiIntegrationConfig_Update
+
         return ApiIntegrationConfig_Update(
             id=integration_id,
             environment=environment,
@@ -280,6 +284,8 @@ class ApiIntegrationEnvironments:
         }
 
     def to_proto(self) -> Environments:
+        from poly.handlers.protobuf.api_integrations_pb2 import Environments
+
         return Environments(
             sandbox=self.sandbox.to_proto(),
             pre_release=self.pre_release.to_proto(),
@@ -501,6 +507,8 @@ class ApiIntegrationOperation(SubResource):
         return {key: _schema_text(schema) for key, schema in self.response_schemas.items()}
 
     def build_create_proto(self) -> ApiIntegrationOperation_Create:
+        from poly.handlers.protobuf.api_integrations_pb2 import ApiIntegrationOperation_Create
+
         proto = ApiIntegrationOperation_Create(
             id=self.resource_id or str(uuid.uuid4()),
             name=self.name,
@@ -526,6 +534,12 @@ class ApiIntegrationOperation(SubResource):
         # empty description or an empty schema clears what the platform holds, where an
         # unsent one keeps it. The source only travels with a schema; the platform refuses
         # a bare one.
+        from poly.handlers.protobuf.api_integrations_pb2 import (
+            ApiIntegrationOperation_Update,
+            OperationHeaders,
+            OperationResponseSchemas,
+        )
+
         proto = ApiIntegrationOperation_Update(
             id=self.resource_id,
             name=self.name,
@@ -548,6 +562,8 @@ class ApiIntegrationOperation(SubResource):
         return proto
 
     def build_delete_proto(self) -> ApiIntegrationOperation_Delete:
+        from poly.handlers.protobuf.api_integrations_pb2 import ApiIntegrationOperation_Delete
+
         return ApiIntegrationOperation_Delete(
             id=self.resource_id,
             integration_id=self.integration_id,
@@ -746,6 +762,8 @@ class ApiIntegration(MultiResourceYamlResource):
         return "update_api_integration"
 
     def build_create_proto(self) -> ApiIntegration_Create:
+        from poly.handlers.protobuf.api_integrations_pb2 import ApiIntegration_Create
+
         return ApiIntegration_Create(
             id=self.resource_id,
             name=self.name,
@@ -754,6 +772,8 @@ class ApiIntegration(MultiResourceYamlResource):
         )
 
     def build_update_proto(self) -> ApiIntegration_Update:
+        from poly.handlers.protobuf.api_integrations_pb2 import ApiIntegration_Update
+
         return ApiIntegration_Update(
             id=self.resource_id,
             name=self.name,
@@ -761,6 +781,8 @@ class ApiIntegration(MultiResourceYamlResource):
         )
 
     def build_delete_proto(self) -> ApiIntegration_Delete:
+        from poly.handlers.protobuf.api_integrations_pb2 import ApiIntegration_Delete
+
         return ApiIntegration_Delete(id=self.resource_id)
 
     def get_new_updated_deleted_subresources(

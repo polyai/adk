@@ -6,22 +6,24 @@ Copyright PolyAI Limited
 import logging
 import os
 from dataclasses import dataclass
-from typing import ClassVar
-
-from google.protobuf.message import Message
+from typing import TYPE_CHECKING, ClassVar
 
 import poly.resources.resource_utils as utils
-from poly.handlers.protobuf.languages_pb2 import (
-    Languages_AddLanguage,
-    Languages_DeleteLanguage,
-    Languages_UpdateDefaultLanguage,
-)
 from poly.resources.resource import (
     MultiResourceYamlResource,
     ResourceMapping,
     _parse_multi_resource_path,
     register_resource,
 )
+
+if TYPE_CHECKING:
+    from google.protobuf.message import Message
+
+    from poly.handlers.protobuf.languages_pb2 import (
+        Languages_AddLanguage,
+        Languages_DeleteLanguage,
+        Languages_UpdateDefaultLanguage,
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -106,6 +108,8 @@ class DefaultLanguage(MultiResourceYamlResource):
         return "languages_update_default_language"
 
     def build_update_proto(self) -> Languages_UpdateDefaultLanguage:
+        from poly.handlers.protobuf.languages_pb2 import Languages_UpdateDefaultLanguage
+
         return Languages_UpdateDefaultLanguage(language_code=self.name)
 
     def build_create_proto(self) -> Message:
@@ -235,9 +239,13 @@ class AdditionalLanguage(MultiResourceYamlResource):
         return "languages_delete_language"
 
     def build_create_proto(self) -> Languages_AddLanguage:
+        from poly.handlers.protobuf.languages_pb2 import Languages_AddLanguage
+
         return Languages_AddLanguage(code=self.name)
 
     def build_delete_proto(self) -> Languages_DeleteLanguage:
+        from poly.handlers.protobuf.languages_pb2 import Languages_DeleteLanguage
+
         return Languages_DeleteLanguage(code=self.name)
 
     def build_update_proto(self) -> Message:

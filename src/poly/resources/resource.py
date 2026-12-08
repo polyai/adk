@@ -7,11 +7,12 @@ import os
 import threading
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field, fields
-from typing import ClassVar, Optional, TypeAlias
-
-from google.protobuf.message import Message
+from typing import TYPE_CHECKING, ClassVar, Optional, TypeAlias
 
 import poly.resources.resource_utils as utils
+
+if TYPE_CHECKING:
+    from google.protobuf.message import Message
 
 
 @dataclass

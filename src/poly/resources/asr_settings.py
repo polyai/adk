@@ -9,18 +9,6 @@ from dataclasses import dataclass
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, Optional, Union
 
-from google.protobuf.message import Message
-
-from poly.handlers.protobuf.asr_pb2 import Asr
-from poly.handlers.protobuf.channels_pb2 import (
-    VADConfig,
-    VoiceChannel_ResetAsrConfig,
-    VoiceChannel_ResetBargeInConfig,
-    VoiceChannel_ResetVadConfig,
-    VoiceChannel_UpdateAsrConfig,
-    VoiceChannel_UpdateBargeInConfig,
-    VoiceChannel_UpdateVadConfig,
-)
 from poly.library import (
     Library,
     asr_reference_from_name,
@@ -30,6 +18,16 @@ from poly.library import (
 from poly.resources.resource import ResourceMapping, SubResource, YamlResource, register_resource
 
 if TYPE_CHECKING:
+    from google.protobuf.message import Message
+
+    from poly.handlers.protobuf.channels_pb2 import (
+        VoiceChannel_ResetAsrConfig,
+        VoiceChannel_ResetBargeInConfig,
+        VoiceChannel_ResetVadConfig,
+        VoiceChannel_UpdateAsrConfig,
+        VoiceChannel_UpdateBargeInConfig,
+        VoiceChannel_UpdateVadConfig,
+    )
     from poly.resources.channel_settings import VoiceLLMSettings
 
 logger = logging.getLogger(__name__)
@@ -84,6 +82,9 @@ class ASRModelConfig(SubResource):
         return "voice_channel_reset_asr_config"
 
     def build_update_proto(self) -> VoiceChannel_UpdateAsrConfig:
+        from poly.handlers.protobuf.asr_pb2 import Asr
+        from poly.handlers.protobuf.channels_pb2 import VoiceChannel_UpdateAsrConfig
+
         if self.asr_model.name:
             raise ValueError(
                 f"Unknown ASR model '{self.asr_model.name}'. "
@@ -94,6 +95,8 @@ class ASRModelConfig(SubResource):
         )
 
     def build_delete_proto(self) -> VoiceChannel_ResetAsrConfig:
+        from poly.handlers.protobuf.channels_pb2 import VoiceChannel_ResetAsrConfig
+
         return VoiceChannel_ResetAsrConfig()
 
     def build_create_proto(self) -> None:
@@ -144,11 +147,15 @@ class VoiceVadConfig(SubResource):
         return "voice_channel_reset_vad_config"
 
     def build_update_proto(self) -> VoiceChannel_UpdateVadConfig:
+        from poly.handlers.protobuf.channels_pb2 import VADConfig, VoiceChannel_UpdateVadConfig
+
         return VoiceChannel_UpdateVadConfig(
             vad_config=VADConfig(speech_end_window_seconds=self.speech_end_delay_ms / 1000)
         )
 
     def build_delete_proto(self) -> VoiceChannel_ResetVadConfig:
+        from poly.handlers.protobuf.channels_pb2 import VoiceChannel_ResetVadConfig
+
         return VoiceChannel_ResetVadConfig()
 
     def build_create_proto(self) -> None:
@@ -180,6 +187,8 @@ class VoiceBargeInConfig(SubResource):
         return "voice_channel_reset_barge_in_config"
 
     def build_update_proto(self) -> VoiceChannel_UpdateBargeInConfig:
+        from poly.handlers.protobuf.channels_pb2 import VoiceChannel_UpdateBargeInConfig
+
         return VoiceChannel_UpdateBargeInConfig(
             enabled=self.barge_in.enabled,
             allowed_first_turn=self.barge_in.allow_on_first_turn,
@@ -187,6 +196,8 @@ class VoiceBargeInConfig(SubResource):
         )
 
     def build_delete_proto(self) -> VoiceChannel_ResetBargeInConfig:
+        from poly.handlers.protobuf.channels_pb2 import VoiceChannel_ResetBargeInConfig
+
         if self.barge_in is None:
             raise NotImplementedError(
                 "barge_in can't be removed from voice/speech_recognition/asr_settings.yaml. "

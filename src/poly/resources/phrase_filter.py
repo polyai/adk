@@ -6,17 +6,18 @@ Copyright PolyAI Limited
 import logging
 import os
 from dataclasses import dataclass
-from typing import ClassVar, Optional
+from typing import TYPE_CHECKING, ClassVar, Optional
 
 import poly.resources.resource_utils as utils
-from poly.handlers.protobuf.stop_keywords_pb2 import (
-    StopKeyword_Create,
-    StopKeyword_Delete,
-    StopKeyword_Update,
-    StopKeywordReferences,
-)
 from poly.resources.function import Function
 from poly.resources.resource import MultiResourceYamlResource, ResourceMapping, register_resource
+
+if TYPE_CHECKING:
+    from poly.handlers.protobuf.stop_keywords_pb2 import (
+        StopKeyword_Create,
+        StopKeyword_Delete,
+        StopKeyword_Update,
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -171,6 +172,11 @@ class PhraseFilter(MultiResourceYamlResource):
         return "stop_keywords_update"
 
     def build_create_proto(self) -> StopKeyword_Create:
+        from poly.handlers.protobuf.stop_keywords_pb2 import (
+            StopKeyword_Create,
+            StopKeywordReferences,
+        )
+
         return StopKeyword_Create(
             id=self.resource_id,
             title=self.name,
@@ -184,6 +190,11 @@ class PhraseFilter(MultiResourceYamlResource):
         )
 
     def build_update_proto(self) -> StopKeyword_Update:
+        from poly.handlers.protobuf.stop_keywords_pb2 import (
+            StopKeyword_Update,
+            StopKeywordReferences,
+        )
+
         return StopKeyword_Update(
             id=self.resource_id,
             title=self.name,
@@ -197,6 +208,8 @@ class PhraseFilter(MultiResourceYamlResource):
         )
 
     def build_delete_proto(self) -> StopKeyword_Delete:
+        from poly.handlers.protobuf.stop_keywords_pb2 import StopKeyword_Delete
+
         return StopKeyword_Delete(
             id=self.resource_id,
         )

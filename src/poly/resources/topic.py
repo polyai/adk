@@ -8,17 +8,17 @@ import os
 import re
 from dataclasses import dataclass, field
 from functools import cached_property
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 import poly.resources.resource_utils as utils
-from poly.handlers.protobuf.knowledge_base_pb2 import (
-    ExampleQueries,
-    KnowledgeBase_CreateTopic,
-    KnowledgeBase_DeleteTopic,
-    KnowledgeBase_SetTopicTags,
-    KnowledgeBase_UpdateTopic,
-)
 from poly.resources.resource import ResourceMapping, SubResource, YamlResource, register_resource
+
+if TYPE_CHECKING:
+    from poly.handlers.protobuf.knowledge_base_pb2 import (
+        KnowledgeBase_CreateTopic,
+        KnowledgeBase_SetTopicTags,
+        KnowledgeBase_UpdateTopic,
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +55,8 @@ class TopicTags(SubResource):
 
     def build_update_proto(self) -> KnowledgeBase_SetTopicTags:
         """Create a proto for setting the tags."""
+        from poly.handlers.protobuf.knowledge_base_pb2 import KnowledgeBase_SetTopicTags
+
         return KnowledgeBase_SetTopicTags(id=self.resource_id, tags=list(self.tags))
 
     def build_create_proto(self) -> None:
@@ -247,6 +249,11 @@ class Topic(YamlResource):
     def build_update_proto(self) -> KnowledgeBase_UpdateTopic:
         """Create a proto for updating the resource."""
         # Compute references to other resources
+        from poly.handlers.protobuf.knowledge_base_pb2 import (
+            ExampleQueries,
+            KnowledgeBase_UpdateTopic,
+        )
+
         references = utils.get_references_from_prompt(self.actions + self.content, TOPIC_REFERENCES)
 
         return KnowledgeBase_UpdateTopic(
@@ -262,6 +269,8 @@ class Topic(YamlResource):
     def build_delete_proto(self):
         """Create a proto for deleting the resource."""
 
+        from poly.handlers.protobuf.knowledge_base_pb2 import KnowledgeBase_DeleteTopic
+
         return KnowledgeBase_DeleteTopic(
             id=self.resource_id,
         )
@@ -269,6 +278,11 @@ class Topic(YamlResource):
     def build_create_proto(self) -> KnowledgeBase_CreateTopic:
         """Create a proto for creating the resource."""
         # Compute references to other resources
+        from poly.handlers.protobuf.knowledge_base_pb2 import (
+            ExampleQueries,
+            KnowledgeBase_CreateTopic,
+        )
+
         references = utils.get_references_from_prompt(self.actions + self.content, TOPIC_REFERENCES)
 
         return KnowledgeBase_CreateTopic(

@@ -10,45 +10,38 @@ import os
 import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
-from typing import Any, Optional
-
-from google.protobuf.struct_pb2 import Struct, Value
+from typing import TYPE_CHECKING, Any, Optional
 
 import poly.resources.resource_utils as utils
-from poly.handlers.protobuf.testing_pb2 import (
-    ApiResponse as ApiResponseProto,
-)
-from poly.handlers.protobuf.testing_pb2 import (
-    ApiResponseRule as ApiResponseRuleProto,
-)
 
 # import uuid
-from poly.handlers.protobuf.testing_pb2 import (
-    Create_TestCase,
-    Delete_TestCase,
-    DeleteTestCaseApiOperationMock,
-    PromptAssertion,
-    SetTestCaseAgentMemory,
-    SetTestCaseAssertions,
-    SetTestCaseIntegrationAttributes,
-    SetTestCaseSipHeaders,
-    SetTestCaseTags,
-    Update_TestCase,
-    UpdateTestCaseApiOperationMock,
-)
-from poly.handlers.protobuf.testing_pb2 import (
-    FunctionCallAssertion as FunctionCallAssertionProto,
-)
-from poly.handlers.protobuf.testing_pb2 import (
-    FunctionCallAssertionArgument as FunctionCallAssertionArgumentProto,
-)
-from poly.handlers.protobuf.testing_pb2 import (
-    TestCaseAssertion as TestCaseAssertionProto,
-)
 from poly.resources.api_integration import ApiIntegration
 from poly.resources.languages import AdditionalLanguage, DefaultLanguage
 from poly.resources.resource import ResourceMapping, SubResource, YamlResource, register_resource
 from poly.resources.variant_attributes import Variant
+
+if TYPE_CHECKING:
+    from poly.handlers.protobuf.testing_pb2 import ApiResponse as ApiResponseProto
+    from poly.handlers.protobuf.testing_pb2 import ApiResponseRule as ApiResponseRuleProto
+    from poly.handlers.protobuf.testing_pb2 import (
+        Create_TestCase,
+        Delete_TestCase,
+        DeleteTestCaseApiOperationMock,
+        SetTestCaseAgentMemory,
+        SetTestCaseAssertions,
+        SetTestCaseIntegrationAttributes,
+        SetTestCaseSipHeaders,
+        SetTestCaseTags,
+        Update_TestCase,
+        UpdateTestCaseApiOperationMock,
+    )
+    from poly.handlers.protobuf.testing_pb2 import (
+        FunctionCallAssertion as FunctionCallAssertionProto,
+    )
+    from poly.handlers.protobuf.testing_pb2 import (
+        FunctionCallAssertionArgument as FunctionCallAssertionArgumentProto,
+    )
+    from poly.handlers.protobuf.testing_pb2 import TestCaseAssertion as TestCaseAssertionProto
 
 logger = logging.getLogger(__name__)
 
@@ -160,6 +153,10 @@ class FunctionCallArgumentAssertion:
         }
 
     def to_proto(self) -> FunctionCallAssertionArgumentProto:
+        from poly.handlers.protobuf.testing_pb2 import (
+            FunctionCallAssertionArgument as FunctionCallAssertionArgumentProto,
+        )
+
         return FunctionCallAssertionArgumentProto(
             value_type=self.value_type,
             assertion_type=self.assertion_type,
@@ -199,6 +196,10 @@ class FunctionCallAssertion:
         return output
 
     def to_proto(self) -> FunctionCallAssertionProto:
+        from poly.handlers.protobuf.testing_pb2 import (
+            FunctionCallAssertion as FunctionCallAssertionProto,
+        )
+
         return FunctionCallAssertionProto(
             name=self.name,
             arguments={arg.parameter_name: arg.to_proto() for arg in self.arguments},
@@ -253,6 +254,9 @@ class TestCaseAssertion(SubResource):
         return "set_test_case_assertions"
 
     def _build_assertions_proto(self) -> list[TestCaseAssertionProto]:
+        from poly.handlers.protobuf.testing_pb2 import PromptAssertion
+        from poly.handlers.protobuf.testing_pb2 import TestCaseAssertion as TestCaseAssertionProto
+
         assertions = []
         for prompt in self.prompts:
             assertions.append(TestCaseAssertionProto(prompt=PromptAssertion(value=prompt)))
@@ -261,6 +265,8 @@ class TestCaseAssertion(SubResource):
         return assertions
 
     def build_update_proto(self) -> SetTestCaseAssertions:
+        from poly.handlers.protobuf.testing_pb2 import SetTestCaseAssertions
+
         return SetTestCaseAssertions(
             id=self.resource_id,
             assertions=self._build_assertions_proto(),
@@ -290,6 +296,8 @@ class TestCaseTags(SubResource):
         return "set_test_case_tags"
 
     def build_update_proto(self) -> SetTestCaseTags:
+        from poly.handlers.protobuf.testing_pb2 import SetTestCaseTags
+
         return SetTestCaseTags(
             id=self.resource_id,
             tags=self.tags,
@@ -335,6 +343,8 @@ class TestCaseSipHeaders(SubResource):
         return "set_test_case_sip_headers"
 
     def build_update_proto(self) -> SetTestCaseSipHeaders:
+        from poly.handlers.protobuf.testing_pb2 import SetTestCaseSipHeaders
+
         return SetTestCaseSipHeaders(
             id=self.resource_id,
             # map<string, string> on the wire: a header value is always text,
@@ -425,6 +435,10 @@ class TestCaseIntegrationAttributes(SubResource):
         # google.protobuf.Struct, not a string map: values keep their JSON type
         # through to conv.integration_attributes, so a flow branching on
         # `retry_count > 2` sees a number rather than "2".
+        from google.protobuf.struct_pb2 import Struct
+
+        from poly.handlers.protobuf.testing_pb2 import SetTestCaseIntegrationAttributes
+
         attributes = Struct()
         attributes.update(self.attributes)
         return SetTestCaseIntegrationAttributes(
@@ -463,6 +477,8 @@ class TestCaseAgentMemory(SubResource):
         return None if self.memory is None else _normalise_attribute(self.memory)
 
     def build_update_proto(self) -> SetTestCaseAgentMemory:
+        from poly.handlers.protobuf.testing_pb2 import SetTestCaseAgentMemory
+
         proto = SetTestCaseAgentMemory(id=self.resource_id)
         if self.memory is not None:
             # SetInParent marks the field present even for `{}`; an unset field clears the mock.
@@ -546,6 +562,10 @@ class ApiResponse:
         return response
 
     def to_proto(self) -> ApiResponseProto:
+        from google.protobuf.struct_pb2 import Value
+
+        from poly.handlers.protobuf.testing_pb2 import ApiResponse as ApiResponseProto
+
         kwargs: dict[str, Any] = {
             "status": self.status,
             "headers": {str(key): _header_value(value) for key, value in self.headers.items()},
@@ -600,6 +620,8 @@ class ApiResponseRule:
         return response
 
     def to_proto(self) -> ApiResponseRuleProto:
+        from poly.handlers.protobuf.testing_pb2 import ApiResponseRule as ApiResponseRuleProto
+
         kwargs: dict[str, Any] = {"respond": self.respond.to_proto()}
         if self.repeat is not None:
             kwargs["repeat"] = self.repeat
@@ -776,6 +798,8 @@ class TestCaseApiOperationMock(SubResource):
         return "test_case_api_operation_mock"
 
     def build_update_proto(self) -> UpdateTestCaseApiOperationMock:
+        from poly.handlers.protobuf.testing_pb2 import UpdateTestCaseApiOperationMock
+
         return UpdateTestCaseApiOperationMock(
             id=self.test_case_id,
             integration_name=self.integration_name,
@@ -784,6 +808,8 @@ class TestCaseApiOperationMock(SubResource):
         )
 
     def build_delete_proto(self) -> DeleteTestCaseApiOperationMock:
+        from poly.handlers.protobuf.testing_pb2 import DeleteTestCaseApiOperationMock
+
         return DeleteTestCaseApiOperationMock(
             id=self.test_case_id,
             integration_name=self.integration_name,
@@ -1351,6 +1377,8 @@ class TestCase(YamlResource):
         return "test_case"
 
     def build_create_proto(self) -> Create_TestCase:
+        from poly.handlers.protobuf.testing_pb2 import Create_TestCase
+
         return Create_TestCase(
             id=self.resource_id,
             name=self.name,
@@ -1365,6 +1393,8 @@ class TestCase(YamlResource):
         )
 
     def build_update_proto(self) -> Update_TestCase:
+        from poly.handlers.protobuf.testing_pb2 import Update_TestCase
+
         return Update_TestCase(
             id=self.resource_id,
             name=self.name,
@@ -1379,4 +1409,6 @@ class TestCase(YamlResource):
         )
 
     def build_delete_proto(self) -> Delete_TestCase:
+        from poly.handlers.protobuf.testing_pb2 import Delete_TestCase
+
         return Delete_TestCase(id=self.resource_id)

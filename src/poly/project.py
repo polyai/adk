@@ -20,10 +20,8 @@ from enum import Enum
 from functools import cached_property
 from http import HTTPStatus
 from pathlib import PurePath
-from typing import Any, Optional, TypeAlias
+from typing import TYPE_CHECKING, Any, Optional, TypeAlias
 from zoneinfo import ZoneInfo
-
-from google.protobuf.message import Message
 
 import poly.resources.resource_utils as resource_utils
 import poly.utils as utils
@@ -97,6 +95,9 @@ from poly.utils import prepush
 from poly.utils.commands import queue_set_default_commands
 from poly.utils.locked_file import open_locked, read_locked
 from poly.version import __version__ as ADK_VERSION
+
+if TYPE_CHECKING:
+    from google.protobuf.message import Message
 
 logger = logging.getLogger(__name__)
 

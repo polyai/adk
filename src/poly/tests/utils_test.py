@@ -1399,6 +1399,31 @@ class MemoForMappingsTests(unittest.TestCase):
 
         self.assertEqual(len(calls), 2)
 
+    def test_switching_between_two_lists_keeps_both_tables(self):
+        """Alternating between two lists, as a pull does, builds each table once."""
+        original = [self._variant("v1", "one")]
+        incoming = [self._variant("v2", "two")]
+        calls, build = self._counting_build()
+
+        for _ in range(3):
+            resource_utils.memo_for_mappings(original, "key", build)
+            resource_utils.memo_for_mappings(incoming, "key", build)
+
+        self.assertEqual(len(calls), 2)
+
+    def test_only_the_most_recent_lists_are_kept(self):
+        """A list's tables are dropped once enough newer lists have been passed."""
+        first = [self._variant("v0", "zero")]
+        calls, build = self._counting_build()
+
+        resource_utils.memo_for_mappings(first, "key", build)
+        newer = [[self._variant(f"v{i}", "x")] for i in range(resource_utils._MAPPINGS_MEMO_SIZE)]
+        for mappings in newer:
+            resource_utils.memo_for_mappings(mappings, "key", build)
+        resource_utils.memo_for_mappings(first, "key", build)
+
+        self.assertEqual(len(calls), resource_utils._MAPPINGS_MEMO_SIZE + 2)
+
     def test_empty_mappings_are_never_cached(self):
         """An empty or missing list builds on every call."""
         for mappings in ([], None):

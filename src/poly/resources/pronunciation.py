@@ -7,20 +7,22 @@ import logging
 import os
 from dataclasses import dataclass
 from difflib import SequenceMatcher
-from typing import ClassVar, Optional
+from typing import TYPE_CHECKING, ClassVar, Optional
 
 import poly.resources.resource_utils as utils
-from poly.handlers.protobuf.pronunciations_pb2 import (
-    Pronunciations_CreatePronunciation,
-    Pronunciations_DeletePronunciation,
-    Pronunciations_UpdatePronunciation,
-)
 from poly.resources.resource import (
     MultiResourceYamlResource,
     ResourceMapping,
     _parse_multi_resource_path,
     register_resource,
 )
+
+if TYPE_CHECKING:
+    from poly.handlers.protobuf.pronunciations_pb2 import (
+        Pronunciations_CreatePronunciation,
+        Pronunciations_DeletePronunciation,
+        Pronunciations_UpdatePronunciation,
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -239,6 +241,8 @@ class Pronunciation(MultiResourceYamlResource):
         return "pronunciations_update_pronunciation"
 
     def build_create_proto(self) -> Pronunciations_CreatePronunciation:
+        from poly.handlers.protobuf.pronunciations_pb2 import Pronunciations_CreatePronunciation
+
         return Pronunciations_CreatePronunciation(
             id=self.resource_id,
             regex=self.regex,
@@ -251,6 +255,8 @@ class Pronunciation(MultiResourceYamlResource):
         )
 
     def build_update_proto(self) -> Pronunciations_UpdatePronunciation:
+        from poly.handlers.protobuf.pronunciations_pb2 import Pronunciations_UpdatePronunciation
+
         return Pronunciations_UpdatePronunciation(
             id=self.resource_id,
             regex=self.regex,
@@ -263,6 +269,8 @@ class Pronunciation(MultiResourceYamlResource):
         )
 
     def build_delete_proto(self) -> Pronunciations_DeletePronunciation:
+        from poly.handlers.protobuf.pronunciations_pb2 import Pronunciations_DeletePronunciation
+
         return Pronunciations_DeletePronunciation(
             id=self.resource_id,
         )

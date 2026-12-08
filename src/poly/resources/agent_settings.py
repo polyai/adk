@@ -7,20 +7,19 @@ import logging
 import os
 from dataclasses import dataclass
 from functools import cached_property
-
-from google.protobuf.message import Message
+from typing import TYPE_CHECKING
 
 import poly.resources.resource_utils as utils
-from poly.handlers.protobuf.agent_settings_pb2 import (
-    Persona_UpdatePersona,
-    PersonaReferences,
-    Rules_UpdateRules,
-)
 from poly.resources.resource import (
     Resource,
     ResourceMapping,
     register_resource,
 )
+
+if TYPE_CHECKING:
+    from google.protobuf.message import Message
+
+    from poly.handlers.protobuf.agent_settings_pb2 import Persona_UpdatePersona, Rules_UpdateRules
 
 logger = logging.getLogger(__name__)
 
@@ -125,6 +124,11 @@ class SettingsPersona(Resource):
         references travel in the content and are not tracked. Personality and
         role behaved the same way before the persona replaced them.
         """
+
+        from poly.handlers.protobuf.agent_settings_pb2 import (
+            Persona_UpdatePersona,
+            PersonaReferences,
+        )
 
         references = utils.get_references_from_prompt(self.content, ALLOWED_PERSONA_REFERENCES)
 
@@ -243,6 +247,8 @@ class SettingsRules(Resource):
 
     def build_update_proto(self) -> Rules_UpdateRules:
         """Create a proto for updating the resource."""
+
+        from poly.handlers.protobuf.agent_settings_pb2 import Rules_UpdateRules
 
         references = utils.get_references_from_prompt(self.behaviour, ALLOWED_BEHAVIOUR_REFERENCES)
 

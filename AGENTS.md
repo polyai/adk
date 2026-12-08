@@ -50,7 +50,7 @@ user interaction        logic and validation                 API facade         
 
 | Path | What belongs there |
 |---|---|
-| `src/poly/cli.py` | Thin dispatcher that registers command classes. No logic. |
+| `src/poly/cli.py` | Thin dispatcher. `COMMAND_REGISTRY` lists every command, and only the invoked command's module is imported. No logic. |
 | `src/poly/cli_commands/` | One module per command family. See `src/poly/cli_commands/AGENTS.md`. |
 | `src/poly/project.py` | `AgentStudioProject`: everything a command needs, scoped to one local project. |
 | `src/poly/resources/` | One module per resource type that appears in the project projection. See `src/poly/resources/AGENTS.md`. |
@@ -85,6 +85,11 @@ Generated, never edit by hand: `src/poly/handlers/protobuf/` and `src/poly/types
   (`handlers/platform_api.py`) for platform API failures. User output goes through
   `output/console.py` or `json_print` in the CLI layer, diagnostics through
   `logging.getLogger(__name__)`, and never a bare `print`.
+- **Keep startup imports light.** Every command pays for what its modules import at load time.
+  Import protobuf messages (`handlers/protobuf/`, `google.protobuf`) inside the function that
+  builds or reads them, and put names used only in annotations under `if TYPE_CHECKING:`. The
+  same goes for other heavy libraries (`requests`, `rich`, `asyncio`). `StartupImportsTest` in
+  `cli_test.py` fails if one is imported at load time.
 - **Comments explain why, briefly.** No narration of the change, and no stray files (scratch
   scripts, `BUILD.bazel`, editor settings) in the diff.
 

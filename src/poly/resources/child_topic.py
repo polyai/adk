@@ -13,16 +13,18 @@ Copyright PolyAI Limited
 import os
 from dataclasses import dataclass
 from functools import cached_property
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 import poly.resources.resource_utils as utils
-from poly.handlers.protobuf.knowledge_base_pb2 import (
-    KnowledgeBase_CreateTopic,
-    KnowledgeBase_UpdateTopic,
-)
 from poly.resources.resource import ResourceMapping, register_resource
 from poly.resources.topic import Topic
 from poly.resources.variant_attributes import Variant
+
+if TYPE_CHECKING:
+    from poly.handlers.protobuf.knowledge_base_pb2 import (
+        KnowledgeBase_CreateTopic,
+        KnowledgeBase_UpdateTopic,
+    )
 
 CHILD_TOPICS_DIR = "child_topics"
 

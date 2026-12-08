@@ -9,24 +9,24 @@ import math
 import os
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, ClassVar
-
-from google.protobuf.struct_pb2 import Struct
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import poly.resources.resource_utils as utils
-from poly.handlers.protobuf.variant_pb2 import (
-    AttributeType,
-    AttributeValues,
-    EnumConfig,
-    Variant_CreateAttribute,
-    Variant_CreateVariant,
-    Variant_DeleteAttribute,
-    Variant_DeleteVariant,
-    Variant_UpdateAttribute,
-    Variant_UpdateVariant,
-    VariantValues,
-)
 from poly.resources.resource import MultiResourceYamlResource, ResourceMapping, register_resource
+
+if TYPE_CHECKING:
+    from google.protobuf.struct_pb2 import Struct
+
+    from poly.handlers.protobuf.variant_pb2 import (
+        AttributeType,
+        Variant_CreateAttribute,
+        Variant_CreateVariant,
+        Variant_DeleteAttribute,
+        Variant_DeleteVariant,
+        Variant_UpdateAttribute,
+        Variant_UpdateVariant,
+        VariantValues,
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -124,6 +124,8 @@ def stringify_attribute_value(value: Any) -> str:
 
 def _build_struct(values: dict[str, Any]) -> Struct:
     """Build a protobuf Struct from native Python values, preserving nulls."""
+    from google.protobuf.struct_pb2 import Struct
+
     struct = Struct()
     struct.update(values)
     return struct
@@ -304,18 +306,24 @@ class Variant(MultiResourceYamlResource):
         return "variant_update_variant"
 
     def build_update_proto(self) -> Variant_UpdateVariant:
+        from poly.handlers.protobuf.variant_pb2 import Variant_UpdateVariant
+
         return Variant_UpdateVariant(
             id=self.resource_id,
             name=self.name,
         )
 
     def build_delete_proto(self) -> Variant_DeleteVariant:
+        from poly.handlers.protobuf.variant_pb2 import Variant_DeleteVariant
+
         return Variant_DeleteVariant(
             id=self.resource_id,
         )
 
     def build_create_proto(self) -> Variant_CreateVariant:
         # Every attribute needs an entry; a typed one can't hold "", so it seeds null.
+        from poly.handlers.protobuf.variant_pb2 import AttributeValues, Variant_CreateVariant
+
         typed_seeds = {
             attribute_id: value
             for attribute_id, value in self.attribute_values.items()
@@ -572,6 +580,8 @@ class VariantAttribute(MultiResourceYamlResource):
 
     def build_type_proto(self) -> AttributeType:
         """Build the declared type, with its config for the kinds that have one."""
+        from poly.handlers.protobuf.variant_pb2 import AttributeType, EnumConfig
+
         if self.kind == AttributeKind.ENUM:
             return AttributeType(
                 kind=ATTRIBUTE_KIND_TO_PROTO_INT[self.kind],
@@ -584,6 +594,8 @@ class VariantAttribute(MultiResourceYamlResource):
 
         STRING writes only the string map; `typed_values` would add nothing.
         """
+        from poly.handlers.protobuf.variant_pb2 import VariantValues
+
         values = {
             variant_id: stringify_attribute_value(value)
             for variant_id, value in self.mappings.items()
@@ -593,6 +605,8 @@ class VariantAttribute(MultiResourceYamlResource):
         return VariantValues(values=values, typed_values=_build_struct(dict(self.mappings)))
 
     def build_update_proto(self) -> Variant_UpdateAttribute:
+        from poly.handlers.protobuf.variant_pb2 import Variant_UpdateAttribute
+
         return Variant_UpdateAttribute(
             id=self.resource_id,
             name=self.name,
@@ -601,11 +615,15 @@ class VariantAttribute(MultiResourceYamlResource):
         )
 
     def build_delete_proto(self) -> Variant_DeleteAttribute:
+        from poly.handlers.protobuf.variant_pb2 import Variant_DeleteAttribute
+
         return Variant_DeleteAttribute(
             id=self.resource_id,
         )
 
     def build_create_proto(self) -> Variant_CreateAttribute:
+        from poly.handlers.protobuf.variant_pb2 import Variant_CreateAttribute
+
         return Variant_CreateAttribute(
             id=self.resource_id,
             name=self.name,

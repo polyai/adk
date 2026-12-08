@@ -10,15 +10,18 @@ Copyright PolyAI Limited
 import logging
 import os
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import poly.resources.resource_utils as utils
-from poly.handlers.protobuf.variables_pb2 import (
-    Variable_Create,
-    Variable_Delete,
-    Variable_Update,
-)
 from poly.resources.function import Function
 from poly.resources.resource import Resource, ResourceMapping, register_resource
+
+if TYPE_CHECKING:
+    from poly.handlers.protobuf.variables_pb2 import (
+        Variable_Create,
+        Variable_Delete,
+        Variable_Update,
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -128,12 +131,16 @@ class Variable(Resource):
         return "variable_update"
 
     def build_create_proto(self) -> Variable_Create:
+        from poly.handlers.protobuf.variables_pb2 import Variable_Create
+
         return Variable_Create(
             id=self.resource_id,
             name=self.name,
         )
 
     def build_update_proto(self) -> Variable_Update:
+        from poly.handlers.protobuf.variables_pb2 import Variable_Update
+
         return Variable_Update(
             id=self.resource_id,
             name=self.name,
@@ -141,6 +148,8 @@ class Variable(Resource):
         )
 
     def build_delete_proto(self) -> Variable_Delete:
+        from poly.handlers.protobuf.variables_pb2 import Variable_Delete
+
         return Variable_Delete(id=self.resource_id)
 
     @property

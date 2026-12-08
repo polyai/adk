@@ -8,26 +8,15 @@ import os
 import re
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import ClassVar
-
-from google.protobuf.message import Message
+from typing import TYPE_CHECKING, ClassVar
 
 import poly.resources.resource_utils as utils
-from poly.handlers.protobuf.entities_pb2 import (
-    AddressConfig,
-    AlphanumericConfig,
-    DateConfig,
-    Entity_Create,
-    Entity_Delete,
-    Entity_Update,
-    FreeTextConfig,
-    MultipleOptionsConfig,
-    NameConfig,
-    NumberConfig,
-    PhoneNumberConfig,
-    TimeConfig,
-)
 from poly.resources.resource import MultiResourceYamlResource, ResourceMapping, register_resource
+
+if TYPE_CHECKING:
+    from google.protobuf.message import Message
+
+    from poly.handlers.protobuf.entities_pb2 import Entity_Create, Entity_Update
 
 logger = logging.getLogger(__name__)
 
@@ -231,6 +220,8 @@ class Entity(MultiResourceYamlResource):
     def build_update_proto(self) -> Entity_Update:
         """Create a proto for updating the resource."""
         # Compute references in other resources
+        from poly.handlers.protobuf.entities_pb2 import Entity_Update
+
         return Entity_Update(
             id=self.resource_id,
             name=self.name,
@@ -241,12 +232,16 @@ class Entity(MultiResourceYamlResource):
 
     def build_delete_proto(self):
         """Create a proto for deleting the resource."""
+        from poly.handlers.protobuf.entities_pb2 import Entity_Delete
+
         return Entity_Delete(
             id=self.resource_id,
         )
 
     def build_create_proto(self) -> Entity_Create:
         """Create a proto for creating the resource."""
+        from poly.handlers.protobuf.entities_pb2 import Entity_Create
+
         return Entity_Create(
             id=self.resource_id,
             name=self.name,
@@ -258,6 +253,18 @@ class Entity(MultiResourceYamlResource):
 
     def _build_config_proto(self) -> dict[str, Message]:
         """Build the config proto based on entity type and config."""
+        from poly.handlers.protobuf.entities_pb2 import (
+            AddressConfig,
+            AlphanumericConfig,
+            DateConfig,
+            FreeTextConfig,
+            MultipleOptionsConfig,
+            NameConfig,
+            NumberConfig,
+            PhoneNumberConfig,
+            TimeConfig,
+        )
+
         if self.entity_type == EntityType.NUMERIC:
             return {
                 "numeric": NumberConfig(

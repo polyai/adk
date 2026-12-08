@@ -7,27 +7,9 @@ import logging
 import os
 from dataclasses import dataclass, field
 from functools import cached_property
-from typing import ClassVar, Optional
+from typing import TYPE_CHECKING, ClassVar, Optional
 
 import poly.resources.resource_utils as utils
-from poly.handlers.protobuf.agent_settings_pb2 import (
-    DisclaimerMessage_UpdateDisclaimerMessage,
-    Greeting_UpdateGreeting,
-)
-from poly.handlers.protobuf.channels_pb2 import (
-    AmbienceSettings,
-    Channel_UpdateGreeting,
-    Channel_UpdateLLMSettings,
-    Channel_UpdateStylePrompt,
-    ChannelType,
-    FillerUtterances,
-    StylePrompt_UpdateStylePrompt,
-    VoiceChannel_ResetSilenceFillerUtterances,
-    VoiceChannel_UpdateAmbience,
-    VoiceChannel_UpdateDisclaimer,
-    VoiceChannel_UpdateSilenceFillerUtterances,
-)
-from poly.handlers.protobuf.llm_settings_pb2 import LLMSettings_UpdateLLMSettings
 from poly.library import (
     Library,
     llm_reference_from_name,
@@ -39,6 +21,17 @@ from poly.resources.resource import (
     ResourceMapping,
     register_resource,
 )
+
+if TYPE_CHECKING:
+    from poly.handlers.protobuf.channels_pb2 import (
+        Channel_UpdateGreeting,
+        Channel_UpdateLLMSettings,
+        Channel_UpdateStylePrompt,
+        VoiceChannel_ResetSilenceFillerUtterances,
+        VoiceChannel_UpdateAmbience,
+        VoiceChannel_UpdateDisclaimer,
+        VoiceChannel_UpdateSilenceFillerUtterances,
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -150,6 +143,11 @@ class VoiceDisclaimerMessage(MultiResourceYamlResource):
     def build_update_proto(self) -> VoiceChannel_UpdateDisclaimer:
         """Create a proto for updating the resource."""
 
+        from poly.handlers.protobuf.agent_settings_pb2 import (
+            DisclaimerMessage_UpdateDisclaimerMessage,
+        )
+        from poly.handlers.protobuf.channels_pb2 import VoiceChannel_UpdateDisclaimer
+
         return VoiceChannel_UpdateDisclaimer(
             disclaimer=DisclaimerMessage_UpdateDisclaimerMessage(
                 message=self.message,
@@ -225,7 +223,7 @@ class ChannelLLMSettings(MultiResourceYamlResource):
     model_name: Optional[str] = None
 
     top_level_name: ClassVar[str] = "llm"
-    channel_type: ClassVar[ChannelType] = ChannelType.VOICE
+    channel_type: ClassVar[str] = "VOICE"
     channel_subpath: ClassVar[str] = "voice"
 
     @cached_property
@@ -275,6 +273,9 @@ class ChannelLLMSettings(MultiResourceYamlResource):
 
     def build_update_proto(self) -> Channel_UpdateLLMSettings:
         """Create a proto for updating the resource."""
+        from poly.handlers.protobuf.channels_pb2 import Channel_UpdateLLMSettings
+        from poly.handlers.protobuf.llm_settings_pb2 import LLMSettings_UpdateLLMSettings
+
         if self.model_name:
             raise ValueError(
                 f"Unknown language model '{self.model_name}'. Use a known model name, or a model_id."
@@ -321,7 +322,7 @@ class ChannelLLMSettings(MultiResourceYamlResource):
     def validate(self, library: Library = None, **kwargs) -> None:
         """Validate the LLM settings."""
         model = validate_llm_reference(library, self.model_name, self.model_id, "model_id")
-        if model and self.channel_type != ChannelType.VOICE and not model.supports_webchat:
+        if model and self.channel_type != "VOICE" and not model.supports_webchat:
             raise ValueError(
                 f"Language model '{model.name}' ({model.model_id}) does not support chat."
             )
@@ -347,7 +348,7 @@ class ChannelLLMSettings(MultiResourceYamlResource):
 class VoiceLLMSettings(ChannelLLMSettings):
     """Voice-specific LLM settings."""
 
-    channel_type: ClassVar[ChannelType] = ChannelType.VOICE
+    channel_type: ClassVar[str] = "VOICE"
     channel_subpath: ClassVar[str] = "voice"
 
     @classmethod
@@ -375,7 +376,7 @@ class VoiceLLMSettings(ChannelLLMSettings):
 class ChatLLMSettings(ChannelLLMSettings):
     """Chat-specific LLM settings."""
 
-    channel_type: ClassVar[ChannelType] = ChannelType.WEB_CHAT
+    channel_type: ClassVar[str] = "WEB_CHAT"
     channel_subpath: ClassVar[str] = "chat"
 
     @classmethod
@@ -409,7 +410,7 @@ class ChannelGreeting(MultiResourceYamlResource):
     language_code: str = field(default="en-GB")
     top_level_name: ClassVar[str] = "greeting"
 
-    channel_type: ClassVar[ChannelType] = ChannelType.VOICE
+    channel_type: ClassVar[str] = "VOICE"
     channel_subpath: ClassVar[str] = "voice"
 
     @cached_property
@@ -462,6 +463,9 @@ class ChannelGreeting(MultiResourceYamlResource):
 
     def build_update_proto(self) -> Channel_UpdateGreeting:
         """Create a proto for updating the resource."""
+        from poly.handlers.protobuf.agent_settings_pb2 import Greeting_UpdateGreeting
+        from poly.handlers.protobuf.channels_pb2 import Channel_UpdateGreeting
+
         return Channel_UpdateGreeting(
             channel_type=self.channel_type,
             greeting=Greeting_UpdateGreeting(
@@ -508,7 +512,7 @@ class ChannelGreeting(MultiResourceYamlResource):
 class VoiceGreeting(ChannelGreeting):
     """Voice channel greeting settings."""
 
-    channel_type: ClassVar[ChannelType] = ChannelType.VOICE
+    channel_type: ClassVar[str] = "VOICE"
     channel_subpath: ClassVar[str] = "voice"
 
     @classmethod
@@ -537,7 +541,7 @@ class VoiceGreeting(ChannelGreeting):
 class ChatGreeting(ChannelGreeting):
     """Chat (web chat) channel greeting settings."""
 
-    channel_type: ClassVar[ChannelType] = ChannelType.WEB_CHAT
+    channel_type: ClassVar[str] = "WEB_CHAT"
     channel_subpath: ClassVar[str] = "chat"
 
     @classmethod
@@ -578,7 +582,7 @@ class ChannelStylePrompt(MultiResourceYamlResource):
     prompt: str = field(default="")
     top_level_name: ClassVar[str] = "style_prompt"
 
-    channel_type: ClassVar[ChannelType] = ChannelType.VOICE
+    channel_type: ClassVar[str] = "VOICE"
     channel_subpath: ClassVar[str] = "voice"
 
     @cached_property
@@ -611,6 +615,11 @@ class ChannelStylePrompt(MultiResourceYamlResource):
 
     def build_update_proto(self) -> Channel_UpdateStylePrompt:
         """Create a proto for updating the resource."""
+        from poly.handlers.protobuf.channels_pb2 import (
+            Channel_UpdateStylePrompt,
+            StylePrompt_UpdateStylePrompt,
+        )
+
         return Channel_UpdateStylePrompt(
             channel_type=self.channel_type,
             style_prompt=StylePrompt_UpdateStylePrompt(prompt=self.prompt),
@@ -654,7 +663,7 @@ class ChannelStylePrompt(MultiResourceYamlResource):
 class VoiceStylePrompt(ChannelStylePrompt):
     """Voice channel style prompt settings."""
 
-    channel_type: ClassVar[ChannelType] = ChannelType.VOICE
+    channel_type: ClassVar[str] = "VOICE"
     channel_subpath: ClassVar[str] = "voice"
 
     @classmethod
@@ -682,7 +691,7 @@ class VoiceStylePrompt(ChannelStylePrompt):
 class ChatStylePrompt(ChannelStylePrompt):
     """Chat (web chat) channel style prompt settings."""
 
-    channel_type: ClassVar[ChannelType] = ChannelType.WEB_CHAT
+    channel_type: ClassVar[str] = "WEB_CHAT"
     channel_subpath: ClassVar[str] = "chat"
 
     @classmethod
@@ -820,6 +829,11 @@ class VoiceFillerPhrases(MultiResourceYamlResource):
         return "voice_channel_reset_silence_filler_utterances"
 
     def build_update_proto(self) -> VoiceChannel_UpdateSilenceFillerUtterances:
+        from poly.handlers.protobuf.channels_pb2 import (
+            FillerUtterances,
+            VoiceChannel_UpdateSilenceFillerUtterances,
+        )
+
         return VoiceChannel_UpdateSilenceFillerUtterances(
             silence_filler_utterances=FillerUtterances(
                 enabled=self.enabled,
@@ -834,6 +848,8 @@ class VoiceFillerPhrases(MultiResourceYamlResource):
         return self.build_update_proto()
 
     def build_delete_proto(self) -> VoiceChannel_ResetSilenceFillerUtterances:
+        from poly.handlers.protobuf.channels_pb2 import VoiceChannel_ResetSilenceFillerUtterances
+
         return VoiceChannel_ResetSilenceFillerUtterances()
 
     @classmethod
@@ -930,6 +946,11 @@ class VoiceBackgroundAmbience(MultiResourceYamlResource):
         return self.update_command_type
 
     def build_update_proto(self) -> VoiceChannel_UpdateAmbience:
+        from poly.handlers.protobuf.channels_pb2 import (
+            AmbienceSettings,
+            VoiceChannel_UpdateAmbience,
+        )
+
         return VoiceChannel_UpdateAmbience(
             ambience=AmbienceSettings(
                 enabled=self.enabled, preset=self.preset, loudness=self.loudness
