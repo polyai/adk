@@ -152,6 +152,7 @@ nav:
           - library: reference/cli/library.md
           - docs: reference/cli/docs.md
           - studio: reference/cli/studio.md
+          - telemetry: reference/cli/telemetry.md
           - completion: reference/cli/completion.md
 
       - Resource reference:
