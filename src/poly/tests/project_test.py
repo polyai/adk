@@ -6053,9 +6053,22 @@ class BranchNamesTest(unittest.TestCase):
             self.project.get_branches()
         save.assert_not_called()
 
-        self.project.branch_names_listed_at = listed_at - BRANCH_NAMES_MAX_AGE_SECONDS - 1
+        old_listed_at = listed_at - BRANCH_NAMES_MAX_AGE_SECONDS - 1
+        self.project.branch_names_listed_at = old_listed_at
+        self.project._save_branch_names()
         self.project.get_branches()
-        self.assertGreaterEqual(self._saved_status()["branch_names_listed_at"], listed_at)
+        self.assertGreater(self._saved_status()["branch_names_listed_at"], old_listed_at)
+
+    def test_a_listing_time_in_the_future_counts_as_stale(self):
+        """After a clock correction, the saved names must still expire."""
+        self.project.branch_names = {"main": "main", "branch-abc": "my-feature"}
+        self.project.branch_names_listed_at = time.time() + 3600
+        self.mock_api.get_branches.return_value["my-other"] = {"branchId": "branch-other"}
+
+        names = self.project.branch_names_starting_with("my")
+
+        self.assertEqual(sorted(names), ["my-feature", "my-other"])
+        self.assertLessEqual(self._saved_status()["branch_names_listed_at"], time.time())
 
     def test_completion_fetches_when_no_saved_name_matches(self):
         """A branch created elsewhere still completes, and the saved names catch up."""
@@ -6066,12 +6079,15 @@ class BranchNamesTest(unittest.TestCase):
         self.assertEqual(self._saved_status()["branch_names"]["branch-new"], "new-elsewhere")
 
     def test_completion_leaves_out_excluded_names(self):
+        """An excluded saved match is still a match, so it doesn't make completion fetch."""
         self.project.branch_names = {"main": "main", "branch-abc": "my-feature"}
+        self.project.branch_names_listed_at = time.time()
 
         self.assertEqual(
             self.project.branch_names_starting_with("", exclude=("main",)), ["my-feature"]
         )
         self.assertEqual(self.project.branch_names_starting_with("ma", exclude=("main",)), [])
+        self.mock_api.get_branches.assert_not_called()
 
     def test_create_branch_saves_the_new_name(self):
         self.project.branch_id = "main"

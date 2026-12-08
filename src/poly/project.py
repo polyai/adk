@@ -3267,11 +3267,14 @@ class AgentStudioProject:
         return current_branch, branches
 
     def _branch_names_are_stale(self) -> bool:
-        """Whether the saved branch names are older than tab-completion trusts."""
-        return (
-            self.branch_names_listed_at is None
-            or time.time() - self.branch_names_listed_at > BRANCH_NAMES_MAX_AGE_SECONDS
-        )
+        """Whether the saved branch names are older than tab-completion trusts.
+
+        A listing time in the future, e.g. after the clock was corrected, counts as stale too.
+        """
+        if self.branch_names_listed_at is None:
+            return True
+        age = time.time() - self.branch_names_listed_at
+        return age < 0 or age > BRANCH_NAMES_MAX_AGE_SECONDS
 
     def create_branch(
         self, branch_name: str = None, source_branch_name: Optional[str] = None
@@ -3424,15 +3427,13 @@ class AgentStudioProject:
             prefix: The text typed so far.
             exclude: Names never to return.
         """
-        names = [
-            name
-            for name in self.branch_names.values()
-            if name.startswith(prefix) and name not in exclude
-        ]
-        if names and not self._branch_names_are_stale():
-            return names
-        _, branches = self.get_branches()
-        return [name for name in branches if name.startswith(prefix) and name not in exclude]
+        # A saved match that is excluded still counts, so completing "ma" with main excluded
+        # doesn't fetch on every press.
+        names = [name for name in self.branch_names.values() if name.startswith(prefix)]
+        if not names or self._branch_names_are_stale():
+            _, branches = self.get_branches()
+            names = [name for name in branches if name.startswith(prefix)]
+        return [name for name in names if name not in exclude]
 
     @classmethod
     def discover_docs(cls) -> list[str]:
