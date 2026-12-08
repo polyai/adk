@@ -1094,6 +1094,7 @@ class PlatformAPIHandler:
         project_id: str,
         limit: ty.Optional[int] = None,
         offset: ty.Optional[int] = None,
+        status: ty.Optional[str] = None,
     ) -> dict:
         """List experiments for a project.
 
@@ -1103,6 +1104,7 @@ class PlatformAPIHandler:
             project_id: The project ID.
             limit: Maximum number of experiments to return.
             offset: Number of experiments to skip before collecting results.
+            status: ``"running"`` to list only experiments that have not ended.
 
         Returns:
             dict: Response containing an ``experiments`` list.
@@ -1113,6 +1115,8 @@ class PlatformAPIHandler:
             params["limit"] = limit
         if offset is not None:
             params["offset"] = offset
+        if status is not None:
+            params["status"] = status
         response = PlatformAPIHandler.make_request(region, endpoint, "GET", params=params)
         return camel_to_snake_keys(response)
 
@@ -1147,6 +1151,7 @@ class PlatformAPIHandler:
         project_id: str,
         experiment_id: str,
         chosen_branch_id: str,
+        acknowledge_active_experiment: bool = False,
     ) -> dict:
         """End an experiment and choose a winning branch.
 
@@ -1156,6 +1161,8 @@ class PlatformAPIHandler:
             project_id: The project ID.
             experiment_id: The experiment ID.
             chosen_branch_id: ID of the branch to keep (control or variant).
+            acknowledge_active_experiment: Allow a variant win, which deploys to live,
+                while other experiments are running.
 
         Returns:
             dict: The ended experiment record.
@@ -1163,7 +1170,10 @@ class PlatformAPIHandler:
         endpoint = EXPERIMENT_END_URL.format(
             account_id=account_id, project_id=project_id, experiment_id=experiment_id
         )
-        data = {"winning_branch_id": chosen_branch_id}
+        data = {
+            "winning_branch_id": chosen_branch_id,
+            "acknowledge_active_experiment": acknowledge_active_experiment,
+        }
         response = PlatformAPIHandler.make_request(region, endpoint, "POST", data=data)
         return camel_to_snake_keys(response)
 
