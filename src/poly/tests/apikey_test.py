@@ -6,6 +6,7 @@ Copyright PolyAI Limited
 import contextlib
 import io
 import json
+import os
 import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -14,10 +15,12 @@ from unittest.mock import ANY, MagicMock, patch
 from poly.auth.device_flow import DeviceFlowError
 from poly.cli_commands.apikey import NEXT_STEP_URL, ApiKeyCommand
 from poly.cli_commands.base import GETTING_STARTED_GROUP
+from poly.handlers import usage_data
 from poly.handlers.auth0_handler import APIKEY_AUTH_DETAILS, REGION_TO_AUTH_DETAILS
 from poly.handlers.platform_api import PlatformAPIError
 from poly.utils.apikey_session import CachedSession
 from poly.utils.env_profile import EnvVarConflict, ProfileTarget
+from poly.utils.request_context import running_command
 
 # Distinctive, so a test can assert it never reaches any output.
 FAKE_JWT = "jwt-fresh-5e1f0c7a"
@@ -56,7 +59,6 @@ class ApiKeyTestCase(unittest.TestCase):
                 "poly.cli_commands.apikey.AgentStudioInterface.authorise",
                 return_value={"user": {"is_first_login": False, "email": ME}},
             ),
-            "capture_event": patch("poly.handlers.posthog.capture_event"),
             "get_accounts": patch(
                 "poly.cli_commands.apikey.AgentStudioInterface.get_accounts_internal",
                 return_value=[{"id": FAKE_ACCOUNT}],
@@ -305,61 +307,89 @@ class RegionSelection(ApiKeyTestCase):
 
 
 class SignupEvent(ApiKeyTestCase):
-    """Tests for the apikey_signup PostHog event fired on genuine first-time signup."""
+    """Tests for the cli_signin event and the apikey_step milestones."""
 
-    def test_studio_first_login_emits_signup(self):
-        """A first login on studio fires apikey_signup for the resolved account."""
-        self.mocks["authorise"].return_value = {"user": {"is_first_login": True}}
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(usage_data.set_signup_ref, None)
 
-        ApiKeyCommand.apikey(region="studio")
+    def _apikey(self, command: str = "apikey", ref: str | None = None, **kwargs) -> None:
+        """Run ``apikey`` as the ``command`` CLI command would, with ``--ref``."""
+        usage_data.set_signup_ref(ref)
+        with running_command(command):
+            ApiKeyCommand.apikey(**kwargs)
 
-        self.mocks["capture_event"].assert_called_once_with(
-            "studio", "apikey_signup", {"source": "apikey"}, distinct_id=FAKE_ACCOUNT
+    def _events(self, name: str) -> list[dict]:
+        """The queued ``name`` events."""
+        return [e for e in usage_data._pending if e["event"] == name]
+
+    def test_studio_first_login_is_a_new_account(self):
+        """A first login on studio sends cli_signin with new_account, anonymously."""
+        self.mocks["authorise"].return_value = {
+            "user": {"is_first_login": True, "email": ME, "auth_provider": "github"}
+        }
+
+        self._apikey(region="studio", ref="devhome.7f3a")
+
+        [event] = self._events("cli_signin")
+        self.assertTrue(event["distinct_id"].startswith("anon:"))
+        self.assertNotIn("company", event["groups"])
+        properties = event["properties"]
+        self.assertIs(properties["new_account"], True)
+        self.assertEqual(properties["source"], "apikey")
+        self.assertEqual(properties["ref"], "devhome.7f3a")
+        self.assertEqual(properties["auth_provider"], "github")
+        self.assertNotIn(ME, json.dumps(event))
+
+    def test_source_is_the_running_command(self):
+        """When poly setup runs this, the sign-in is counted as setup."""
+        self._apikey(command="setup", region="studio")
+
+        [event] = self._events("cli_signin")
+        self.assertEqual(event["properties"]["source"], "setup")
+        self.assertNotIn("ref", event["properties"])
+
+    def test_ref_from_the_environment_and_invalid_refs_dropped(self):
+        """POLY_SIGNUP_REF stands in for --ref; anything that isn't a short tag is dropped."""
+        with patch.dict(os.environ, {"POLY_SIGNUP_REF": "docs"}):
+            self._apikey(region="studio")
+        self._apikey(region="studio", ref="not a tag; rm -rf")
+
+        first, second = self._events("cli_signin")
+        self.assertEqual(first["properties"]["ref"], "docs")
+        self.assertNotIn("ref", second["properties"])
+
+    def test_only_a_studio_first_login_is_a_new_account(self):
+        """Returning users, and first logins on enterprise regions (invites), are not counted."""
+        cases = [
+            ("studio", {"user": {"is_first_login": False}}, False),
+            ("us-1", {"user": {"is_first_login": True}}, False),
+            ("studio", None, False),
+            ("studio", {}, False),
+            ("studio", {"user": {}}, False),
+            ("studio", {"user": {"is_first_login": True}}, True),
+        ]
+        for region, response, expected in cases:
+            with self.subTest(region=region, response=response):
+                usage_data._pending.clear()
+                self.mocks["authorise"].return_value = response
+
+                self._apikey(region=region)
+
+                [event] = self._events("cli_signin")
+                self.assertIs(event["properties"]["new_account"], expected)
+
+    def test_milestones_are_reported_in_order(self):
+        """apikey_step goes signed_in, account_ready, key_ready, env_written."""
+        self._apikey(region="studio")
+
+        steps = [e["properties"] for e in self._events("apikey_step")]
+        self.assertEqual(
+            [p["step"] for p in steps], ["signed_in", "account_ready", "key_ready", "env_written"]
         )
-
-    def test_studio_returning_user_does_not_emit_signup(self):
-        """A returning user on studio (is_first_login False) does not fire the event."""
-        self.mocks["authorise"].return_value = {"user": {"is_first_login": False}}
-
-        ApiKeyCommand.apikey(region="studio")
-
-        self.mocks["capture_event"].assert_not_called()
-
-    def test_studio_missing_is_first_login_key_does_not_emit_signup(self):
-        """A response with no is_first_login key at all is treated as not-a-signup."""
-        self.mocks["authorise"].return_value = {"user": {}}
-
-        ApiKeyCommand.apikey(region="studio")
-
-        self.mocks["capture_event"].assert_not_called()
-
-    def test_non_studio_first_login_does_not_emit_signup(self):
-        """is_first_login on a non-studio region does not fire the event.
-
-        On enterprise regions is_first_login also covers an existing user with no
-        admin role on any account yet, not just a genuine new signup.
-        """
-        self.mocks["authorise"].return_value = {"user": {"is_first_login": True}}
-
-        ApiKeyCommand.apikey(region="us-1")
-
-        self.mocks["capture_event"].assert_not_called()
-
-    def test_none_auth_response_does_not_crash_or_emit_signup(self):
-        """A None authorise response is handled defensively, not treated as a signup."""
-        self.mocks["authorise"].return_value = None
-
-        ApiKeyCommand.apikey(region="studio")
-
-        self.mocks["capture_event"].assert_not_called()
-
-    def test_auth_response_missing_user_key_does_not_crash_or_emit_signup(self):
-        """An authorise response with no "user" key is handled defensively."""
-        self.mocks["authorise"].return_value = {}
-
-        ApiKeyCommand.apikey(region="studio")
-
-        self.mocks["capture_event"].assert_not_called()
+        self.assertTrue(all(p["source"] == "apikey" for p in steps))
+        self.assertIs(steps[0]["session_reused"], False)
+        self.assertIs(steps[2]["key_reused"], False)
 
 
 class AccountPollFailure(ApiKeyTestCase):

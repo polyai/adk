@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Callable
 
 from poly.auth.device_flow import DeviceFlowError, signin_with_device_flow
-from poly.cli_commands.auth import authorise_or_explain
+from poly.cli_commands.auth import add_ref_argument, authorise_or_explain
 from poly.cli_commands.base import GETTING_STARTED_GROUP, BaseCommand, Parents
 from poly.cli_commands.shared import REGION_CHOICES, region_type
 from poly.handlers.auth0_handler import APIKEY_AUTH_DETAILS, REGION_TO_AUTH_DETAILS
@@ -667,6 +667,7 @@ class ApiKeyCommand(BaseCommand):
                 " you) until it expires, so a re-run does not sign in again."
             ),
         )
+        add_ref_argument(apikey_parser)
 
     @classmethod
     def run(cls, args: Namespace) -> None:
@@ -703,11 +704,16 @@ class ApiKeyCommand(BaseCommand):
         """
         import requests
 
+        from poly.handlers.usage_data import report_signin, track
         from poly.output.console import err_console, info, mask_api_key, plain, success, warning
+        from poly.utils.request_context import current_command
 
         key_type = key_type or DEFAULT_KEY_TYPE
         is_model_key = key_type == "model"
         key_name = key_name if key_name is not None else _default_key_name(region, key_type)
+
+        def report_step(name: str, **properties: object) -> None:
+            track(region, "apikey_step", step=name, source=current_command(), **properties)
 
         step = "start"
         try:
@@ -760,6 +766,7 @@ class ApiKeyCommand(BaseCommand):
                 )
             else:
                 jwt_token, session = sign_in()
+            report_step("signed_in", session_reused=token_reused)
 
             api = AgentStudioInterface()
             interactive = not output_json and sys.stdin.isatty()
@@ -802,22 +809,9 @@ class ApiKeyCommand(BaseCommand):
                     step = "signin"
                     jwt_token, session = sign_in()
 
-            # On non-studio regions, `is_first_login` also fires for an existing user
-            # who has no admin role on any account yet (enterprise auto-provisioning),
-            # not just a genuinely new signup - restrict the signup event to studio,
-            # the only region this tracking was asked for.
-            is_signup = region == "studio" and bool(
-                ((auth_response or {}).get("user") or {}).get("is_first_login")
-            )
-            if is_signup:
-                from poly.handlers.posthog import capture_event
-
-                capture_event(
-                    region,
-                    "apikey_signup",
-                    {"source": APIKEY_SOURCE},
-                    distinct_id=resolved_account_id,
-                )
+            # Saves who signed in; sends cli_signup only for a new studio account.
+            report_signin(region, auth_response)
+            report_step("account_ready")
 
             step = "key"
             # Also returned in --json, where the printed warnings are suppressed.
@@ -852,6 +846,7 @@ class ApiKeyCommand(BaseCommand):
                 key_details = _key_details(response, key_type, requested_expiry)
                 _say(output_json, success, f"Created API key '{key_name}': {mask_api_key(api_key)}")
             found_type, found_expiry = key_details
+            report_step("key_ready", key_reused=key_reused, key_type=key_type)
 
             step = "credentials"
             if is_model_key:
@@ -872,6 +867,7 @@ class ApiKeyCommand(BaseCommand):
 
             step = "env"
             target, masked_line = write_env_var(env_var, api_key, force=force)
+            report_step("env_written", key_active=key_active)
             _say(output_json, info, f"Wrote to {target.path}:")
             _say(output_json, plain, f"  {masked_line}")
 

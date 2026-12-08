@@ -3,15 +3,14 @@
 Runs the full first-run sequence — authentication, an optional account API
 key, shell completion, AI agent skills, and project setup — skipping any step
 that is already done, so it is
-safe to re-run at any time. Each run reports anonymous usage events unless
-the user has opted out.
+safe to re-run at any time. Each run reports usage events unless the user has
+opted out.
 
 Copyright PolyAI Limited
 """
 
 import logging
 import os
-import platform
 import sys
 import time
 import uuid
@@ -20,14 +19,18 @@ from collections.abc import Callable
 from pathlib import Path
 
 from poly.cli_commands.apikey import ApiKeyCommand
-from poly.cli_commands.auth import _authenticate_and_save_key, _select_region, _signin
+from poly.cli_commands.auth import (
+    _authenticate_and_save_key,
+    _select_region,
+    _signin,
+    add_ref_argument,
+)
 from poly.cli_commands.base import GETTING_STARTED_GROUP, BaseCommand, Parents
 from poly.cli_commands.project import InitCommand, ProjectCommand
-from poly.cli_commands.shared import REGION_CHOICES, get_package_version, region_type
+from poly.cli_commands.shared import REGION_CHOICES, region_type
 from poly.cli_commands.skills import install_skills, node_gate_reason
 from poly.handlers.auth0_handler import APIKEY_AUTH_DETAILS
-from poly.handlers.posthog import capture_event
-from poly.handlers.usage_data import invoking_agent
+from poly.handlers.usage_data import track
 from poly.project import PROJECT_CONFIG_FILE, STATUS_FILE
 from poly.utils import any_credentials_exist, apikey_session
 from poly.utils.env_profile import read_env_var
@@ -45,20 +48,24 @@ _FISH_COMPLETION_PATH = "~/.config/fish/completions/poly.fish"
 
 
 class SetupRun:
-    """Anonymous usage events for one ``poly setup`` run, keyed by a random run id.
+    """Usage events for one ``poly setup`` run, sent under the install id.
 
-    Sends ``setup_started``, one ``setup_step`` per step and ``setup_completed``.
-    If the first event is not sent (opt-out or no network), nothing else is.
+    Sends ``setup_started``, one ``setup_step`` per step and ``setup_completed``,
+    each with the run's random ``run_id``. If the first event is not sent (opt-out
+    or no network), nothing else is.
     """
 
     def __init__(self, region: str | None, **started: object) -> None:
         self.region = region
         self.run_id = f"setup:{uuid.uuid4()}"
-        self.sending = capture_event(region, "setup_started", started, self.run_id)
+        self.sending = self._track("setup_started", **started)
+
+    def _track(self, event: str, **properties: object) -> bool:
+        return track(self.region, event, run_id=self.run_id, **properties)
 
     def _send(self, event: str, **properties: object) -> None:
         if self.sending:
-            capture_event(self.region, event, properties, self.run_id)
+            self._track(event, **properties)
 
     def step(
         self, name: str, run_step: Callable[..., str | tuple[str, str]], *args: object
@@ -156,6 +163,7 @@ class SetupCommand(BaseCommand):
             dest="global_install",
             help="Install skills user-level (all projects) instead of into the current project.",
         )
+        add_ref_argument(setup_parser)
 
     @classmethod
     def run(cls, args: Namespace) -> None:
@@ -193,14 +201,7 @@ class SetupCommand(BaseCommand):
         plain("")
 
         had_credentials = any_credentials_exist()
-        run = SetupRun(
-            region,
-            os=platform.system().lower(),
-            adk_version=get_package_version(),
-            invoking_agent=invoking_agent(),
-            interactive=sys.stdin.isatty(),
-            had_credentials=had_credentials,
-        )
+        run = SetupRun(region, had_credentials=had_credentials)
 
         # --- 1. Authentication ---
         if not (skip_auth or had_credentials) and region is None:
