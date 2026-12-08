@@ -6,8 +6,6 @@ Copyright PolyAI Limited
 import json
 import sys
 
-from google.protobuf.json_format import MessageToDict
-
 
 def json_print(data: dict) -> None:
     """Print data as formatted JSON to stdout.
@@ -28,4 +26,6 @@ def commands_to_dicts(commands: list) -> list[dict]:
     Returns:
         list[dict]: Each Command serialized via MessageToDict.
     """
+    from google.protobuf.json_format import MessageToDict
+
     return [MessageToDict(cmd, preserving_proto_field_name=True) for cmd in commands]

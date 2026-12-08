@@ -10,28 +10,28 @@ import os
 import re
 import uuid
 from dataclasses import dataclass, field, replace
-from typing import ClassVar, Optional
+from typing import TYPE_CHECKING, ClassVar, Optional
 
 import poly.resources.resource_utils as utils
-from poly.handlers.protobuf import api_integrations_pb2
-from poly.handlers.protobuf.api_integrations_pb2 import (
-    ApiIntegration_Create,
-    ApiIntegration_Delete,
-    ApiIntegration_Update,
-    ApiIntegrationConfig_Update,
-    ApiIntegrationOperation_Create,
-    ApiIntegrationOperation_Delete,
-    ApiIntegrationOperation_Update,
-    Environments,
-    OperationHeaders,
-    OperationResponseSchemas,
-)
 from poly.resources.resource import (
     MultiResourceYamlResource,
     ResourceMapping,
     SubResource,
     register_resource,
 )
+
+if TYPE_CHECKING:
+    from poly.handlers.protobuf import api_integrations_pb2
+    from poly.handlers.protobuf.api_integrations_pb2 import (
+        ApiIntegration_Create,
+        ApiIntegration_Delete,
+        ApiIntegration_Update,
+        ApiIntegrationConfig_Update,
+        ApiIntegrationOperation_Create,
+        ApiIntegrationOperation_Delete,
+        ApiIntegrationOperation_Update,
+        Environments,
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +50,10 @@ AVAILABLE_AUTH_TYPES = {
     "oauth2_client_credentials",
     "jwt_client_assertion",
 }
+
+# Integration and operation names become `conv.api.<integration>.<operation>`.
+NAME_PATTERN = re.compile(r"^[a-z_][a-z0-9_]*$")
+INTEGRATION_NAME_MIN = 2
 
 # Matches an empty string (no URL configured) or a valid http(s) base URL
 URL_PATTERN = re.compile(r"^(https?://[^\s]+)?$")
@@ -209,6 +213,8 @@ class ApiIntegrationConfig(SubResource):
         return {"base_url": self.base_url, "auth_type": self.auth_type}
 
     def to_proto(self) -> api_integrations_pb2.ApiIntegrationConfig:
+        from poly.handlers.protobuf import api_integrations_pb2
+
         return api_integrations_pb2.ApiIntegrationConfig(
             base_url=self.base_url,
             auth_type=self.auth_type,
@@ -231,6 +237,8 @@ class ApiIntegrationConfig(SubResource):
         self, integration_id: str, environment: str
     ) -> ApiIntegrationConfig_Update:
         """Build proto to update this config for one environment."""
+        from poly.handlers.protobuf.api_integrations_pb2 import ApiIntegrationConfig_Update
+
         return ApiIntegrationConfig_Update(
             id=integration_id,
             environment=environment,
@@ -276,6 +284,8 @@ class ApiIntegrationEnvironments:
         }
 
     def to_proto(self) -> Environments:
+        from poly.handlers.protobuf.api_integrations_pb2 import Environments
+
         return Environments(
             sandbox=self.sandbox.to_proto(),
             pre_release=self.pre_release.to_proto(),
@@ -351,6 +361,12 @@ class ApiIntegrationOperation(SubResource):
         """Validate the operation's fields."""
         if not self.name:
             raise ValueError("Operation name cannot be empty.")
+        if not NAME_PATTERN.fullmatch(self.name):
+            raise ValueError(
+                f"Operation name '{self.name}' must follow Python function naming convention "
+                "(lowercase letters, numbers, and underscores only, starting with letter or "
+                "underscore)."
+            )
         if not self.method:
             raise ValueError(f"Operation '{self.name}': method cannot be empty.")
         if self.method not in AVAILABLE_OPERATIONS:
@@ -491,6 +507,8 @@ class ApiIntegrationOperation(SubResource):
         return {key: _schema_text(schema) for key, schema in self.response_schemas.items()}
 
     def build_create_proto(self) -> ApiIntegrationOperation_Create:
+        from poly.handlers.protobuf.api_integrations_pb2 import ApiIntegrationOperation_Create
+
         proto = ApiIntegrationOperation_Create(
             id=self.resource_id or str(uuid.uuid4()),
             name=self.name,
@@ -516,6 +534,12 @@ class ApiIntegrationOperation(SubResource):
         # empty description or an empty schema clears what the platform holds, where an
         # unsent one keeps it. The source only travels with a schema; the platform refuses
         # a bare one.
+        from poly.handlers.protobuf.api_integrations_pb2 import (
+            ApiIntegrationOperation_Update,
+            OperationHeaders,
+            OperationResponseSchemas,
+        )
+
         proto = ApiIntegrationOperation_Update(
             id=self.resource_id,
             name=self.name,
@@ -538,6 +562,8 @@ class ApiIntegrationOperation(SubResource):
         return proto
 
     def build_delete_proto(self) -> ApiIntegrationOperation_Delete:
+        from poly.handlers.protobuf.api_integrations_pb2 import ApiIntegrationOperation_Delete
+
         return ApiIntegrationOperation_Delete(
             id=self.resource_id,
             integration_id=self.integration_id,
@@ -675,7 +701,10 @@ class ApiIntegration(MultiResourceYamlResource):
         ops_data = yaml_dict.get("operations") or []
         if isinstance(ops_data, dict):
             ops_data = list(ops_data.values())
-        operations = [ApiIntegrationOperation.from_dict(o) for o in ops_data]
+        # Operation ids are not written to the file, so one found there is not read.
+        operations = [
+            replace(ApiIntegrationOperation.from_dict(o), resource_id="") for o in ops_data
+        ]
         return cls(
             resource_id=resource_id,
             name=yaml_dict.get("name") or name,
@@ -683,8 +712,6 @@ class ApiIntegration(MultiResourceYamlResource):
             environments=environments,
             operations=operations,
         )
-
-    _NAME_PATTERN: ClassVar[re.Pattern] = re.compile(r"^[a-z_][a-z0-9_]*$")
 
     def validate(
         self,
@@ -694,10 +721,15 @@ class ApiIntegration(MultiResourceYamlResource):
         """Validate the API integration resource."""
         if not self.name:
             raise ValueError("Name cannot be empty.")
-        if not self._NAME_PATTERN.fullmatch(self.name):
+        if not NAME_PATTERN.fullmatch(self.name):
             raise ValueError(
                 f"API integration name '{self.name}' must follow Python function naming convention "
                 "(lowercase letters, numbers, and underscores only, starting with letter or underscore)."
+            )
+        if len(self.name) < INTEGRATION_NAME_MIN:
+            raise ValueError(
+                f"API integration name '{self.name}' must be at least "
+                f"{INTEGRATION_NAME_MIN} characters."
             )
 
         for env_name in ("sandbox", "pre_release", "live"):
@@ -705,14 +737,16 @@ class ApiIntegration(MultiResourceYamlResource):
             if config is not None:
                 config.validate(env_name=env_name)
 
-        seen: set[tuple[str, str]] = set()
+        seen: set[str] = set()
         for op in self.operations:
             op.validate()
 
-            key = (op.name, op.method)
-            if key in seen:
-                raise ValueError(f"Duplicate operation: name='{op.name}', method='{op.method}'.")
-            seen.add(key)
+            if op.name in seen:
+                raise ValueError(
+                    f"Duplicate operation name '{op.name}'. "
+                    "Operation names must be unique within an integration."
+                )
+            seen.add(op.name)
 
     @property
     def command_type(self) -> str:
@@ -723,6 +757,8 @@ class ApiIntegration(MultiResourceYamlResource):
         return "update_api_integration"
 
     def build_create_proto(self) -> ApiIntegration_Create:
+        from poly.handlers.protobuf.api_integrations_pb2 import ApiIntegration_Create
+
         return ApiIntegration_Create(
             id=self.resource_id,
             name=self.name,
@@ -731,6 +767,8 @@ class ApiIntegration(MultiResourceYamlResource):
         )
 
     def build_update_proto(self) -> ApiIntegration_Update:
+        from poly.handlers.protobuf.api_integrations_pb2 import ApiIntegration_Update
+
         return ApiIntegration_Update(
             id=self.resource_id,
             name=self.name,
@@ -738,6 +776,8 @@ class ApiIntegration(MultiResourceYamlResource):
         )
 
     def build_delete_proto(self) -> ApiIntegration_Delete:
+        from poly.handlers.protobuf.api_integrations_pb2 import ApiIntegration_Delete
+
         return ApiIntegration_Delete(id=self.resource_id)
 
     def get_new_updated_deleted_subresources(

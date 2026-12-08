@@ -50,11 +50,19 @@ from poly.resources.function import (
 from poly.resources.guardrails import CustomGuardrail, PlatformGuardrail
 from poly.resources.handoff import (
     Handoff,
+    HandoffReason,
     HandoffSipConfig,
+    HandoffTransferMessage,
 )
 from poly.resources.keyphrase_boosting import KeyphraseBoosting
 from poly.resources.languages import AdditionalLanguage, DefaultLanguage
 from poly.resources.mcp import MCPAuth, MCPOAuth, MCPServer
+from poly.resources.outbound_campaign import (
+    OutboundCampaign,
+    OutboundCampaignFunction,
+    OutboundCampaignNode,
+    OutboundCampaignSettings,
+)
 from poly.resources.phrase_filter import PhraseFilter
 from poly.resources.pronunciation import Pronunciation
 from poly.resources.resource import (

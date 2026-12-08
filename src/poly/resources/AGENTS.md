@@ -28,6 +28,9 @@ The `add-resource-type` skill walks through this end to end.
 ## Rules for resource code
 
 - `validate` should catch everything the platform would reject, so a bad push fails locally.
+- Import protobuf messages inside the `build_*_proto` method (or other function) that uses them,
+  with names used only in annotations under `if TYPE_CHECKING:`. Commands like `status` and
+  `diff` load every resource module but never build a proto, so they skip loading protobuf.
 - `to_yaml_dict` / `from_yaml_dict` must round-trip: a pull followed by a push sends nothing.
 - Read and write YAML through `resource_utils` (`load_yaml`, `dump_yaml`) so key order, quoting
   and block style match everywhere. Neither keeps comments.

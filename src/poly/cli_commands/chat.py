@@ -18,6 +18,7 @@ from typing import Optional
 
 from poly.cli_commands.base import PROJECT_SYNC_GROUP, BaseCommand, Parents
 from poly.cli_commands.shared import load_project
+from poly.handlers.platform_api import PlatformAPIError
 from poly.output.json_output import json_print
 from poly.project import AgentStudioProject
 
@@ -242,7 +243,6 @@ class ChatCommand(BaseCommand):
         conversation_id: Optional[str] = None,
     ) -> None:
         """Start an interactive chat session with the agent."""
-        import requests
 
         from poly.output.console import error, info, plain, print_turn_metadata, success
 
@@ -259,9 +259,6 @@ class ChatCommand(BaseCommand):
                 dry_run=False,
                 format=False,
             )
-            if output == "No changes detected":
-                push_success = True  # Not an error if there are no changes to push
-
             if push_success:
                 if not output_json:
                     success("Project pushed successfully.")
@@ -326,14 +323,14 @@ class ChatCommand(BaseCommand):
                         output_lang,
                         sip_headers=sip_headers,
                     )
-                except (requests.HTTPError, ValueError) as e:
+                except (ValueError, PlatformAPIError) as e:
                     if output_json:
                         json_output["success"] = False
                         json_output["error"] = str(e)
                         json_print(json_output)
                     else:
                         error(f"Failed to create chat session: {e}")
-                    return
+                    sys.exit(1)
 
                 conversation_id = response.get("conversation_id")
                 if not conversation_id:
@@ -344,7 +341,7 @@ class ChatCommand(BaseCommand):
                         json_print(json_output)
                     else:
                         error(f"Unexpected response when creating chat: {response}")
-                    return
+                    sys.exit(1)
 
                 url = project.get_conversation_url(conversation_id)
                 greeting = response.get("response", "")
@@ -418,7 +415,6 @@ class ChatCommand(BaseCommand):
             requested a new session, and conversation is a dict with conversation_id,
             url, and turns (populated when output_json=True).
         """
-        import requests
 
         from poly.output.console import error, info, plain, print_turn_metadata, warning
 
@@ -469,7 +465,7 @@ class ChatCommand(BaseCommand):
                     reply = project.send_message(
                         conversation_id, user_input, environment, input_lang, output_lang
                     )
-                except requests.HTTPError as e:
+                except PlatformAPIError as e:
                     if output_json:
                         turns.append({"input": user_input, "error": str(e)})
                     else:
@@ -501,7 +497,7 @@ class ChatCommand(BaseCommand):
                     if not output_json:
                         info(f"Chat session ended (conversation: {conversation_id})")
                         plain(f"[info]Call Link:[/info] [link={url}]{url}[/link]")
-                except requests.HTTPError:
+                except PlatformAPIError:
                     if not output_json:
                         warning("Failed to end chat session on server.")
 

@@ -8,17 +8,17 @@ import os
 import re
 from dataclasses import dataclass, field
 from functools import cached_property
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 import poly.resources.resource_utils as utils
-from poly.handlers.protobuf.knowledge_base_pb2 import (
-    ExampleQueries,
-    KnowledgeBase_CreateTopic,
-    KnowledgeBase_DeleteTopic,
-    KnowledgeBase_SetTopicTags,
-    KnowledgeBase_UpdateTopic,
-)
 from poly.resources.resource import ResourceMapping, SubResource, YamlResource, register_resource
+
+if TYPE_CHECKING:
+    from poly.handlers.protobuf.knowledge_base_pb2 import (
+        KnowledgeBase_CreateTopic,
+        KnowledgeBase_SetTopicTags,
+        KnowledgeBase_UpdateTopic,
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +27,11 @@ FLOW_FUNCTION_REGEX = re.compile(r"{{ft:([\w-]+)}}")
 
 
 TOPIC_REFERENCES = ["global_functions", "sms", "handoff", "attributes", "variables", "translations"]
+
+# Agent Studio reserves this prefix for guardrails, matched without regard to case.
+GUARDRAIL_NAME_PREFIX = "Guardrail - "
+# Agent Studio uses this character to separate a topic's example queries.
+EXAMPLE_QUERY_SEPARATOR = "|"
 
 
 @dataclass
@@ -50,6 +55,8 @@ class TopicTags(SubResource):
 
     def build_update_proto(self) -> KnowledgeBase_SetTopicTags:
         """Create a proto for setting the tags."""
+        from poly.handlers.protobuf.knowledge_base_pb2 import KnowledgeBase_SetTopicTags
+
         return KnowledgeBase_SetTopicTags(id=self.resource_id, tags=list(self.tags))
 
     def build_create_proto(self) -> None:
@@ -194,6 +201,11 @@ class Topic(YamlResource):
 
     def validate(self, resource_mappings: list[ResourceMapping] = None, **kwargs):
         """Validate the topic resource."""
+        if self.name.strip().lower().startswith(GUARDRAIL_NAME_PREFIX.lower()):
+            raise ValueError(
+                f"Topic name '{self.name}' cannot start with '{GUARDRAIL_NAME_PREFIX}', "
+                "which is reserved for guardrails"
+            )
 
         references = utils.get_references_from_prompt(
             self.actions + self.content, TOPIC_REFERENCES, raise_on_invalid=True
@@ -205,6 +217,14 @@ class Topic(YamlResource):
         # limit example queries to 20
         if len(self.example_queries) > 20:
             raise ValueError("Example queries must be less than 20")
+        for query in self.example_queries:
+            if utils.is_blank(query):
+                raise ValueError("Example queries must not be empty")
+            if isinstance(query, str) and EXAMPLE_QUERY_SEPARATOR in query:
+                raise ValueError(
+                    f"Example query '{query}' must not contain the "
+                    f"'{EXAMPLE_QUERY_SEPARATOR}' character"
+                )
 
         self._validate_tags()
 
@@ -224,6 +244,11 @@ class Topic(YamlResource):
     def build_update_proto(self) -> KnowledgeBase_UpdateTopic:
         """Create a proto for updating the resource."""
         # Compute references to other resources
+        from poly.handlers.protobuf.knowledge_base_pb2 import (
+            ExampleQueries,
+            KnowledgeBase_UpdateTopic,
+        )
+
         references = utils.get_references_from_prompt(self.actions + self.content, TOPIC_REFERENCES)
 
         return KnowledgeBase_UpdateTopic(
@@ -239,6 +264,8 @@ class Topic(YamlResource):
     def build_delete_proto(self):
         """Create a proto for deleting the resource."""
 
+        from poly.handlers.protobuf.knowledge_base_pb2 import KnowledgeBase_DeleteTopic
+
         return KnowledgeBase_DeleteTopic(
             id=self.resource_id,
         )
@@ -246,6 +273,11 @@ class Topic(YamlResource):
     def build_create_proto(self) -> KnowledgeBase_CreateTopic:
         """Create a proto for creating the resource."""
         # Compute references to other resources
+        from poly.handlers.protobuf.knowledge_base_pb2 import (
+            ExampleQueries,
+            KnowledgeBase_CreateTopic,
+        )
+
         references = utils.get_references_from_prompt(self.actions + self.content, TOPIC_REFERENCES)
 
         return KnowledgeBase_CreateTopic(

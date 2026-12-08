@@ -7,9 +7,11 @@ import copy
 import datetime
 import importlib
 import importlib.resources
+import os
 import pkgutil
 import platform
 import re
+import shutil
 import sys
 import tempfile
 import threading
@@ -32,6 +34,7 @@ from poly.resources import (
     FlowConfig,
     Function,
     Handoff,
+    OutboundCampaignNode,
     ResourceMapping,
     SMSTemplate,
     Variable,
@@ -51,6 +54,7 @@ from poly.resources.flows import (
     VADConfig,
 )
 from poly.utils import prepush, stub_gen
+from poly.utils.locked_file import open_locked, read_locked
 
 
 class MergeUtilsTests(unittest.TestCase):
@@ -1392,6 +1396,31 @@ class MemoForMappingsTests(unittest.TestCase):
 
         self.assertEqual(len(calls), 2)
 
+    def test_switching_between_two_lists_keeps_both_tables(self):
+        """Alternating between two lists, as a pull does, builds each table once."""
+        original = [self._variant("v1", "one")]
+        incoming = [self._variant("v2", "two")]
+        calls, build = self._counting_build()
+
+        for _ in range(3):
+            resource_utils.memo_for_mappings(original, "key", build)
+            resource_utils.memo_for_mappings(incoming, "key", build)
+
+        self.assertEqual(len(calls), 2)
+
+    def test_only_the_most_recent_lists_are_kept(self):
+        """A list's tables are dropped once enough newer lists have been passed."""
+        first = [self._variant("v0", "zero")]
+        calls, build = self._counting_build()
+
+        resource_utils.memo_for_mappings(first, "key", build)
+        newer = [[self._variant(f"v{i}", "x")] for i in range(resource_utils._MAPPINGS_MEMO_SIZE)]
+        for mappings in newer:
+            resource_utils.memo_for_mappings(mappings, "key", build)
+        resource_utils.memo_for_mappings(first, "key", build)
+
+        self.assertEqual(len(calls), resource_utils._MAPPINGS_MEMO_SIZE + 2)
+
     def test_empty_mappings_are_never_cached(self):
         """An empty or missing list builds on every call."""
         for mappings in ([], None):
@@ -1683,6 +1712,53 @@ class ClearUnusedSettingsFromFlowStepTest(unittest.TestCase):
         self.assertEqual(queued[0].clear_step_settings.step_id, self.STEP_ID)
 
 
+class RelabelCampaignNodesFirstTest(unittest.TestCase):
+    def test_each_node_is_relabelled_after_the_node_giving_up_its_label(self):
+        def node(node_id: str, saved_label: str, name: str) -> types.SimpleNamespace:
+            return types.SimpleNamespace(
+                resource_id=node_id, campaign_id="C", saved_label=saved_label, name=name
+            )
+
+        updated = {
+            OutboundCampaignNode: {
+                "a": node("a", "x", "y"),
+                "b": node("b", "y", "z"),
+                "c": node("c", "z", "w"),
+            }
+        }
+        pre_push_updated: dict = {}
+
+        prepush.relabel_campaign_nodes_first(updated, {}, pre_push_updated, {})
+
+        self.assertEqual(list(pre_push_updated[OutboundCampaignNode]), ["c", "b", "a"])
+
+
+class ResourceLookupTest(unittest.TestCase):
+    def setUp(self):
+        self.mappings = [
+            ResourceMapping("H1", Handoff, "Reception", None, None, None),
+            ResourceMapping("F1", Function, "Reception", None, None, None),
+        ]
+
+    def test_name_and_id_lookups_match_the_resource_type(self):
+        self.assertEqual(
+            resource_utils.resource_name_for_id("H1", Handoff, self.mappings), "Reception"
+        )
+        self.assertEqual(
+            resource_utils.resource_id_for_name("Reception", Function, self.mappings), "F1"
+        )
+
+    def test_unknown_or_missing_mappings_give_none(self):
+        self.assertIsNone(resource_utils.resource_name_for_id("F1", Handoff, self.mappings))
+        self.assertIsNone(resource_utils.resource_id_for_name("Reception", Handoff, None))
+
+    def test_drop_unset_keeps_falsy_values_that_are_set(self):
+        self.assertEqual(
+            resource_utils.drop_unset({"a": None, "b": 0, "c": "", "d": False}),
+            {"b": 0, "c": "", "d": False},
+        )
+
+
 class JsonIoTests(unittest.TestCase):
     """Tests for JSON file read/write helpers."""
 
@@ -1888,6 +1964,39 @@ class StripStringsTests(unittest.TestCase):
 
     def test_removes_zero_width_no_break_spaces(self):
         self.assertEqual(resource_utils.strip_strings("Hello\ufeff\nWorld"), "Hello\nWorld")
+
+
+class LockedFileTest(unittest.TestCase):
+    """Tests for the lock poly commands hold while reading or writing the status file."""
+
+    def setUp(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        self.path = os.path.join(folder, "status")
+
+    def test_a_read_waits_for_a_rewrite_to_finish(self):
+        """Without the lock, a command reading mid-rewrite sees part of the file."""
+        read = []
+        with open_locked(self.path) as f:
+            f.write(b"half")
+            f.flush()
+            reader = threading.Thread(target=lambda: read.append(read_locked(self.path)))
+            reader.start()
+            reader.join(0.2)
+            self.assertTrue(reader.is_alive())
+            f.write(b" and the rest")
+        reader.join(15)
+
+        self.assertEqual(read, [b"half and the rest"])
+
+    def test_a_rewrite_keeps_only_the_new_content(self):
+        with open_locked(self.path) as f:
+            f.write(b"longer content")
+        with open_locked(self.path) as f:
+            f.write(b"short")
+            f.truncate()
+
+        self.assertEqual(read_locked(self.path), b"short")
 
 
 if __name__ == "__main__":

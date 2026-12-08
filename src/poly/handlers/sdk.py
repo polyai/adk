@@ -12,13 +12,17 @@ import logging
 import os
 import uuid
 import warnings
-from typing import Any, Optional
-
-import requests
+from http import HTTPStatus
+from typing import TYPE_CHECKING, Any, Optional
 
 from poly.utils import retrieve_api_key
 
-from .protobuf.commands_pb2 import Command, CommandBatch
+if TYPE_CHECKING:
+    import requests
+
+    from poly.handlers.platform_api import PlatformAPIError
+
+    from .protobuf.commands_pb2 import Command
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +34,53 @@ warnings.filterwarnings("ignore", category=UserWarning, module="google.protobuf.
 class SourcererAPIError(Exception):
     """Exception raised when the Sourcerer API returns an error"""
 
-    pass
+    def __init__(
+        self,
+        message: str = "",
+        status_code: Optional[int] = None,
+        error_code: Optional[str] = None,
+        server_message: Optional[str] = None,
+    ):
+        super().__init__(message)
+        self.status_code = status_code
+        self.error_code = error_code
+        self.server_message = server_message
+
+    @classmethod
+    def from_request_error(
+        cls, e: "requests.exceptions.RequestException | PlatformAPIError"
+    ) -> "SourcererAPIError":
+        """Build the error for a failed request, keeping the platform's status, code and message.
+
+        The platform answers errors as JSON with `error_code` and `error_message`. A body that
+        is not a JSON object is kept as text, and an HTML error page as its status phrase.
+        """
+        response = getattr(e, "response", None)
+        if response is None:
+            return cls(f"Request failed: {e}")
+        try:
+            body = response.json()
+        except ValueError:
+            body = None
+        if not isinstance(body, dict):
+            text = response.text or ""
+            if text.lstrip().startswith("<"):
+                try:
+                    text = HTTPStatus(response.status_code).phrase
+                except ValueError:
+                    text = "Unexpected response"
+            return cls(
+                f"API Error {response.status_code}: {text}",
+                status_code=response.status_code,
+                server_message=text or None,
+            )
+        server_message = body.get("error_message") or body.get("error") or body.get("message")
+        return cls(
+            f"API Error {response.status_code}: {body}",
+            status_code=response.status_code,
+            error_code=body.get("error_code"),
+            server_message=str(server_message) if server_message else None,
+        )
 
 
 class SourcererSDK:
@@ -50,6 +100,8 @@ class SourcererSDK:
 
     @property
     def session(self) -> requests.Session:
+        import requests
+
         if self._session is None:
             session = requests.Session()
             correlation_id = f"adk-{uuid.uuid4()}"
@@ -184,6 +236,8 @@ class SourcererSDK:
         Raises:
             SourcererAPIError: If the API request fails
         """
+        import requests
+
         try:
             response = self.session.get(self._get_branches_url())
             response.raise_for_status()
@@ -218,6 +272,8 @@ class SourcererSDK:
         Raises:
             SourcererAPIError: If the API request fails
         """
+        import requests
+
         try:
             # Generate a default branch name if not provided
             if branch_name is None:
@@ -250,6 +306,7 @@ class SourcererSDK:
         self,
         deployment_message: str = "",
         conflict_resolutions: Optional[list[dict[str, Any]]] = None,
+        acknowledge_active_experiment: bool = False,
     ) -> dict[str, Any]:
         """Merge the current branch into the parent branch
 
@@ -263,6 +320,8 @@ class SourcererSDK:
                 - path: List of strings representing the path to the conflicted field (e.g., ["users", "1", "name"])
                 - strategy: Resolution strategy - "ours", "theirs", or "base"
                 - value: Optional custom value (only used with custom strategy)
+            acknowledge_active_experiment: Allow a merge into main while an experiment
+                is running. Without it the platform rejects that merge with AB_TEST_ACTIVE.
 
         Returns:
             Dictionary containing:
@@ -306,6 +365,8 @@ class SourcererSDK:
                 conflict_resolutions=resolutions
             )
         """
+        import requests
+
         try:
             # Fetch fresh; the cached sequence can lag after a write.
             self._last_known_sequence = self.fetch_last_known_sequence_number()
@@ -318,6 +379,9 @@ class SourcererSDK:
 
             if conflict_resolutions is not None:
                 payload["conflictResolutions"] = conflict_resolutions
+
+            if acknowledge_active_experiment:
+                payload["acknowledgeActiveExperiment"] = True
 
             logger.info(f"Merging branch {self.branch_id} to main")
             logger.debug(f"Merge payload: {payload}")
@@ -413,6 +477,8 @@ class SourcererSDK:
                 conflict_resolutions=resolutions
             )
         """
+        import requests
+
         try:
             self._last_known_sequence = self.fetch_last_known_sequence_number()
             payload = {
@@ -468,6 +534,8 @@ class SourcererSDK:
         Raises:
             SourcererAPIError: If the API request fails
         """
+        import requests
+
         try:
             # Fetch the branch's projection to get its sequence number
             seq: int = self.fetch_last_known_sequence_number(branch_id=branch_id)
@@ -502,6 +570,8 @@ class SourcererSDK:
         Raises:
             SourcererAPIError: If the API request fails.
         """
+        import requests
+
         if branch_id is None:
             branch_id = self.branch_id
         try:
@@ -510,15 +580,7 @@ class SourcererSDK:
             response.raise_for_status()
             return int(response.json()["lastKnownSequence"])
         except requests.exceptions.RequestException as e:
-            if hasattr(e, "response") and e.response is not None:
-                try:
-                    error_detail = e.response.json()
-                    error_msg = f"API Error {e.response.status_code}: {error_detail}"
-                except (ValueError, KeyError):
-                    error_msg = f"API request failed: {e}"
-            else:
-                error_msg = f"Request failed: {e}"
-            raise SourcererAPIError(error_msg) from e
+            raise SourcererAPIError.from_request_error(e) from e
 
     def fetch_projection(
         self,
@@ -541,6 +603,8 @@ class SourcererSDK:
         Raises:
             SourcererAPIError: If the API request fails.
         """
+        import requests
+
         use_cache = branch_id is None and at_sequence is None
         if use_cache and self._projection_cache is not None and not force_refresh:
             return self._projection_cache
@@ -574,16 +638,7 @@ class SourcererSDK:
             return projection
 
         except requests.exceptions.RequestException as e:
-            if hasattr(e, "response") and e.response is not None:
-                try:
-                    error_detail = e.response.json()
-                    error_msg = f"API Error {e.response.status_code}: {error_detail}"
-                except (ValueError, KeyError):
-                    error_msg = f"API Error {e.response.status_code}: {e.response.text}"
-            else:
-                error_msg = f"Request failed: {str(e)}"
-
-            raise SourcererAPIError(error_msg) from e
+            raise SourcererAPIError.from_request_error(e) from e
 
     def fetch_deployment_projection(self, deployment_id: str) -> dict[str, Any]:
         """Fetch projection for a specific deployment from the API.
@@ -594,6 +649,8 @@ class SourcererSDK:
         Raises:
             SourcererAPIError: If the API request fails.
         """
+        import requests
+
         try:
             response = self.session.get(self._get_deployment_projection_url(deployment_id))
             response.raise_for_status()
@@ -656,6 +713,10 @@ class SourcererSDK:
         Raises:
             SourcererAPIError: If the API request fails or no commands in queue
         """
+        import requests
+
+        from .protobuf.commands_pb2 import CommandBatch
+
         if not self._command_queue:
             raise SourcererAPIError("No commands in queue to send")
 
@@ -733,16 +794,7 @@ class SourcererSDK:
             return self.fetch_projection(force_refresh=True)
 
         except requests.exceptions.RequestException as e:
-            if hasattr(e, "response") and e.response is not None:
-                try:
-                    error_detail = e.response.json()
-                    error_msg = f"API Error {e.response.status_code}: {error_detail}"
-                except (ValueError, KeyError):
-                    error_msg = f"API Error {e.response.status_code}: {e.response.text}"
-            else:
-                error_msg = f"Request failed: {str(e)}"
-
-            raise SourcererAPIError(error_msg) from e
+            raise SourcererAPIError(self._rejection_message(e)) from e
 
     def get_project_data(self) -> dict[str, Any]:
         """Get the cached projection data
@@ -859,6 +911,8 @@ class SourcererSDK:
         Raises:
             SourcererAPIError: If the API request fails.
         """
+        import requests
+
         try:
             url = f"{self._get_branches_url()}/{branch_id}/merge-history"
             response = self.session.get(url)
@@ -884,6 +938,8 @@ class SourcererSDK:
         Raises:
             SourcererAPIError: If the API request fails.
         """
+        import requests
+
         try:
             url = f"{self._get_branches_url()}/archive"
             response = self.session.get(url)
@@ -912,6 +968,8 @@ class SourcererSDK:
         Raises:
             SourcererAPIError: If the API request fails.
         """
+        import requests
+
         try:
             url = f"{self._get_branches_url()}/{branch_id}/restore"
             response = self.session.post(url)
@@ -940,6 +998,8 @@ class SourcererSDK:
         Raises:
             SourcererAPIError: If the API request fails or if there is no current branch.
         """
+        import requests
+
         if not self.branch_id:
             raise SourcererAPIError("No current branch found. Cannot rename.")
 
@@ -972,6 +1032,8 @@ class SourcererSDK:
         Raises:
             SourcererAPIError: If the API request fails or if there is no current branch.
         """
+        import requests
+
         try:
             url = f"{self._get_branches_url()}/{branch_id}/tag"
             payload = {"tag": "staging"}
@@ -1002,6 +1064,8 @@ class SourcererSDK:
             SourcererAPIError: If the API request fails or if there is no current branch.
         """
 
+        import requests
+
         try:
             url = f"{self._get_branches_url()}/{branch_id}/tag"
             response = self.session.delete(url)
@@ -1027,6 +1091,8 @@ class SourcererSDK:
         Raises:
             SourcererAPIError: If the API request fails.
         """
+        import requests
+
         url = f"{self.base_url}/template-projects"
         try:
             response = self.session.get(url, params={"owner": "adk"})
@@ -1051,6 +1117,8 @@ class SourcererSDK:
         Raises:
             SourcererAPIError: If the API request fails.
         """
+        import requests
+
         url = f"{self.base_url}/template-projects/{template_id}/projection"
         try:
             response = self.session.get(url)
@@ -1059,6 +1127,29 @@ class SourcererSDK:
             return result.get("projection", result)
         except requests.exceptions.RequestException as e:
             raise SourcererAPIError(self._format_request_error(e)) from e
+
+    @staticmethod
+    def _rejection_message(e: requests.exceptions.RequestException) -> str:
+        """Describe why the platform refused a command batch, one reason per line."""
+        response = getattr(e, "response", None)
+        if response is None:
+            return f"Request failed: {e}"
+        try:
+            body = response.json()
+        except ValueError:
+            body = None
+        if not isinstance(body, dict):
+            body = {}
+
+        lines = [body.get("error_message") or f"API Error {response.status_code}: {response.text}"]
+        for issue in (body.get("data") or {}).get("issues") or []:
+            path = ".".join(str(part) for part in issue.get("path") or [])
+            lines.append(
+                f"- {path}: {issue.get('message')}" if path else f"- {issue.get('message')}"
+            )
+        if response.status_code == 413:
+            lines.append("The push is too large to send in one request. Push it in smaller parts.")
+        return "\n".join(lines)
 
     @staticmethod
     def _format_request_error(e: requests.exceptions.RequestException) -> str:

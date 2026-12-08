@@ -7,16 +7,14 @@ import logging
 import os
 import re
 from dataclasses import dataclass
-from typing import ClassVar, Optional
+from typing import TYPE_CHECKING, ClassVar, Optional
 
 import poly.resources.resource_utils as utils
-from poly.handlers.protobuf import integrations_pb2
-from poly.handlers.protobuf.integrations_pb2 import (
-    MCPEnabledFunctions,
-    MCPServer_Delete,
-    MCPServer_Upsert,
-)
 from poly.resources.resource import MultiResourceYamlResource, register_resource
+
+if TYPE_CHECKING:
+    from poly.handlers.protobuf import integrations_pb2
+    from poly.handlers.protobuf.integrations_pb2 import MCPServer_Delete, MCPServer_Upsert
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +55,8 @@ class MCPOAuth:
         }
 
     def to_proto(self) -> integrations_pb2.MCPOAuth:
+        from poly.handlers.protobuf import integrations_pb2
+
         return integrations_pb2.MCPOAuth(
             client_id=self.client_id,
             client_secret_name=self.client_secret_name,
@@ -124,6 +124,8 @@ class MCPAuth:
         return result
 
     def to_proto(self) -> integrations_pb2.MCPAuth:
+        from poly.handlers.protobuf import integrations_pb2
+
         return integrations_pb2.MCPAuth(
             header=self.header,
             query_param=self.query_param,
@@ -305,6 +307,9 @@ class MCPServer(MultiResourceYamlResource):
                 f"seconds, got {self.timeout}."
             )
         if self.enabled_functions is not None:
+            non_text = [f for f in self.enabled_functions if not isinstance(f, str)]
+            if non_text:
+                raise ValueError(f"enabled_functions entries must be text, got: {non_text}")
             duplicates = sorted(
                 {f for f in self.enabled_functions if self.enabled_functions.count(f) > 1}
             )
@@ -350,6 +355,9 @@ class MCPServer(MultiResourceYamlResource):
         return "upsert_mcp_server"
 
     def _build_upsert_proto(self) -> MCPServer_Upsert:
+        from poly.handlers.protobuf import integrations_pb2
+        from poly.handlers.protobuf.integrations_pb2 import MCPEnabledFunctions, MCPServer_Upsert
+
         optional_fields = {
             "auth": self.auth.to_proto() if self.auth else None,
             "timeout": self.timeout,
@@ -377,4 +385,6 @@ class MCPServer(MultiResourceYamlResource):
         return self._build_upsert_proto()
 
     def build_delete_proto(self) -> MCPServer_Delete:
+        from poly.handlers.protobuf.integrations_pb2 import MCPServer_Delete
+
         return MCPServer_Delete(id=self.resource_id)
