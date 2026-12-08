@@ -18,10 +18,8 @@ from enum import Enum
 from functools import cached_property
 from http import HTTPStatus
 from pathlib import PurePath
-from typing import Any, Optional, TypeAlias
+from typing import TYPE_CHECKING, Any, Optional, TypeAlias
 from zoneinfo import ZoneInfo
-
-from google.protobuf.message import Message
 
 import poly.resources.resource_utils as resource_utils
 import poly.utils as utils
@@ -50,6 +48,7 @@ from poly.handlers.interface import (
 )
 from poly.handlers.platform_api import PlatformAPIError
 from poly.handlers.sdk import SourcererAPIError
+from poly.library import Library
 from poly.migration_utils import (
     MigrationFlag,
     get_all_migration_flags,
@@ -57,6 +56,7 @@ from poly.migration_utils import (
     run_migrations,
 )
 from poly.resources import (
+    AsrSettings,
     BaseFlowStep,
     ChildTopic,
     Document,
@@ -77,6 +77,7 @@ from poly.resources import (
     TestCase,
     Topic,
 )
+from poly.resources.channel_settings import VoiceLLMSettings
 from poly.resources.outbound_campaign import (
     campaign_folder_of,
     route_targets,
@@ -92,6 +93,9 @@ from poly.utils.commands import queue_set_default_commands
 from poly.utils.locked_file import open_locked, read_locked
 from poly.utils.ty_check import function_code_errors
 from poly.version import __version__ as ADK_VERSION
+
+if TYPE_CHECKING:
+    from google.protobuf.message import Message
 
 logger = logging.getLogger(__name__)
 
@@ -455,6 +459,7 @@ class AgentStudioProject:
     _migration_flags: set[MigrationFlag] = None
     rtc_metadata: Optional[dict[str, dict]] = None
     _deployment_mode: Optional[DeploymentMode] = None
+    library: Optional[Library] = None
 
     # Store resources that were not loaded from the status file
     # So they aren't considered locally deleted when pushing/pulling
@@ -575,8 +580,18 @@ class AgentStudioProject:
         else:
             last_updated = datetime.now()
 
+        # Load library
+        region = config_dict.get("region", "")
+        try:
+            library = Library.load_library_from_file(region=region)
+        except ValueError as e:
+            logger.error(f"Error loading library for region '{region}': {e}")
+            library = None
+        except FileNotFoundError:
+            library = None
+
         return cls(
-            region=config_dict.get("region", ""),
+            region=region,
             account_id=config_dict.get("account_id", ""),
             project_id=config_dict.get("project_id", ""),
             resources=resources,
@@ -590,6 +605,7 @@ class AgentStudioProject:
             _not_loaded_resources=not_loaded_resources,
             _migration_flags=migration_flags,
             rtc_metadata=status_dict.get("rtc_metadata"),
+            library=library,
         )
 
     def to_dict(self) -> dict:
@@ -629,6 +645,16 @@ class AgentStudioProject:
             data, resources, migrated=migration_flags != loaded_flags
         ) or cls.compute_file_structure_info(resources)
 
+        # Load library
+        region = data.get("region", "")
+        try:
+            library = Library.load_library_from_file(region=region)
+        except ValueError as e:
+            logger.error(f"Error loading library for region '{region}': {e}")
+            library = None
+        except FileNotFoundError:
+            library = None
+
         return cls(
             region=data.get("region", ""),
             account_id=data.get("account_id", ""),
@@ -644,6 +670,7 @@ class AgentStudioProject:
             _not_loaded_resources=not_loaded_resources,
             slim_resources=slim_resources,
             rtc_metadata=data.get("rtc_metadata"),
+            library=library,
         )
 
     @staticmethod
@@ -760,6 +787,8 @@ class AgentStudioProject:
                 shutil.rmtree(account_path)
             raise
 
+        library = project.refresh_library()
+
         project._check_no_duplicate_resource_paths(project.resources)
 
         resource_mappings: list[ResourceMapping] = (
@@ -778,6 +807,7 @@ class AgentStudioProject:
             resource.save(
                 project_path,
                 resource_mappings=resource_mappings,
+                library=library,
                 resource_name=resource.name,
                 format=format,
                 save_to_cache=is_multi,
@@ -852,6 +882,7 @@ class AgentStudioProject:
 
         if projection_json is None:
             self.branch_id = self.api_handler.branch_id
+            self.refresh_library()
 
         self.save_config()
         return resources, projection
@@ -963,9 +994,10 @@ class AgentStudioProject:
         incoming_resources, slim_resources, projection = self.api_handler.pull_resources(
             projection_json=projection_json
         )
-        # Only update branch id if we used the API to pull the resources
+        # Only update branch id and library if we used the API to pull the resources
         if projection_json is None:
             self.branch_id = self.api_handler.branch_id
+            self.refresh_library()
 
         self._check_no_duplicate_resource_paths(incoming_resources)
         # -------
@@ -1247,6 +1279,7 @@ class AgentStudioProject:
                         self.root_path,
                         resource_name=resource.name,
                         resource_mappings=original_resource_mappings,
+                        library=self.library,
                         format=format,
                         save_to_cache=True,
                     )
@@ -1281,6 +1314,7 @@ class AgentStudioProject:
                     self.root_path,
                     resource_name=resource.name,
                     resource_mappings=incoming_resource_mappings,
+                    library=self.library,
                     format=format,
                     save_to_cache=True,
                 )
@@ -1329,6 +1363,7 @@ class AgentStudioProject:
                             self.root_path,
                             resource_name=local_resource.name,
                             resource_mappings=incoming_resource_mappings,
+                            library=self.library,
                             format=format,
                             save_to_cache=True,
                         )
@@ -1501,6 +1536,7 @@ class AgentStudioProject:
                         self.root_path,
                         resource_name=incoming_resource.name,
                         resource_mappings=incoming_resource_mappings,
+                        library=self.library,
                         format=format,
                     )
                     continue
@@ -1517,6 +1553,7 @@ class AgentStudioProject:
                     original_content = original_resource.to_pretty(
                         resource_name=original_resource.name,
                         resource_mappings=original_resource_mappings,
+                        library=self.library,
                     )
                     local_file_path = original_resource.get_path(self.root_path)
                 else:
@@ -1530,6 +1567,7 @@ class AgentStudioProject:
                     local_content = local_resource.to_pretty(
                         resource_name=incoming_resource.name,
                         resource_mappings=incoming_resource_mappings,
+                        library=self.library,
                     )
                 except FileNotFoundError:
                     # If local file doesn't exist:
@@ -1544,6 +1582,7 @@ class AgentStudioProject:
                             self.root_path,
                             resource_name=incoming_resource.name,
                             resource_mappings=incoming_resource_mappings,
+                            library=self.library,
                             format=format,
                         )
                     continue
@@ -1554,6 +1593,7 @@ class AgentStudioProject:
                 incoming_content = incoming_resource.to_pretty(
                     resource_name=incoming_resource.name,
                     resource_mappings=incoming_resource_mappings,
+                    library=self.library,
                 )
 
                 # If formatting is requested, format the original and incoming contents
@@ -1889,6 +1929,7 @@ class AgentStudioProject:
                 resource_mappings=resource_mappings,
                 new_resources=new_resources,
                 deleted_resources=deleted_resources,
+                library=self.library,
             )
             if validation_errors:
                 error_messages = "\n".join(validation_errors)
@@ -2234,6 +2275,7 @@ class AgentStudioProject:
                 resource.save(
                     self.root_path,
                     resource_mappings=resource_mappings,
+                    library=self.library,
                     save_to_cache=isinstance(resource, MultiResourceYamlResource),
                 )
                 reverted_files.append(resource.get_path(self.root_path))
@@ -2304,6 +2346,7 @@ class AgentStudioProject:
                     resource.get_path(self.root_path),
                     resource_name=resource.name,
                     resource_mappings=local_resources_mappings,
+                    library=self.library,
                 ),
             )
 
@@ -2506,20 +2549,27 @@ class AgentStudioProject:
 
             if before_resource and after_resource:
                 before_pretty = before_resource.to_pretty(
-                    resource_mappings=before_resource_mappings
+                    resource_mappings=before_resource_mappings,
+                    library=self.library,
                 )
-                after_pretty = after_resource.to_pretty(resource_mappings=after_resource_mappings)
+                after_pretty = after_resource.to_pretty(
+                    resource_mappings=after_resource_mappings,
+                    library=self.library,
+                )
                 if before_pretty != after_pretty:
                     diffs[before_resource.file_path] = resource_utils.get_diff(
                         before_pretty, after_pretty
                     )
             elif before_resource and not after_resource:
                 before_pretty = before_resource.to_pretty(
-                    resource_mappings=before_resource_mappings
+                    resource_mappings=before_resource_mappings,
+                    library=self.library,
                 )
                 diffs[before_resource.file_path] = resource_utils.get_diff(before_pretty, "")
             elif not before_resource and after_resource:
-                after_pretty = after_resource.to_pretty(resource_mappings=after_resource_mappings)
+                after_pretty = after_resource.to_pretty(
+                    resource_mappings=after_resource_mappings, library=self.library
+                )
                 diffs[after_resource.file_path] = resource_utils.get_diff("", after_pretty)
 
         if not diffs:
@@ -2667,8 +2717,11 @@ class AgentStudioProject:
 
             if parent_r and branch_r:
                 if parent_r.to_pretty(
-                    resource_mappings=before_resource_mappings
-                ) != branch_r.to_pretty(resource_mappings=after_resource_mappings):
+                    resource_mappings=before_resource_mappings,
+                    library=self.library,
+                ) != branch_r.to_pretty(
+                    resource_mappings=after_resource_mappings, library=self.library
+                ):
                     modified_files.append(branch_r.file_path)
             elif branch_r and not parent_r:
                 new_files.append(branch_r.file_path)
@@ -2804,6 +2857,7 @@ class AgentStudioProject:
                 resource_id=resource.resource_id,
                 resource_name=resource.resource_name,
                 resource_mappings=resource_mappings,
+                library=self.library,
                 **additional_kwargs,
             )
         except FileNotFoundError as e:
@@ -3676,6 +3730,7 @@ class AgentStudioProject:
             resource_mappings=resource_mappings,
             new_resources=new_resources,
             deleted_resources=deleted_resources,
+            library=self.library,
         )
 
     def validate_resources(
@@ -3684,6 +3739,7 @@ class AgentStudioProject:
         resource_mappings: list[ResourceMapping],
         new_resources: Optional[ResourceMap] = None,
         deleted_resources: Optional[ResourceMap] = None,
+        library: Optional[Library] = None,
     ) -> list[str]:
         """Validate all resources in the project.
 
@@ -3692,6 +3748,7 @@ class AgentStudioProject:
             resource_mappings: The mappings to resolve references with.
             new_resources: The resources the push would create, to check deletes against.
             deleted_resources: The saved resources the push would delete.
+            library: The region's model lists, to check model references against.
 
         Returns:
             list[str]: A list of validation error messages.
@@ -3722,9 +3779,17 @@ class AgentStudioProject:
                 additional_kwargs["functions"] = resources_dict.get(Function, {})
             for resource_id, resource in resources.items():
                 try:
+                    kwargs = {}
+                    if isinstance(resource, AsrSettings):
+                        kwargs["voice_llm_settings"] = next(
+                            iter(resources_dict.get(VoiceLLMSettings, {}).values()), None
+                        )
+
                     resource.validate(
                         resource_mappings=resource_mappings,
+                        library=library,
                         **additional_kwargs,
+                        **kwargs,
                     )
                 except ValueError as e:
                     # ValueError already contains context, just add file path if missing
@@ -6171,3 +6236,28 @@ class AgentStudioProject:
             return datetime.strptime(deployment["created_at"], "%a, %d %b %Y %H:%M:%S %Z")
 
         return max(deployments, key=created_at, default=None)
+
+    def refresh_library(self, force_refresh: bool = False) -> Library:
+        """Load the library for the current region.
+
+        The library will be refreshed if:
+        - No library has been loaded
+        - The force_refresh flag is set to True
+        - The library was last refreshed more than a day ago
+
+        Args:
+            force_refresh (bool): Whether to force a refresh of the library.
+
+        Returns:
+            Library: The refreshed library object.
+        """
+        if not self.library or force_refresh or self.library.is_stale:
+            try:
+                library = Library.load_library_from_api(self.region, self.api_handler)
+                self.library = library
+            except Exception as e:
+                if not force_refresh:
+                    logger.warning(f"Failed to refresh library: {e}")
+                else:
+                    raise
+        return self.library

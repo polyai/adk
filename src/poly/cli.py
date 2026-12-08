@@ -3,92 +3,297 @@
 Copyright PolyAI Limited
 """
 
+import importlib
 import logging
 import os
 import sys
 import traceback
 from argparse import ArgumentParser
+from collections.abc import Iterable
+from typing import NamedTuple
 
 import argcomplete
 
-from poly.cli_commands.apikey import ApiKeyCommand
-from poly.cli_commands.audio_cache import AudioCacheCommand
-from poly.cli_commands.auth import LoginCommand
 from poly.cli_commands.base import (
+    BUILDER_API_GROUP,
     COMMAND_GROUP_ORDER,
+    GETTING_STARTED_GROUP,
+    OTHER_GROUP,
+    PROJECT_SYNC_GROUP,
     BaseCommand,
     GroupedHelpFormatter,
     Parents,
     add_grouped_subparsers,
     group_subcommands,
 )
-from poly.cli_commands.branch import BranchCommand
-from poly.cli_commands.call import CallCommand
-from poly.cli_commands.campaign import CampaignCommand
-from poly.cli_commands.chat import ChatCommand
-from poly.cli_commands.conversations import ConversationsCommand
-from poly.cli_commands.deployments import DeploymentsCommand
-from poly.cli_commands.functions import FunctionsCommand
-from poly.cli_commands.metrics import MetricsCommand
-from poly.cli_commands.project import InitCommand, ProjectCommand, StudioCommand
-from poly.cli_commands.review import ReviewCommand
-from poly.cli_commands.rtc import RTCCommand
-from poly.cli_commands.secrets import SecretsCommand
-from poly.cli_commands.setup import SetupCommand
-from poly.cli_commands.shared import REGION_CHOICES, get_package_version, region_type
-from poly.cli_commands.sync import (
-    DiffCommand,
-    FetchCommand,
-    FormatCommand,
-    PullCommand,
-    PushCommand,
-    RevertCommand,
-    StatusCommand,
-    ValidateCommand,
-)
-from poly.cli_commands.template import TemplateCommand
-from poly.cli_commands.testing import TestingCommand
-from poly.cli_commands.transcripts import TranscriptsCommand
-from poly.cli_commands.update import UpdateCommand, display_update_message
-from poly.cli_commands.utils import CompletionCommand, DocsCommand
-from poly.output.json_output import json_print
+from poly.version import __version__
 
 logger = logging.getLogger(__name__)
 
-COMMANDS = [
-    InitCommand,
-    SetupCommand,
-    LoginCommand,
-    ApiKeyCommand,
-    StudioCommand,
-    ProjectCommand,
-    TemplateCommand,
-    FetchCommand,
-    PullCommand,
-    PushCommand,
-    StatusCommand,
-    RevertCommand,
-    FormatCommand,
-    ValidateCommand,
-    DiffCommand,
-    ReviewCommand,
-    BranchCommand,
-    DeploymentsCommand,
-    MetricsCommand,
-    ConversationsCommand,
-    TranscriptsCommand,
-    AudioCacheCommand,
-    FunctionsCommand,
-    CampaignCommand,
-    SecretsCommand,
-    TestingCommand,
-    RTCCommand,
-    ChatCommand,
-    CallCommand,
-    DocsCommand,
-    CompletionCommand,
-    UpdateCommand,
+
+class CommandEntry(NamedTuple):
+    """A top-level command, described without importing its module."""
+
+    command: str
+    module: str
+    class_name: str
+    group: str
+    help: str
+
+    def load(self) -> type[BaseCommand]:
+        """Import the command's module and return its class."""
+        module = importlib.import_module(f"poly.cli_commands.{self.module}")
+        return getattr(module, self.class_name)
+
+
+# Every top-level command, in the order ``poly --help`` lists them. Only the invoked
+# command's module is imported; the others get a placeholder subparser with the same
+# name and help line, so ``poly --help`` and ``poly --version`` import no command.
+# ``group`` and ``help`` must match the command class (checked in cli_test.py).
+COMMAND_REGISTRY = [
+    CommandEntry(
+        "init",
+        "project",
+        "InitCommand",
+        GETTING_STARTED_GROUP,
+        "Initialize a new Agent Studio project.",
+    ),
+    CommandEntry(
+        "setup",
+        "setup",
+        "SetupCommand",
+        GETTING_STARTED_GROUP,
+        "Set up the ADK: auth, shell completion, AI skills, and a project",
+    ),
+    CommandEntry(
+        "login",
+        "auth",
+        "LoginCommand",
+        GETTING_STARTED_GROUP,
+        "Log in to an existing Agent Studio account",
+    ),
+    CommandEntry(
+        "apikey",
+        "apikey",
+        "ApiKeyCommand",
+        GETTING_STARTED_GROUP,
+        "Create an account API key and export POLY_API_KEY for the PolyAI APIs.",
+    ),
+    CommandEntry(
+        "studio",
+        "project",
+        "StudioCommand",
+        GETTING_STARTED_GROUP,
+        "Open the current project in Agent Studio (web).",
+    ),
+    CommandEntry(
+        "project",
+        "project",
+        "ProjectCommand",
+        GETTING_STARTED_GROUP,
+        "Manage Agent Studio projects.",
+    ),
+    CommandEntry(
+        "template",
+        "template",
+        "TemplateCommand",
+        OTHER_GROUP,
+        "Browse and load example project templates.",
+    ),
+    CommandEntry(
+        "fetch",
+        "sync",
+        "FetchCommand",
+        OTHER_GROUP,
+        "Fetch the latest project state from Agent Studio without modifying local files.",
+    ),
+    CommandEntry(
+        "pull",
+        "sync",
+        "PullCommand",
+        PROJECT_SYNC_GROUP,
+        "Pull the latest project configuration from Agent Studio.",
+    ),
+    CommandEntry(
+        "push",
+        "sync",
+        "PushCommand",
+        PROJECT_SYNC_GROUP,
+        "Push the project configuration to Agent Studio.",
+    ),
+    CommandEntry(
+        "status",
+        "sync",
+        "StatusCommand",
+        PROJECT_SYNC_GROUP,
+        "Check the changed files of the project.",
+    ),
+    CommandEntry(
+        "revert",
+        "sync",
+        "RevertCommand",
+        PROJECT_SYNC_GROUP,
+        "Revert changes in the project.",
+    ),
+    CommandEntry(
+        "format",
+        "sync",
+        "FormatCommand",
+        PROJECT_SYNC_GROUP,
+        "Run ruff and YAML/JSON formatting on the project (optional ty with --ty).",
+    ),
+    CommandEntry(
+        "validate",
+        "sync",
+        "ValidateCommand",
+        PROJECT_SYNC_GROUP,
+        "Validate the project configuration locally.",
+    ),
+    CommandEntry(
+        "diff",
+        "sync",
+        "DiffCommand",
+        PROJECT_SYNC_GROUP,
+        "Show the changes made to the project.",
+    ),
+    CommandEntry(
+        "review",
+        "review",
+        "ReviewCommand",
+        PROJECT_SYNC_GROUP,
+        "Create a GitHub Gist of Agent Studio project changes to share changes.",
+    ),
+    CommandEntry(
+        "branch",
+        "branch",
+        "BranchCommand",
+        PROJECT_SYNC_GROUP,
+        "Manage branches in the Agent Studio project.",
+    ),
+    CommandEntry(
+        "deployments",
+        "deployments",
+        "DeploymentsCommand",
+        BUILDER_API_GROUP,
+        "Manage deployments for the project.",
+    ),
+    CommandEntry(
+        "metrics",
+        "metrics",
+        "MetricsCommand",
+        BUILDER_API_GROUP,
+        "Manage custom metrics in the Agent Studio project.",
+    ),
+    CommandEntry(
+        "conversations",
+        "conversations",
+        "ConversationsCommand",
+        BUILDER_API_GROUP,
+        "List and inspect conversations.",
+    ),
+    CommandEntry(
+        "transcripts",
+        "transcripts",
+        "TranscriptsCommand",
+        BUILDER_API_GROUP,
+        "Search transcripts for a phrase, or read one conversation's transcript.",
+    ),
+    CommandEntry(
+        "audio-cache",
+        "audio_cache",
+        "AudioCacheCommand",
+        BUILDER_API_GROUP,
+        "Manage cached TTS audio via the Audio Cache API.",
+    ),
+    CommandEntry(
+        "functions",
+        "functions",
+        "FunctionsCommand",
+        BUILDER_API_GROUP,
+        "Manage Functions via the public Functions REST API.",
+    ),
+    CommandEntry(
+        "campaign",
+        "campaign",
+        "CampaignCommand",
+        BUILDER_API_GROUP,
+        "Validate, preview, test and run outbound campaigns.",
+    ),
+    CommandEntry(
+        "secrets",
+        "secrets",
+        "SecretsCommand",
+        BUILDER_API_GROUP,
+        "Manage account secrets",
+    ),
+    CommandEntry(
+        "library",
+        "library",
+        "LibraryCommand",
+        BUILDER_API_GROUP,
+        "Browse the models available in Agent Studio.",
+    ),
+    CommandEntry(
+        "test",
+        "testing",
+        "TestingCommand",
+        PROJECT_SYNC_GROUP,
+        "Manage and run tests for the project.",
+    ),
+    CommandEntry(
+        "rtc",
+        "rtc",
+        "RTCCommand",
+        PROJECT_SYNC_GROUP,
+        "Manage Real-Time Configuration.",
+    ),
+    CommandEntry(
+        "chat",
+        "chat",
+        "ChatCommand",
+        PROJECT_SYNC_GROUP,
+        "Start an interactive chat session with the agent.",
+    ),
+    CommandEntry(
+        "call",
+        "call",
+        "CallCommand",
+        PROJECT_SYNC_GROUP,
+        "Start an interactive voice call with the agent.",
+    ),
+    CommandEntry(
+        "docs",
+        "utils",
+        "DocsCommand",
+        OTHER_GROUP,
+        "Outputs documentation for a given topic.",
+    ),
+    CommandEntry(
+        "completion",
+        "utils",
+        "CompletionCommand",
+        OTHER_GROUP,
+        "Generate shell completion scripts",
+    ),
+    CommandEntry(
+        "update",
+        "update",
+        "UpdateCommand",
+        GETTING_STARTED_GROUP,
+        "Update the Poly CLI and its AI agent skills to the latest version.",
+    ),
 ]
+
+
+def invoked_command(argv: list[str]) -> str | None:
+    """The top-level command named in ``argv``, or None if there isn't one.
+
+    The root parser's only options are ``--help`` and ``--version``, neither of which
+    takes a value, so the first argument that isn't an option is the command.
+    """
+    names = {entry.command for entry in COMMAND_REGISTRY}
+    first = next((arg for arg in argv if not arg.startswith("-")), None)
+    return first if first in names else None
 
 
 class AgentStudioCLI:
@@ -96,23 +301,14 @@ class AgentStudioCLI:
 
     commands: list[type[BaseCommand]] = []
 
-    def register_commands(self):
-        """Register commands to the CLI."""
-        self.commands = COMMANDS
+    def register_commands(self, names: Iterable[str] | None = None) -> None:
+        """Load the command classes named in ``names``, or every command if it is None."""
+        self.commands = [
+            entry.load() for entry in COMMAND_REGISTRY if names is None or entry.command in names
+        ]
 
-    def _create_parser(self):
-        try:
-            _version = get_package_version()
-        except Exception:
-            _version = "unknown"
-        parser = ArgumentParser(formatter_class=GroupedHelpFormatter)
-        parser.add_argument(
-            "-v",
-            "--version",
-            action="version",
-            version=_version,
-            help="show the version and exit",
-        )
+    def _create_parents(self) -> Parents:
+        from poly.cli_commands.shared import REGION_CHOICES, region_type
 
         # Shared parent parser so --verbose works after any subcommand
         verbose_parent = ArgumentParser(add_help=False)
@@ -169,7 +365,7 @@ class AgentStudioCLI:
             "--region and --project_id.",
         )
 
-        parents = Parents(
+        return Parents(
             verbose=verbose_parent,
             json=json_parent,
             debug=debug_parent,
@@ -177,15 +373,30 @@ class AgentStudioCLI:
             scope=scope_parent,
         )
 
+    def _create_parser(self):
+        parser = ArgumentParser(formatter_class=GroupedHelpFormatter)
+        parser.add_argument(
+            "-v",
+            "--version",
+            action="version",
+            version=__version__,
+            help="show the version and exit",
+        )
+
         subparsers = add_grouped_subparsers(parser, dest="command", metavar="<command>")
 
-        for command in self.commands:
-            command.add_arguments(subparsers, parents=parents)
+        loaded = {command.command: command for command in self.commands}
+        parents = self._create_parents() if loaded else None
+        for entry in COMMAND_REGISTRY:
+            if entry.command in loaded:
+                loaded[entry.command].add_arguments(subparsers, parents=parents)
+            else:
+                subparsers.add_parser(entry.command, help=entry.help)
 
         # Split the (long) flat command list into titled sections for --help.
         group_subcommands(
             subparsers,
-            {command.command: command.group for command in self.commands},
+            {entry.command: entry.group for entry in COMMAND_REGISTRY},
             COMMAND_GROUP_ORDER,
         )
 
@@ -205,6 +416,8 @@ class AgentStudioCLI:
                     return
         except Exception as e:
             if getattr(args, "json", False) or getattr(args, "output_json_commands", False):
+                from poly.output.json_output import json_print
+
                 json_print({"success": False, "error": str(e), "traceback": traceback.format_exc()})
                 sys.exit(1)
             else:
@@ -214,21 +427,26 @@ class AgentStudioCLI:
 
     def main(self, sys_args=None):
         """Main entry point for the CLI tool."""
-        self.register_commands()
+        argv = sys_args or sys.argv[1:]
+        if "_ARGCOMPLETE" in os.environ:
+            comp_line = os.environ.get("COMP_LINE", "")
+            comp_point = int(os.environ.get("COMP_POINT", len(comp_line)))
+            command = invoked_command(comp_line[:comp_point].split()[1:])
+        else:
+            command = invoked_command(argv)
+        self.register_commands([command] if command else [])
         parser = self._create_parser()
         argcomplete.autocomplete(parser, always_complete_options=False)
 
         try:
-            if sys_args:
-                args = parser.parse_args(args=sys_args)
-            else:
-                args = parser.parse_args()
+            args = parser.parse_args(args=argv)
 
+            from poly.cli_commands.update import display_update_message
             from poly.output.console import set_verbose
 
             set_verbose(getattr(args, "verbose", False))
             # 'poly update' does its own, more thorough check, so skip the passive one.
-            if args.command != UpdateCommand.command:
+            if args.command != "update":
                 display_update_message(output_json=getattr(args, "json", False))
             self._run_command(args)
         except SystemExit:

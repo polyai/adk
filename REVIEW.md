@@ -17,9 +17,10 @@ Report **blocking** issues first, then **nits**. Don't comment on what the ignor
    - `print`, prompts, console output or `sys.exit` inside `project.py`. Project methods return
      data or raise, and the command decides how to show it.
 2. **PR title type.** The title becomes the release. `feat:` for anything a user can see,
-   including output or on-disk changes. `fix:`/`perf:` for patches. `chore:`/`docs:`/`ci:`/`build:`/
-   `refactor:`/`style:`/`test:` don't release, so a user-visible change under one of them never
-   ships a release.
+   including output or on-disk changes. `fix:`/`perf:` for patches. `sync:` (also a patch) only
+   for bringing the bundled experimental config schema or runtime stubs up to date with
+   production. `chore:`/`docs:`/`ci:`/`build:`/`refactor:`/`style:`/`test:` don't release, so a
+   user-visible change under one of them never ships a release.
 3. **Version or changelog edits.** Versions in `pyproject.toml` and `skills/*/SKILL.md`, and
    `CHANGELOG.md`, are written by semantic-release. A hand edit is wrong. Don't ask for a bump
    either.
@@ -48,6 +49,12 @@ Report **blocking** issues first, then **nits**. Don't comment on what the ignor
   `load_project`, `json_print`) instead of reusing or extending it.
 - Back-compat shims or code nothing calls. Delete it.
 - Flags or terms that differ from sibling commands (`--json`, `--path`, `--force`, region names).
+- `--json` output that isn't one object with `"success"`, prints a list as a bare array
+  instead of under a named key, or reports errors without `fail()` (`{"success": false, "error": ...}`).
+- A module-level import of protobuf messages (`handlers/protobuf/`, `google.protobuf`) or another
+  heavy library (`requests`, `rich`, `asyncio`). Import it inside the function that uses it, with
+  annotation-only names under `if TYPE_CHECKING:`.
+- A new or renamed command whose `COMMAND_REGISTRY` entry in `cli.py` is missing or out of date.
 - Tests in a new file or class when an existing one fits, or mocks deeper than the API boundary.
 - No manual QA notes for a new or changed command.
 

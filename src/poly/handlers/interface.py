@@ -5,13 +5,10 @@ Copyright PolyAI Limited"""
 import json
 import uuid
 from datetime import datetime
-from typing import Any, NoReturn, Optional
-
-from google.protobuf.message import Message
+from typing import TYPE_CHECKING, Any, NoReturn, Optional
 
 from poly.handlers.platform_api import PlatformAPIError, PlatformAPIHandler
 from poly.handlers.posthog import PosthogHandler
-from poly.handlers.protobuf.commands_pb2 import Command
 from poly.handlers.sdk import SourcererAPIError
 from poly.handlers.sync_client import SyncClientHandler
 from poly.resources import (
@@ -35,6 +32,11 @@ from poly.resources import (
     Variant,
     VariantAttribute,
 )
+
+if TYPE_CHECKING:
+    from google.protobuf.message import Message
+
+    from poly.handlers.protobuf.commands_pb2 import Command
 
 REGIONS = [
     "us-1",
@@ -520,6 +522,8 @@ class AgentStudioInterface:
             list[Message]: A list of queued Command protobuf messages.
         """
         import requests
+
+        from poly.handlers.protobuf.commands_pb2 import Command
 
         try:
             metadata = self.sync_client.sdk.create_metadata()
@@ -2066,3 +2070,27 @@ class AgentStudioInterface:
     def get_transcript(region: str, conversation_id: str, project_id: str) -> dict:
         """Fetch one conversation's full transcript."""
         return PlatformAPIHandler.get_transcript(region, conversation_id, project_id)
+
+    @staticmethod
+    def get_llm_models(region: str) -> list[dict]:
+        """Get the list of available LLM models.
+
+        Args:
+            region: The region name.
+
+        Returns:
+            list[dict]: The available LLM models.
+        """
+        return PlatformAPIHandler.get_llm_models(region)
+
+    @staticmethod
+    def get_asr_models(region: str) -> list[dict]:
+        """Get the list of available ASR models.
+
+        Args:
+            region: The region name.
+
+        Returns:
+            list[dict]: The available ASR models.
+        """
+        return PlatformAPIHandler.get_asr_models(region)

@@ -4,11 +4,12 @@ Copyright PolyAI Limited
 """
 
 import uuid
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from poly.handlers.protobuf import outbound_campaigns_pb2
-from poly.handlers.protobuf.commands_pb2 import Command
 from poly.handlers.sdk import SourcererSDK
+
+if TYPE_CHECKING:
+    from poly.handlers.protobuf.commands_pb2 import Command
 
 
 class CampaignHandler:
@@ -24,6 +25,9 @@ class CampaignHandler:
 
     def publish(self, campaign_id: str) -> dict[str, Any]:
         """Publish the campaign's draft to live."""
+        from poly.handlers.protobuf import outbound_campaigns_pb2
+        from poly.handlers.protobuf.commands_pb2 import Command
+
         return self._send(
             Command(
                 type="outbound_campaign_publish",
@@ -35,6 +39,9 @@ class CampaignHandler:
 
     def pause(self, campaign_id: str) -> dict[str, Any]:
         """Pause the live campaign."""
+        from poly.handlers.protobuf import outbound_campaigns_pb2
+        from poly.handlers.protobuf.commands_pb2 import Command
+
         return self._send(
             Command(
                 type="outbound_campaign_pause",
@@ -46,6 +53,9 @@ class CampaignHandler:
 
     def resume(self, campaign_id: str) -> dict[str, Any]:
         """Resume the paused live campaign."""
+        from poly.handlers.protobuf import outbound_campaigns_pb2
+        from poly.handlers.protobuf.commands_pb2 import Command
+
         return self._send(
             Command(
                 type="outbound_campaign_resume",
@@ -57,6 +67,9 @@ class CampaignHandler:
 
     def archive(self, campaign_id: str) -> dict[str, Any]:
         """Archive the campaign."""
+        from poly.handlers.protobuf import outbound_campaigns_pb2
+        from poly.handlers.protobuf.commands_pb2 import Command
+
         return self._send(
             Command(
                 type="outbound_campaign_archive_definition",

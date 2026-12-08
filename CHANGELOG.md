@@ -2,6 +2,77 @@
 
 <!-- version list -->
 
+## v0.97.2 (2026-12-08)
+
+### Performance Improvements
+
+- Keep reference tables for the last few mappings lists
+  ([#462](https://github.com/polyai/adk/pull/462),
+  [`447724e`](https://github.com/polyai/adk/commit/447724effbd51b7d01a0d7d5728c5b9953094754))
+
+- Load only the invoked command and import protobuf where it is used
+  ([#463](https://github.com/polyai/adk/pull/463),
+  [`f2d6466`](https://github.com/polyai/adk/commit/f2d64668f8d2e6ae6315b60c047d42b39a78a720))
+
+- Reuse the parsed tree when checking function syntax
+  ([#460](https://github.com/polyai/adk/pull/460),
+  [`1cdfd4c`](https://github.com/polyai/adk/commit/1cdfd4ca28cbd584aba916c1cd35c8934380c441))
+
+
+## v0.97.1 (2026-12-07)
+
+### Bug Fixes
+
+- Show a deployment's change summary in poly deployments show
+  ([#449](https://github.com/polyai/adk/pull/449),
+  [`f6de0e9`](https://github.com/polyai/adk/commit/f6de0e98df7aba962e704eed712e15267e910110))
+
+
+## v0.97.0 (2026-12-04)
+
+### Features
+
+- Set the voice channel's ASR model and the voice and web chat language models by name
+  ([#441](https://github.com/polyai/adk/pull/441),
+  [`f03b147`](https://github.com/polyai/adk/commit/f03b147d7a83cf052d918e4a7c6fc6c43c89d4e4))
+
+
+## v0.96.0 (2026-12-04)
+
+### Features
+
+- Write flow step ASR and LLM overrides by model name
+  ([#436](https://github.com/polyai/adk/pull/436),
+  [`4b867d7`](https://github.com/polyai/adk/commit/4b867d7babe10f6a2f71138a7dc7b942216e4c1d))
+
+
+## v0.95.1 (2026-12-04)
+
+### Chores
+
+- Update licenses.json for google-crc32c 1.9.1 ([#458](https://github.com/polyai/adk/pull/458),
+  [`cf2f25e`](https://github.com/polyai/adk/commit/cf2f25ea5c595694728d22d1fb8b4f70c617fe5f))
+
+### Continuous Integration
+
+- Add a sync commit type that releases a patch ([#455](https://github.com/polyai/adk/pull/455),
+  [`2613bb9`](https://github.com/polyai/adk/commit/2613bb902d5aca5f447beda0e21aa6dbbdca97a3))
+
+### Sync
+
+- Experimental config schema and runtime stubs with production
+  ([#456](https://github.com/polyai/adk/pull/456),
+  [`502985a`](https://github.com/polyai/adk/commit/502985aa4b402119089c2840483fa114f2d7ac12))
+
+
+## v0.95.0 (2026-12-03)
+
+### Features
+
+- Add poly library to list language and ASR models ([#435](https://github.com/polyai/adk/pull/435),
+  [`20c53ea`](https://github.com/polyai/adk/commit/20c53eab8e96e468010160b030a38d2c27a6f1de))
+
+
 ## v0.94.0 (2026-12-02)
 
 ### Bug Fixes
