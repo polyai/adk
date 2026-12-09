@@ -11,7 +11,7 @@ import os
 import shutil
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field, fields
 from datetime import UTC, datetime, timedelta
 from enum import Enum
@@ -77,6 +77,7 @@ from poly.resources import (
     SubResourceMap,
     TestCase,
     Topic,
+    Variable,
 )
 from poly.resources.api_integration import MCP_KIND
 from poly.resources.channel_settings import VoiceLLMSettings
@@ -1106,7 +1107,18 @@ class AgentStudioProject:
 
     def _delete_new_resources(self) -> None:
         """Delete locally-new resources that don't exist on the remote."""
-        new_resources, _, _ = self.find_new_kept_deleted(self.discover_local_resources())
+        # Variables have no files, so finding them (which reads every function) is skipped.
+        discovered = self.discover_local_resources(skip=(Variable,))
+        known_files = {
+            os.path.join(self.root_path, file_path) for file_path in self.file_structure_info
+        }
+        # Usually the pull has just written every local file, so none is new and matching them
+        # all to resources would find nothing to delete.
+        if known_files and all(
+            file_path in known_files for paths in discovered.values() for file_path in paths
+        ):
+            return
+        new_resources, _, _ = self.find_new_kept_deleted(discovered)
         pronunciations = []
         for resource_mapping in new_resources:
             # Pronunciation uses position as a "name" — deleting out of order
@@ -2832,7 +2844,9 @@ class AgentStudioProject:
         return new_files, modified_files, deleted_files
 
     def discover_local_resources(
-        self, conflict_files: Optional[list[str]] = None
+        self,
+        conflict_files: Optional[list[str]] = None,
+        skip: Collection[type[Resource]] = (),
     ) -> DiscoveredResourcePaths:
         """Return a dict of all discovered resources locally
         Using the resource name as the key
@@ -2841,6 +2855,7 @@ class AgentStudioProject:
             conflict_files (Optional[list[str]]): If provided, files whose discovery hits a
                 merge conflict are appended here and that resource type is skipped instead of
                 raising. If None, a MergeConflictError propagates.
+            skip (Collection[type[Resource]]): Resource types not to discover.
 
         Returns:
             DiscoveredResourcePaths: A dictionary mapping resource types to
@@ -2848,6 +2863,8 @@ class AgentStudioProject:
         """
         discovered_resources: DiscoveredResourcePaths = {}
         for resource_class in RESOURCE_NAME_TO_CLASS.values():
+            if resource_class in skip:
+                continue
             try:
                 discovered = resource_class.discover_resources(self.root_path)
             except resource_utils.MergeConflictError as e:

@@ -167,6 +167,39 @@ class InitProjectOnSaveTest(unittest.TestCase):
         self.assertIsNotNone(project)
 
 
+class DeleteNewResourcesTest(unittest.TestCase):
+    """Tests for _delete_new_resources, which a forced pull runs after writing every file."""
+
+    def test_nothing_is_matched_when_every_local_file_is_known(self):
+        project = AgentStudioProject.from_dict(PROJECT_DATA, _copy_test_project(self))
+
+        with patch.object(project, "find_new_kept_deleted") as find_new_kept_deleted:
+            project._delete_new_resources()
+
+        find_new_kept_deleted.assert_not_called()
+
+    def test_a_local_file_the_remote_lacks_is_deleted(self):
+        root = _copy_test_project(self)
+        leftover = os.path.join(root, "topics", "local_only.yaml")
+        with open(leftover, "w", encoding="utf-8") as f:
+            f.write("name: Local only\ncontent: hi\n")
+        project = AgentStudioProject.from_dict(PROJECT_DATA, root)
+
+        project._delete_new_resources()
+
+        self.assertFalse(os.path.exists(leftover))
+        self.assertTrue(os.path.exists(os.path.join(root, "topics", "topic_1.yaml")))
+
+    def test_variables_are_not_discovered(self):
+        """Variables have no files to delete, and finding them reads every function."""
+        project = AgentStudioProject.from_dict(PROJECT_DATA, _copy_test_project(self))
+
+        with patch.object(Variable, "discover_resources") as discover_variables:
+            project._delete_new_resources()
+
+        discover_variables.assert_not_called()
+
+
 class SortPathsForReverseDeletionTest(unittest.TestCase):
     """Tests for _sort_paths_for_reverse_deletion (Pronunciation vs lexicographic order)."""
 
