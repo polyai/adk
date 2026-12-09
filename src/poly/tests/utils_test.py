@@ -361,9 +361,7 @@ class GeneratedTypeStubPackageTests(unittest.TestCase):
         and names re-exported in __all__ that the stubs never defined.
         """
         # The stubs import pydantic, which is not a test dependency.
-        fake_pydantic = types.ModuleType("pydantic")
-        fake_pydantic.BaseModel = object
-        sys.modules["pydantic"] = fake_pydantic
+        sys.modules["pydantic"] = _fake_pydantic()
         sys.path.insert(0, self.project_path)
         importlib.invalidate_caches()
 
@@ -384,9 +382,7 @@ class CommittedTypeStubTests(unittest.TestCase):
     def setUp(self) -> None:
         """Fake pydantic (a runtime-only dependency the stubs import)."""
         self._original_pydantic = sys.modules.get("pydantic")
-        fake_pydantic = types.ModuleType("pydantic")
-        fake_pydantic.BaseModel = object
-        sys.modules["pydantic"] = fake_pydantic
+        sys.modules["pydantic"] = _fake_pydantic()
 
     def tearDown(self) -> None:
         """Restore pydantic and drop poly.types submodules imported by the walk."""
@@ -426,6 +422,14 @@ class CommittedTypeStubTests(unittest.TestCase):
             with self.subTest(resource.name):
                 match = absolute_import.search(resource.read_text(encoding="utf-8"))
                 self.assertIsNone(match)
+
+
+def _fake_pydantic() -> types.ModuleType:
+    """A stand-in for the pydantic names the stubs import."""
+    fake = types.ModuleType("pydantic")
+    fake.BaseModel = fake.Json = object
+    fake.StrictBool, fake.StrictStr = bool, str
+    return fake
 
 
 class CodeUtilsTests(unittest.TestCase):
