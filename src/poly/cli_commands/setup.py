@@ -51,8 +51,7 @@ class SetupRun:
     """Usage events for one ``poly setup`` run, sent under the install id.
 
     Sends ``setup_started``, one ``setup_step`` per step and ``setup_completed``,
-    each with the run's random ``run_id``. If the first event is not sent (opt-out
-    or no network), nothing else is.
+    each with the run's random ``run_id``. If usage data is off, nothing is sent.
     """
 
     def __init__(self, region: str | None, **started: object) -> None:

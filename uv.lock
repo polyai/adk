@@ -812,7 +812,7 @@ wheels = [
 
 [[package]]
 name = "polyai-adk"
-version = "0.97.2"
+version = "0.77.5"
 source = { editable = "." }
 dependencies = [
     { name = "argcomplete" },
@@ -827,9 +827,9 @@ dependencies = [
     { name = "requests" },
     { name = "rich" },
     { name = "ruamel-yaml" },
-    { name = "ruamel-yaml-clib", marker = "python_full_version < '3.15' and ((platform_machine == 'AMD64' and platform_python_implementation == 'CPython') or (platform_machine == 'aarch64' and platform_python_implementation == 'CPython') or (platform_machine == 'arm64' and platform_python_implementation == 'CPython') or (platform_machine == 'x86_64' and platform_python_implementation == 'CPython'))" },
+    { name = "ruamel-yaml-clib", marker = "(python_full_version < '3.15' and platform_machine == 'AMD64' and platform_python_implementation == 'CPython') or (python_full_version < '3.15' and platform_machine == 'aarch64' and platform_python_implementation == 'CPython') or (python_full_version < '3.15' and platform_machine == 'arm64' and platform_python_implementation == 'CPython') or (python_full_version < '3.15' and platform_machine == 'x86_64' and platform_python_implementation == 'CPython')" },
     { name = "ruff" },
-    { name = "ryaml", marker = "python_full_version < '3.15' and ((platform_machine == 'AMD64' and platform_python_implementation == 'CPython') or (platform_machine == 'ARM64' and platform_python_implementation == 'CPython') or (platform_machine == 'aarch64' and platform_python_implementation == 'CPython') or (platform_machine == 'arm64' and platform_python_implementation == 'CPython') or (platform_machine == 'x86_64' and platform_python_implementation == 'CPython'))" },
+    { name = "ryaml", marker = "(python_full_version < '3.15' and platform_machine == 'AMD64' and platform_python_implementation == 'CPython') or (python_full_version < '3.15' and platform_machine == 'ARM64' and platform_python_implementation == 'CPython') or (python_full_version < '3.15' and platform_machine == 'aarch64' and platform_python_implementation == 'CPython') or (python_full_version < '3.15' and platform_machine == 'arm64' and platform_python_implementation == 'CPython') or (python_full_version < '3.15' and platform_machine == 'x86_64' and platform_python_implementation == 'CPython')" },
     { name = "ty" },
     { name = "tzdata", marker = "sys_platform == 'win32'" },
 ]
@@ -883,9 +883,9 @@ requires-dist = [
     { name = "requests", specifier = "==2.31.0" },
     { name = "rich", specifier = ">=13.0.0" },
     { name = "ruamel-yaml", specifier = ">=0.18.0" },
-    { name = "ruamel-yaml-clib", marker = "python_full_version < '3.15' and ((platform_machine == 'AMD64' and platform_python_implementation == 'CPython') or (platform_machine == 'aarch64' and platform_python_implementation == 'CPython') or (platform_machine == 'arm64' and platform_python_implementation == 'CPython') or (platform_machine == 'x86_64' and platform_python_implementation == 'CPython'))", specifier = "==0.2.15" },
+    { name = "ruamel-yaml-clib", marker = "(python_full_version < '3.15' and platform_machine == 'AMD64' and platform_python_implementation == 'CPython') or (python_full_version < '3.15' and platform_machine == 'aarch64' and platform_python_implementation == 'CPython') or (python_full_version < '3.15' and platform_machine == 'arm64' and platform_python_implementation == 'CPython') or (python_full_version < '3.15' and platform_machine == 'x86_64' and platform_python_implementation == 'CPython')", specifier = "==0.2.15" },
     { name = "ruff", specifier = ">=0.14.0" },
-    { name = "ryaml", marker = "python_full_version < '3.15' and ((platform_machine == 'AMD64' and platform_python_implementation == 'CPython') or (platform_machine == 'ARM64' and platform_python_implementation == 'CPython') or (platform_machine == 'aarch64' and platform_python_implementation == 'CPython') or (platform_machine == 'arm64' and platform_python_implementation == 'CPython') or (platform_machine == 'x86_64' and platform_python_implementation == 'CPython'))", specifier = "==0.5.1" },
+    { name = "ryaml", marker = "(python_full_version < '3.15' and platform_machine == 'AMD64' and platform_python_implementation == 'CPython') or (python_full_version < '3.15' and platform_machine == 'ARM64' and platform_python_implementation == 'CPython') or (python_full_version < '3.15' and platform_machine == 'aarch64' and platform_python_implementation == 'CPython') or (python_full_version < '3.15' and platform_machine == 'arm64' and platform_python_implementation == 'CPython') or (python_full_version < '3.15' and platform_machine == 'x86_64' and platform_python_implementation == 'CPython')", specifier = "==0.5.1" },
     { name = "sounddevice", marker = "extra == 'call'", specifier = "==0.5.6" },
     { name = "tomli-w", marker = "extra == 'dev'", specifier = ">=1.0.0" },
     { name = "ty" },

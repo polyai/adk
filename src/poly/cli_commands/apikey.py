@@ -809,8 +809,10 @@ class ApiKeyCommand(BaseCommand):
                     step = "signin"
                     jwt_token, session = sign_in()
 
-            # Saves who signed in; sends cli_signup only for a new studio account.
-            report_signin(region, auth_response)
+            # One cli_signin per real sign-in. A kept session (poly setup hands one
+            # over after its own sign-in) was already reported when it was made.
+            if not token_reused:
+                report_signin(region, auth_response)
             # apikey_signup still feeds PostHog actions and insights, so it is sent
             # alongside cli_signin, under the account as before, until those move.
             if region == "studio" and bool(

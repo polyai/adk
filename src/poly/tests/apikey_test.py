@@ -349,6 +349,16 @@ class SignupEvent(ApiKeyTestCase):
         self.assertEqual(event["properties"]["source"], "setup")
         self.assertNotIn("ref", event["properties"])
 
+    def test_kept_session_is_not_a_second_sign_in(self):
+        """A reused sign-in, as poly setup hands over, sends no cli_signin of its own."""
+        self.mocks["session_load"].return_value = _cached()
+
+        self._apikey(command="setup", region="studio")
+
+        self.assertEqual(self._events("cli_signin"), [])
+        [signed_in] = [e for e in self._events("apikey_step") if e["properties"]["step"] == "signed_in"]
+        self.assertIs(signed_in["properties"]["session_reused"], True)
+
     def test_ref_from_the_environment_and_invalid_refs_dropped(self):
         """POLY_SIGNUP_REF stands in for --ref; anything that isn't a short tag is dropped."""
         with patch.dict(os.environ, {"POLY_SIGNUP_REF": "docs"}):
