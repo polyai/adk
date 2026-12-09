@@ -438,6 +438,28 @@ class CodeUtilsTests(unittest.TestCase):
         self.assertNotIn("import os", formatted)
         self.assertIn("return undefined_name", formatted)
 
+    def test_format_code_with_ruff_finds_no_problems_in_a_clean_function_file(self):
+        code = (
+            "from _gen import *\n\n\n"
+            '@func_description("Says hello")\n'
+            "def greet(conv: Conversation):\n"
+            "    return conv.state\n"
+        )
+
+        real_run = resource_utils.subprocess.run
+        exit_codes = []
+
+        def run(*args, **kwargs):
+            process = real_run(*args, **kwargs)
+            exit_codes.append(process.returncode)
+            return process
+
+        with patch.object(resource_utils.subprocess, "run", side_effect=run):
+            formatted = resource_utils.format_code_with_ruff(code, "greet")
+
+        self.assertEqual(formatted, code)
+        self.assertEqual(exit_codes, [0, 0])  # ruff format, then ruff check --fix
+
     def test_preformat_with_ruff_matches_formatting_each_code(self):
         codes = [
             "values=[1,2 ,3]\n",
@@ -459,6 +481,64 @@ class CodeUtilsTests(unittest.TestCase):
 
         self.assertEqual(together, one_at_a_time)
         self.assertIn("Ruff formatting failed for f.", "\n".join(logs.output))
+
+    def _work_in_temp_dir(self) -> str:
+        """Change into a new temp dir until the test ends, and return its path."""
+        directory = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, directory)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(directory)
+        return directory
+
+    def test_preformat_with_ruff_splits_a_long_list_of_files(self):
+        codes = [f"values=[{index},2 ,3]\n" for index in range(5)]
+        one_at_a_time = [resource_utils.format_code_with_ruff(code, "f") for code in codes]
+
+        with (
+            patch.object(resource_utils, "_preformatted", (None, {})),
+            # Room for the names of two files per ruff run.
+            patch.object(resource_utils, "_MAX_FILE_ARGUMENTS_LENGTH", 20),
+            patch.object(
+                resource_utils.subprocess, "run", wraps=resource_utils.subprocess.run
+            ) as run,
+        ):
+            resource_utils.preformat_with_ruff(codes)
+            self.assertEqual(run.call_count, 6)
+            for call in run.call_args_list:
+                self.assertLessEqual(len([a for a in call.args[0] if a.endswith(".py")]), 2)
+            run.side_effect = AssertionError
+            together = [resource_utils.format_code_with_ruff(code, "f") for code in codes]
+
+        self.assertEqual(together, one_at_a_time)
+
+    def test_preformat_with_ruff_keeps_nothing_when_ruff_fails(self):
+        directory = self._work_in_temp_dir()
+        with open(os.path.join(directory, "ruff.toml"), "w", encoding="utf-8") as f:
+            f.write('line-length = "long"\n')
+        code = "values=[1,2 ,3]\n"
+
+        with patch.object(resource_utils, "_preformatted", (None, {})):
+            resource_utils.preformat_with_ruff([code])
+            with self.assertLogs(resource_utils.logger.name, "ERROR") as logs:
+                formatted = resource_utils.format_code_with_ruff(code, "f")
+
+        self.assertEqual(formatted, code)
+        self.assertIn("Ruff formatting failed for f.", "\n".join(logs.output))
+
+    def test_preformat_with_ruff_results_are_dropped_when_the_config_changes(self):
+        directory = self._work_in_temp_dir()
+        config_path = os.path.join(directory, "ruff.toml")
+        with open(config_path, "w", encoding="utf-8") as f:
+            f.write("line-length = 100\n")
+        code = "values = [111111, 222222, 333333]\n"
+
+        with patch.object(resource_utils, "_preformatted", (None, {})):
+            resource_utils.preformat_with_ruff([code])
+            with open(config_path, "w", encoding="utf-8") as f:
+                f.write("line-length = 20\n")
+            formatted = resource_utils.format_code_with_ruff(code, "f")
+
+        self.assertEqual(formatted, "values = [\n    111111,\n    222222,\n    333333,\n]\n")
 
     def test_restore_function_def_line(self):
         # Test restoring function definition line

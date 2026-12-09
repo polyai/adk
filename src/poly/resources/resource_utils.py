@@ -706,6 +706,11 @@ def restore_function_def_line(file_content: str, file_name: str) -> str:
     return "".join(lines[:i]) + formatted_one_line_header + "".join(lines[end_line + 1 :])
 
 
+# Function files start with `from _gen import *`, which ruff can't see into. F403 flags that import
+# and F405 every name it provides, so they are ignored on top of any user config.
+_RUFF_CHECK_FIX = ["check", "--fix", "--ignore", "F403,F405"]
+
+
 @functools.cache
 def _ruff_command() -> list[str]:
     """Return the command that runs the ruff installed alongside this package.
@@ -733,8 +738,8 @@ def format_code_with_ruff(code: str, file_name: str) -> str:
     Returns:
         str: The formatted code.
     """
-    config, results = _preformatted
-    if code in results and config == _ruff_config_for_stdin(os.getcwd()):
+    stamp, results = _preformatted
+    if code in results and stamp == _config_stamp(_ruff_config_for_stdin(os.getcwd())):
         formatted, error = results[code]
         if error:
             logger.error(f"Ruff formatting failed for {file_name}. {error}")
@@ -757,7 +762,7 @@ def format_code_with_ruff(code: str, file_name: str) -> str:
     # Run ruff check --fix to apply any additional fixes. Exit code 1 means some problems
     # couldn't be fixed; the fixes it could make are still in its output.
     process = subprocess.run(
-        ruff_cmd + ["check", "--fix", "-"],
+        ruff_cmd + _RUFF_CHECK_FIX + ["-"],
         input=output.encode(),
         capture_output=True,
     )
@@ -797,11 +802,42 @@ def _ruff_config_for_stdin(cwd: str) -> Optional[str]:
         directory = parent
 
 
-# The latest batch from preformat_with_ruff: the stdin config it was formatted with, and each
-# code's formatted text with the error ruff reported for it, if any.
-_preformatted: tuple[Optional[str], dict[str, tuple[str, Optional[str]]]] = (None, {})
+def _config_stamp(config: Optional[str]) -> Optional[tuple[str, int, int]]:
+    """Identify a ruff config file's current contents by its path, modification time and size."""
+    if config is None:
+        return None
+    try:
+        stat = os.stat(config)
+    except OSError:
+        return None
+    return (config, stat.st_mtime_ns, stat.st_size)
+
+
+# The latest batch from preformat_with_ruff: the stamp of the stdin config it was formatted with,
+# and each code's formatted text with the error ruff reported for it, if any.
+_preformatted: tuple[Optional[tuple[str, int, int]], dict[str, tuple[str, Optional[str]]]] = (
+    None,
+    {},
+)
 
 _RUFF_PARSE_ERROR = re.compile(r"Failed to parse .*?code_(?P<index>\d+)\.py:(?P<message>.*)")
+
+# Windows caps a command line at 32,767 characters, so each ruff run is given file names
+# adding up to at most this many.
+_MAX_FILE_ARGUMENTS_LENGTH = 24_000
+
+
+def _split_file_arguments(names: list[str]) -> list[list[str]]:
+    """Split file names into groups short enough to pass on one command line."""
+    groups: list[list[str]] = [[]]
+    length = 0
+    for name in names:
+        if groups[-1] and length + len(name) + 1 > _MAX_FILE_ARGUMENTS_LENGTH:
+            groups.append([])
+            length = 0
+        groups[-1].append(name)
+        length += len(name) + 1
+    return groups
 
 
 def preformat_with_ruff(codes: typing.Iterable[str]) -> None:
@@ -809,12 +845,15 @@ def preformat_with_ruff(codes: typing.Iterable[str]) -> None:
 
     format_code_with_ruff starts two ruff processes for each call. A caller about to format many
     strings calls this first, and those calls then return the results of this batch, which are
-    the same as formatting each string on its own.
+    the same as formatting each string on its own. If ruff fails for any reason other than code
+    it can't parse, such as an invalid config, no results are kept, and each call runs ruff
+    itself and reports the failure.
 
     Args:
         codes: The code strings that are about to be formatted.
     """
     global _preformatted
+    _preformatted = (None, {})
     unique = list(dict.fromkeys(codes))
     if not unique:
         return
@@ -823,27 +862,40 @@ def preformat_with_ruff(codes: typing.Iterable[str]) -> None:
     options = ["--no-cache", "--no-force-exclude"] + (["--config", config] if config else [])
 
     with tempfile.TemporaryDirectory() as directory:
-        paths = [os.path.join(directory, f"code_{index}.py") for index in range(len(unique))]
-        for path, code in zip(paths, unique):
-            with open(path, "w", encoding="utf-8", newline="") as f:
+        names = [f"code_{index}.py" for index in range(len(unique))]
+        for name, code in zip(names, unique):
+            with open(os.path.join(directory, name), "w", encoding="utf-8", newline="") as f:
                 f.write(code)
 
         # ruff leaves files it can't parse as they were, as format_code_with_ruff returns them.
         errors: dict[int, str] = {}
-        for command in (["format"], ["check", "--fix"]):
-            process = subprocess.run(
-                _ruff_command() + command + options + paths, capture_output=True
-            )
-            for line in process.stderr.decode().splitlines():
-                if match := _RUFF_PARSE_ERROR.search(line):
+        for command in (["format"], _RUFF_CHECK_FIX):
+            for group in _split_file_arguments(names):
+                try:
+                    process = subprocess.run(
+                        _ruff_command() + command + options + group,
+                        capture_output=True,
+                        cwd=directory,
+                    )
+                except OSError as error:
+                    logger.debug(f"Couldn't run ruff on a batch: {error}")
+                    return
+                lines = [line for line in process.stderr.decode().splitlines() if line.strip()]
+                parse_errors = [m for line in lines if (m := _RUFF_PARSE_ERROR.search(line))]
+                if process.returncode not in (0, 1) and (
+                    not lines or len(parse_errors) < len(lines)
+                ):
+                    logger.debug(f"ruff failed on a batch: {process.stderr.decode()}")
+                    return
+                for match in parse_errors:
                     errors.setdefault(int(match["index"]), match["message"].strip())
 
         results = {}
-        for index, (path, code) in enumerate(zip(paths, unique)):
-            with open(path, encoding="utf-8", newline="") as f:
+        for index, (name, code) in enumerate(zip(names, unique)):
+            with open(os.path.join(directory, name), encoding="utf-8", newline="") as f:
                 results[code] = (f.read(), errors.get(index))
 
-    _preformatted = (config, results)
+    _preformatted = (_config_stamp(config), results)
 
 
 def format_yaml(yaml_content: str, file_name: str) -> str:
