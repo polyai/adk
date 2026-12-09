@@ -27,29 +27,23 @@ To place voice calls with [`poly call`](reference/cli/call.md), install the `cal
 uv tool install "polyai-adk[call]"
 ```
 
-## Authentication
+## Set up
 
-You can login or sign up to a PolyAI Agent Studio account using the `login` command. Select your account's region if you are an enterprise user or "studio" if you have a self-serve account.
+Run [`poly setup`](reference/cli/setup.md) to sign in to (or sign up for) a PolyAI Agent Studio account, install shell completion and the ADK's AI agent skills, and create or connect a project:
 ```bash
-poly login
+poly setup
 ```
 
-You can also export your API key manually and set it as an environment variable. See [Getting started](get-started/get-started.md#manual-api-key-export).
+When asked for a region, choose `studio` if you have a self-serve account, or `us`, `eu` or `uk` if you are an enterprise user. Each step is skipped if it is already done, so `poly setup` is safe to re-run.
+
+To sign in without the other steps, run [`poly login`](reference/cli/login.md). You can also export your API key manually and set it as an environment variable. See [Getting started](get-started/get-started.md#manual-api-key-export).
 
 !!! warning "Creating an account"
     It is only possible to create self-serve accounts. If you require an account and are a PolyAI enterprise customer, please get in touch with your PolyAI contact.
 
 ## Start building
 
-Create a new project:
-```bash
-poly project create
-```
-
-Load an existing project:
-```bash
-poly init
-```
+To add more projects later, create a new one with `poly project create` or connect an existing one with `poly init`.
 
 Open your project:
 ```bash
