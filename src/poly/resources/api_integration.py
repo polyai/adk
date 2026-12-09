@@ -696,7 +696,7 @@ class ApiIntegration(MultiResourceYamlResource):
     top_level_name: ClassVar[str] = "api_integrations"
     resource_id_prefix: ClassVar[str] = "API-INTEGRATION"
     description: str = ""
-    # `rest` or `mcp`, fixed when the integration is created.
+    # `rest` or `mcp`.
     kind: str = REST_KIND
     environments: ApiIntegrationEnvironments = field(default_factory=ApiIntegrationEnvironments)
     operations: list[ApiIntegrationOperation] = field(default_factory=list)

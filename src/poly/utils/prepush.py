@@ -470,8 +470,7 @@ def create_operations_after_kind_change(
     retyped_names = set(retyped.values())
     updated_mocks = updated_resources.get(TestCaseApiOperationMock, {})
     for case in state.get(TestCase, {}).values():
-        mocks, _ = case._diff_api_mocks({})
-        for mock in mocks:
+        for mock in case.api_operation_mocks():
             if mock.integration_name in retyped_names:
                 updated_mocks.pop(mock.resource_id, None)
                 post_push_updated_resources.setdefault(TestCaseApiOperationMock, {})[

@@ -1332,24 +1332,13 @@ class TestCase(YamlResource):
         and each pair present in `old_mocks` but gone from `self.api_mocks.mocks`
         becomes its own delete.
         """
-        updated: list[SubResource] = []
-        seen_pairs: set[tuple[str, str]] = set()
-
-        for integration_name, operations in self.api_mocks.mocks.items():
-            for operation_name, rules in operations.items():
-                seen_pairs.add((integration_name, operation_name))
-                old_rules = old_mocks.get(integration_name, {}).get(operation_name)
-                if old_rules != rules:
-                    updated.append(
-                        TestCaseApiOperationMock(
-                            resource_id=f"{self.resource_id}:{integration_name}:{operation_name}",
-                            name="api_mocks",
-                            integration_name=integration_name,
-                            operation_name=operation_name,
-                            rules=rules,
-                            test_case_id=self.resource_id,
-                        )
-                    )
+        mocks = self.api_operation_mocks()
+        updated: list[SubResource] = [
+            mock
+            for mock in mocks
+            if old_mocks.get(mock.integration_name, {}).get(mock.operation_name) != mock.rules
+        ]
+        seen_pairs = {(mock.integration_name, mock.operation_name) for mock in mocks}
 
         deleted: list[SubResource] = [
             TestCaseApiOperationMock(
@@ -1365,6 +1354,21 @@ class TestCase(YamlResource):
         ]
 
         return updated, deleted
+
+    def api_operation_mocks(self) -> list[TestCaseApiOperationMock]:
+        """Every (integration, operation) pair's mock on this test case."""
+        return [
+            TestCaseApiOperationMock(
+                resource_id=f"{self.resource_id}:{integration_name}:{operation_name}",
+                name="api_mocks",
+                integration_name=integration_name,
+                operation_name=operation_name,
+                rules=rules,
+                test_case_id=self.resource_id,
+            )
+            for integration_name, operations in self.api_mocks.mocks.items()
+            for operation_name, rules in operations.items()
+        ]
 
     def get_new_updated_deleted_subresources(
         self, old_resource: Optional["TestCase"] = None
