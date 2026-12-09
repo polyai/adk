@@ -295,7 +295,9 @@ PREFIX_TO_REFERENCE = {prefix: reference for reference, prefix in REFERENCES_PRE
 _REFERENCE_PATTERN = re.compile(r"\{\{(\w+):([^}]+)\}\}")
 
 # Regex to find variable names defined in function code via conv.state.<name>
-CONV_STATE_DOT_NAME = re.compile(r"(?<![\w.])conv\.state\.([a-zA-Z_][a-zA-Z0-9_]*)\b(?!\s*\()")
+# It starts with literal text so the regex engine can jump to each "conv"; the lookbehind after
+# it is the word-boundary check, which at the start would run at every position.
+CONV_STATE_DOT_NAME = re.compile(r"conv(?<![\w.]conv)\.state\.([a-zA-Z_][a-zA-Z0-9_]*)\b(?!\s*\()")
 
 # Detects the header-ending colon on a def line, ignoring trailing comments
 HEADER_END_COLON_RE = re.compile(r":\s*(#.*)?\s*$")
