@@ -143,15 +143,6 @@ class PlatformAPIHandler:
         "studio": "https://api.studio.poly.ai",
     }
 
-    jupiter_region_to_base_url = {
-        "euw-1": "https://jupiter-api.euw-1.platform.polyai.app",
-        "uk-1": "https://jupiter-api.uk-1.platform.polyai.app",
-        "us-1": "https://jupiter-api.us-1.platform.polyai.app",
-        "dev": "https://jupiter-api.dev.polyai.app",
-        "staging": "https://jupiter-api.staging.polyai.app",
-        "studio": "https://jupiter-api.plg-us-1-prod.polyai.app",
-    }
-
     @staticmethod
     def get_base_url(region: str, use_jupiter_api: bool = False) -> str:
         """Get the base URL for the Platform API based on the region.
@@ -162,12 +153,8 @@ class PlatformAPIHandler:
         Returns:
             str: The base URL for the Platform API
         """
-        if use_jupiter_api:
-            if base_url := PlatformAPIHandler.jupiter_region_to_base_url.get(region):
-                return base_url
-        else:
-            if base_url := PlatformAPIHandler.region_to_base_url.get(region):
-                return base_url
+        if base_url := PlatformAPIHandler.region_to_base_url.get(region):
+            return base_url
         raise ValueError(f"Unknown region: {region}")
 
     @staticmethod

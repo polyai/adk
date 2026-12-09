@@ -149,19 +149,6 @@ class GetBaseUrl(unittest.TestCase):
         for region, url in expected.items():
             self.assertEqual(PlatformAPIHandler.get_base_url(region), url)
 
-    def test_jupiter_regions_map_to_expected_urls(self):
-        """Each known region resolves to its Jupiter API base URL."""
-        expected = {
-            "euw-1": "https://jupiter-api.euw-1.platform.polyai.app",
-            "uk-1": "https://jupiter-api.uk-1.platform.polyai.app",
-            "us-1": "https://jupiter-api.us-1.platform.polyai.app",
-            "dev": "https://jupiter-api.dev.polyai.app",
-            "staging": "https://jupiter-api.staging.polyai.app",
-            "studio": "https://jupiter-api.plg-us-1-prod.polyai.app",
-        }
-        for region, url in expected.items():
-            self.assertEqual(PlatformAPIHandler.get_base_url(region, use_jupiter_api=True), url)
-
     def test_unknown_region_raises_value_error(self):
         """An unrecognised region raises ValueError."""
         with self.assertRaises(ValueError):
