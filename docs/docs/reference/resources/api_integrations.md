@@ -60,7 +60,7 @@ Each integration configures `sandbox`, `pre-release`, and `live` separately, so 
 | `base_url` | Base URL for that environment, e.g. `https://api.example.com`. May be left empty if the environment isn't wired up yet. |
 | `auth_type` | One of `none`, `basic`, `apiKey`, `oauth2`, `oauth2_client_credentials`, `jwt_client_assertion`. |
 
-Credentials themselves are managed by Agent Studio, not stored in the YAML — see [Usage](#usage) below.
+Credentials themselves are managed by Dialog Studio, not stored in the YAML — see [Usage](#usage) below.
 
 ### Operations
 
@@ -78,9 +78,9 @@ Each entry is one HTTP endpoint:
 | `response_schemas` | Optional mapping from a response key to a JSON Schema for that response body. Keys are a status code (`'200'`), a status class (`'4XX'`) or `default`. An unquoted `200:` is read as the text `'200'`, and `poly pull` writes status keys quoted. |
 | `schema_source` | Where the schemas came from: `observed`, `openapi` or `default`. Hand-written schemas are `manual`, the default, which the file never spells out: a schema without the key is pushed as `manual`, and `poly pull` omits the key for one. The label is pushed as the file has it, so after editing a schema by hand, delete `schema_source` to mark it `manual`. |
 
-The optional fields are omitted from the file when empty, and removing one from the file clears it in Agent Studio on the next push.
+The optional fields are omitted from the file when empty, and removing one from the file clears it in Dialog Studio on the next push.
 
-Schemas are nested YAML, not JSON strings, so quote values YAML would otherwise type for you: `type: "null"`, a `pattern` or `const` that looks like a date or a number. Schemas written in Agent Studio or imported from an OpenAPI document pull down unchanged and push back as they were.
+Schemas are nested YAML, not JSON strings, so quote values YAML would otherwise type for you: `type: "null"`, a `pattern` or `const` that looks like a date or a number. Schemas written in Dialog Studio or imported from an OpenAPI document pull down unchanged and push back as they were.
 
 ### MCP integrations
 
@@ -186,7 +186,7 @@ api_integrations:
 - **Calling an operation** — `conv.api.<api_name>.<operation_name>(...)` from a function or flow. Path variables can be passed positionally or as keyword arguments.
 - **Return value** — a `requests.Response`-like object; use `.status_code`, `.text`, and `.json()` as normal.
 - **Extra request data** — pass `params`, `json`, `headers`, etc. as keyword arguments, same as a standard HTTP client.
-- **Authentication** — configured per environment at the API level; credentials are managed by Agent Studio and never appear in the YAML or in function/flow code.
+- **Authentication** — configured per environment at the API level; credentials are managed by Dialog Studio and never appear in the YAML or in function/flow code.
 - **Calling an MCP tool** — `conv.connectors.<api_name>.<operation_name>(...)`. Every keyword argument is one of the tool's arguments, and positional arguments are refused. It returns an `McpToolResult`: `.text` (the text content), `.structured` (the structured content), `.is_error` (the tool reported a failure) and `.raise_for_error()`. A JSON-RPC error from the server raises `McpError`. MCP integrations aren't available on `conv.api`.
 
 ~~~python
@@ -228,14 +228,14 @@ return {"content": result.text}
 - `kind` is `mcp`, or left out for an HTTP API. To change it on an existing integration, change `kind` and rewrite or remove its operations to fit the new kind in the same push. `poly push` deletes the old operations and creates the file's, and the integration keeps its credentials.
 - On an MCP integration, every operation's `method` is `POST`, each tool appears in one operation only, there is no `request_query_schema`, and `response_schemas` has only `default`.
 - `mcp_annotations` is only allowed on an MCP integration's operations. It's a mapping whose `title` is text and whose `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint` are `true` or `false`, at most 4096 characters as JSON.
-- `$ref`, `$id` and `$schema` values must be valid URIs. The ADK does not check this locally; Agent Studio refuses them on push.
-- A `pattern` must compile as a JavaScript regular expression with the `u` flag. Agent Studio checks this on push; `poly validate` does not, since Python's regex syntax differs.
+- `$ref`, `$id` and `$schema` values must be valid URIs. The ADK does not check this locally; Dialog Studio refuses them on push.
+- A `pattern` must compile as a JavaScript regular expression with the `u` flag. Dialog Studio checks this on push; `poly validate` does not, since Python's regex syntax differs.
 
 ## Best practices
 
 - name operations for what they do (`get_contact`, not `op1`)
 - check `response.status_code` before trusting `response.json()` — a failed call still returns a response object
-- keep credentials in Agent Studio's managed auth, never hard-coded in a function
+- keep credentials in Dialog Studio's managed auth, never hard-coded in a function
 
 ## Related pages
 

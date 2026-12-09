@@ -31,7 +31,7 @@ Each topic has five main fields, plus optional tags:
 |---|---|
 | `name` | The display name of the topic. This is the canonical name — the filename is derived from it. Can contain spaces, punctuation, and mixed case. |
 | `enabled` | Whether the topic is active. Default: `true`. |
-| `tags` | Optional labels for grouping and filtering topics in Agent Studio. See [Tags](#tags). |
+| `tags` | Optional labels for grouping and filtering topics in Dialog Studio. See [Tags](#tags). |
 | `example_queries` | Example user inputs that should retrieve the topic. |
 | `content` | Factual information retrieved by RAG. |
 | `actions` | Behavioral instructions the agent should follow when the topic is matched. |
@@ -101,7 +101,7 @@ This split is important: content is for facts, actions are for behavior.
 
 ## Tags
 
-`tags` is an optional list of labels for grouping and filtering topics in Agent Studio. Tags don't change how the agent behaves.
+`tags` is an optional list of labels for grouping and filtering topics in Dialog Studio. Tags don't change how the agent behaves.
 
 - `poly pull` writes `tags` only for topics that have tags.
 - A topic file without a `tags` key has no tags, so deleting the key clears them when you push.

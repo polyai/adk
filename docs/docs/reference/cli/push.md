@@ -5,7 +5,7 @@ description: Reference for the `poly push` command.
 
 # `poly push`
 
-Push local changes to Agent Studio to the current branch. If you are on the main branch, it will automatically create a new branch.
+Push local changes to Dialog Studio to the current branch. If you are on the main branch, it will automatically create a new branch.
 
 Before pushing, it will pull and merge the remote changes. If any merge conflicts appear it will stop you from pushing.
 
@@ -20,7 +20,7 @@ poly push --format
 poly push --include-rtc --rtc-env live
 ~~~
 
-If Agent Studio rejects the push, the command prints the reason it gave.
+If Dialog Studio rejects the push, the command prints the reason it gave.
 
 | Flag | Description |
 |---|---|

@@ -1041,7 +1041,7 @@ class BranchMergeTest(unittest.TestCase):
         self.proj = MagicMock()
         self.proj.using_simplified_deployments = True
         self.proj.experiments_enabled = True
-        self.proj.get_active_experiment.return_value = {}
+        self.proj.get_running_experiments.return_value = []
         self.proj.merge_branch.return_value = (True, [], [])
         self._set_current_branch("feature-a")
         self.mock_load.return_value = self.proj
@@ -1152,7 +1152,7 @@ class BranchMergeTest(unittest.TestCase):
 
     def _start_experiment(self) -> None:
         """Make the project report a running experiment."""
-        self.proj.get_active_experiment.return_value = {"id": "exp-1", "name": "Greeting test"}
+        self.proj.get_running_experiments.return_value = [{"id": "exp-1", "name": "Greeting test"}]
 
     @patch("questionary.confirm")
     @patch("poly.output.console.warning")
@@ -1167,6 +1167,25 @@ class BranchMergeTest(unittest.TestCase):
 
         self.assertIn("Greeting test", mock_warning.call_args_list[0][0][0])
         self.assertIn("experiment", mock_confirm.call_args[0][0])
+        self.proj.merge_branch.assert_called_once_with(
+            message="ship it", conflict_resolutions=None, acknowledge_active_experiment=True
+        )
+
+    @patch("questionary.confirm")
+    @patch("poly.output.console.warning")
+    def test_several_running_experiments_are_all_named(self, mock_warning, mock_confirm):
+        """With several experiments running, the prompt names each of them."""
+        self.proj.get_running_experiments.return_value = [
+            {"id": "exp-2", "name": "Closing test"},
+            {"id": "exp-1", "name": "Greeting test"},
+        ]
+        mock_confirm.return_value.ask.return_value = True
+
+        BranchCommand.branch_merge(TEST_DIR, message="ship it")
+
+        warning_text = mock_warning.call_args_list[0][0][0]
+        self.assertIn("Closing test", warning_text)
+        self.assertIn("Greeting test", warning_text)
         self.proj.merge_branch.assert_called_once_with(
             message="ship it", conflict_resolutions=None, acknowledge_active_experiment=True
         )
@@ -1190,7 +1209,7 @@ class BranchMergeTest(unittest.TestCase):
 
         BranchCommand.branch_merge(TEST_DIR, message="ship it", acknowledge_experiment=True)
 
-        self.proj.get_active_experiment.assert_not_called()
+        self.proj.get_running_experiments.assert_not_called()
         self.assertEqual(mock_confirm.call_args[0][0], "Confirm Deployment?")
         self.proj.merge_branch.assert_called_once_with(
             message="ship it", conflict_resolutions=None, acknowledge_active_experiment=True

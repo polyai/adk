@@ -5,7 +5,7 @@ description: Reference for the `poly studio` command.
 
 # `poly studio`
 
-Open the current project in the Agent Studio web application using your default browser. Opens the project at the branch currently checked out in the ADK.
+Open the current project in the Dialog Studio web application using your default browser. Opens the project at the branch currently checked out in the ADK.
 
 Examples:
 

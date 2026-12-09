@@ -1283,24 +1283,31 @@ class BranchCommand(BaseCommand):
 
         if is_live_deploy and not output_json and not force:
             # As in Studio's publish dialog, confirming here acknowledges a running experiment.
-            experiment = (
-                project.get_active_experiment()
+            experiments = (
+                project.get_running_experiments()
                 if project.experiments_enabled and not acknowledge_experiment
-                else {}
+                else []
             )
-            if experiment:
+            if len(experiments) == 1:
                 warning(
-                    f"Experiment '{experiment['name']}' is running. Merging into 'main' "
+                    f"Experiment '{experiments[0]['name']}' is running. Merging into 'main' "
                     "updates the live version it compares against, which may affect its result."
                 )
                 prompt = "Deploy to live while the experiment is running?"
+            elif experiments:
+                names = ", ".join(f"'{e['name']}'" for e in experiments)
+                warning(
+                    f"Experiments {names} are running. Merging into 'main' updates the live "
+                    "version they compare against, which may affect their results."
+                )
+                prompt = "Deploy to live while the experiments are running?"
             else:
                 warning("Merging into 'main' will deploy changes into live environment")
                 prompt = "Confirm Deployment?"
             if not questionary.confirm(prompt, default=False, auto_enter=False).ask():
                 warning("Aborted.")
                 sys.exit(0)
-            acknowledge_experiment = acknowledge_experiment or bool(experiment)
+            acknowledge_experiment = acknowledge_experiment or bool(experiments)
 
         ctx = (
             console.status(

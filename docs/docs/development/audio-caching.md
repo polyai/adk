@@ -1,11 +1,11 @@
 ---
 title: Audio caching
-description: How cached TTS audio works in Agent Studio, and how to inspect, retune, and replace what callers actually hear.
+description: How cached TTS audio works in Dialog Studio, and how to inspect, retune, and replace what callers actually hear.
 ---
 
 # Audio caching
 
-When the agent says the same thing twice, the audio is not synthesized twice. Agent Studio caches TTS output, so a phrase like a greeting or a hold message is generated once and replayed after that. This keeps repeated lines fast and identical every time.
+When the agent says the same thing twice, the audio is not synthesized twice. Dialog Studio caches TTS output, so a phrase like a greeting or a hold message is generated once and replayed after that. This keeps repeated lines fast and identical every time.
 
 The cache is a property of the deployed agent rather than something in your project files, so you work with it through `poly audio-cache` rather than by editing a resource.
 

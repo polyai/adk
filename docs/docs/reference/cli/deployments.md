@@ -64,7 +64,7 @@ poly deployments show abc123def --env live
 
 Sandbox is the source of truth for the linear version history — pre-release and live promotions carry the same version hashes forward.
 
-When Agent Studio has written a change summary for the deployment, it is printed under the message: a one-line headline, then the changes grouped by area, such as Flows or Knowledge base. A summary covering one area lists its changes without the area. Agent Studio writes the summary shortly after a publish or promotion, by comparing the version with the one the environment served before. First deployments, rollbacks and versions from before summaries have none. `poly deployments list --details` prints the same summary for each deployment. In `--json` output, it is `deployment.deployment_metadata.change_summary`.
+When Dialog Studio has written a change summary for the deployment, it is printed under the message: a one-line headline, then the changes grouped by area, such as Flows or Knowledge base. A summary covering one area lists its changes without the area. Dialog Studio writes the summary shortly after a publish or promotion, by comparing the version with the one the environment served before. First deployments, rollbacks and versions from before summaries have none. `poly deployments list --details` prints the same summary for each deployment. In `--json` output, it is `deployment.deployment_metadata.change_summary`.
 
 When you set an `--env` other than sandbox, it shows the included deployments between that deployment and the previous one. Use this for auditing what changes were included.
 
@@ -158,7 +158,9 @@ Adds `"dry_run": true` instead of rolling back when `--dry-run` is passed.
 
 ## `poly deployments experiment`
 
-Manage experiments for projects using the simplified deployment model, testing a top-level branch against the current live version. Only one experiment can run at a time, with a single variant. `poly deployments experiment` requires a subcommand.
+Manage experiments for projects using the simplified deployment model, testing a top-level branch against the current live version. Up to 8 experiments can run at once, each with a single variant. `poly deployments experiment` requires a subcommand.
+
+Each conversation is assigned to at most one running experiment, so `live` traffic is split evenly between them, and an experiment's `--traffic` percentage applies within its own share. With one experiment running, `--traffic 50` routes 50% of `live` traffic to the variant; with two running, about 25%. Starting another experiment reduces the traffic the existing ones receive.
 
 ### `poly deployments experiment start`
 
@@ -170,13 +172,13 @@ Examples:
 poly deployments experiment start --name 'v2 test' --branch my-branch --traffic 50
 ~~~
 
-The variant must be a top-level branch (a direct child of `main`) that isn't diverged from it — sync a stale branch with its parent first.
+The variant must be a top-level branch (a direct child of `main`) that isn't diverged from it — sync a stale branch with its parent first. A branch can be the variant of only one running experiment.
 
 | Flag | Description |
 |---|---|
 | `--name`, `-n` | Name/label for the experiment. If omitted, prompts interactively. |
 | `--branch` | Name of the top-level branch to test as the variant. If omitted, prompts interactively. |
-| `--traffic` | Percentage of traffic to route to the variant (1-99). Defaults to 50 interactively. |
+| `--traffic` | Percentage of the experiment's traffic to route to the variant (1-99). Defaults to 50 interactively. |
 
 !!! info "All flags are required with `--json`"
 
@@ -219,7 +221,7 @@ poly deployments experiment list --offset 10
 
 ### `poly deployments experiment active`
 
-Show the currently active experiment, if any.
+Show the currently running experiments, if any.
 
 Examples:
 
@@ -232,29 +234,31 @@ poly deployments experiment active
 ~~~json
 {
   "success": true,
-  "experiment": null
+  "experiments": []
 }
 ~~~
 
 ### `poly deployments experiment update`
 
-Update the name and/or traffic split for the active experiment. At least one of `--name` or `--traffic` must be given.
+Update the name and/or traffic split for a running experiment. At least one of `--name` or `--traffic` must be given.
 
 Examples:
 
 ~~~bash
 poly deployments experiment update --traffic 30
 poly deployments experiment update --name 'v3 test'
+poly deployments experiment update --experiment 'v2 test' --traffic 30
 ~~~
 
 | Flag | Description |
 |---|---|
+| `--experiment` | ID or name of the running experiment to update. If omitted, the only running experiment is used, or an interactive prompt lists them when several are running. A name shared by more than one running experiment is refused; pass the ID. |
 | `--name`, `-n` | New name for the experiment. |
-| `--traffic` | New percentage of traffic to route to the variant (1-99). Prompts if omitted. |
+| `--traffic` | New percentage of the experiment's traffic to route to the variant (1-99). Prompts if omitted. |
 
 !!! info "At least one of `--name` or `--traffic` is required with `--json`"
 
-    One of them must be passed explicitly when using `--json`, since interactive prompts aren't available non-interactively.
+    One of them must be passed explicitly when using `--json`, since interactive prompts aren't available non-interactively. `--experiment` is also required with `--json` when more than one experiment is running.
 
 `--json` output shape:
 
@@ -267,23 +271,28 @@ poly deployments experiment update --name 'v3 test'
 
 ### `poly deployments experiment end`
 
-End the active experiment and choose which branch wins. The winner must be the experiment's control or variant, and it takes all `live` traffic immediately: the platform redeploys it to `live` itself, with no separate promotion step. Asks for confirmation unless `--force` or `--json` is passed.
+End a running experiment and choose which branch wins. The winner must be the experiment's control or variant, and it takes all `live` traffic immediately: the platform redeploys it to `live` itself, with no separate promotion step. Asks for confirmation unless `--force` or `--json` is passed.
+
+If the variant wins while other experiments are running, deploying it to `live` changes the version they compare against. The confirmation prompt warns about this, and answering yes acknowledges it. With `--force` or `--json`, pass `--acknowledge-experiment` instead, or the command fails.
 
 Examples:
 
 ~~~bash
 poly deployments experiment end --chosen-branch my-branch
 poly deployments experiment end
+poly deployments experiment end --experiment 'v2 test' --chosen-branch my-branch
 ~~~
 
 | Flag | Description |
 |---|---|
+| `--experiment` | ID or name of the running experiment to end. If omitted, the only running experiment is used, or an interactive prompt lists them when several are running. A name shared by more than one running experiment is refused; pass the ID. |
 | `--chosen-branch` | Name of the branch to keep as winner: the experiment's control or variant. If omitted, an interactive prompt shows the control and variant branches for selection. |
 | `--force` | End the experiment and redeploy the winner to `live` without confirmation. This is the default with `--json`. |
+| `--acknowledge-experiment` | Allow the variant to win, which deploys to `live`, while other experiments are running. |
 
 !!! info "`--chosen-branch` is required with `--json`"
 
-    `--chosen-branch` must be passed explicitly when using `--json`, since interactive prompts aren't available non-interactively.
+    `--chosen-branch` must be passed explicitly when using `--json`, since interactive prompts aren't available non-interactively. `--experiment` is also required with `--json` when more than one experiment is running.
 
 `--json` output shape:
 

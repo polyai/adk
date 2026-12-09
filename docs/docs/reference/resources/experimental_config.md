@@ -70,7 +70,7 @@ Invalid configuration fails `poly validate` locally. Experimental config that fa
 
 ### Custom schema path
 
-If the bundled schema does not match the schema expected by your Agent Studio environment, you can point validation at a custom schema file by setting the `ADK_EXPERIMENTAL_CONFIG_SCHEMA_PATH` environment variable:
+If the bundled schema does not match the schema expected by your Dialog Studio environment, you can point validation at a custom schema file by setting the `ADK_EXPERIMENTAL_CONFIG_SCHEMA_PATH` environment variable:
 
 ~~~bash
 export ADK_EXPERIMENTAL_CONFIG_SCHEMA_PATH=/path/to/your/experimental_config_schema.yaml
@@ -85,7 +85,7 @@ When `ADK_EXPERIMENTAL_CONFIG_SCHEMA_PATH` is set, the ADK uses that file instea
 
 ## When to use it
 
-Use experimental config when you need behavior that goes beyond the standard Agent Studio settings.
+Use experimental config when you need behavior that goes beyond the standard Dialog Studio settings.
 
 Common use cases include:
 
@@ -189,7 +189,7 @@ Example:
 The `background_track` object (`name`, `loudness`) plays a looped recording behind the agent's voice for the duration of the call. See `background_track` in the schema for exact fields and ranges.
 
 !!! info "Telephony only, and replaced by background ambience"
-    `background_track` plays in both modular and speech-native mode (such as Dialog-RSN-1), but only on real telephony calls: Agent Studio's web call testing doesn't play it. Once the project's [background ambience](./voice_settings.md#background-ambience) has been set, on or off, it takes precedence and `background_track` is ignored.
+    `background_track` plays in both modular and speech-native mode (such as Dialog-RSN-1), but only on real telephony calls: Dialog Studio's web call testing doesn't play it. Once the project's [background ambience](./voice_settings.md#background-ambience) has been set, on or off, it takes precedence and `background_track` is ignored.
 
 ### Barge-in
 
@@ -208,7 +208,7 @@ The fields below sit under `barge_in.experimental_config` and control how interr
 
 #### Interruption display
 
-`interruption_display` controls how interrupted text appears in Agent Studio `msg.Text` (and in LLM context if `interruption_display_llm` is not set).
+`interruption_display` controls how interrupted text appears in Dialog Studio `msg.Text` (and in LLM context if `interruption_display_llm` is not set).
 
 | Value | Behavior |
 |---|---|
