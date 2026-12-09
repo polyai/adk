@@ -5,7 +5,7 @@ description: How the PolyAI ADK handles branches, diffs, reviews, and merging wh
 
 # Branches, push, and pull
 
-Several people can work on the same Agent Studio project at once, from their own machines, without overwriting each other. Local edits, edits made by teammates, and edits made directly in the Agent Studio UI all affect the same branch state, so the ADK is built around branching, inspecting, and merging rather than straight overwrites.
+Several people can work on the same Dialog Studio project at once, from their own machines, without overwriting each other. Local edits, edits made by teammates, and edits made directly in the Dialog Studio UI all affect the same branch state, so the ADK is built around branching, inspecting, and merging rather than straight overwrites.
 
 ## Branches
 
@@ -24,7 +24,7 @@ Branches are created from `main`, and the new branch is created on the platform 
 
 `poly branch switch` behaves differently: it refuses to move while you have uncommitted changes, then replaces your local files with the target branch's state. So creating carries your work forward, and switching requires a clean tree.
 
-To switch while keeping your files, use `poly branch switch <branch_name> --keep-files`; your next `poly push` sends them to that branch. This is useful when the project lives in a git repo and each git branch maps to an Agent Studio branch of the same name: after `git switch`, run
+To switch while keeping your files, use `poly branch switch <branch_name> --keep-files`; your next `poly push` sends them to that branch. This is useful when the project lives in a git repo and each git branch maps to a Dialog Studio branch of the same name: after `git switch`, run
 
 ```bash
 poly branch switch "$(git branch --show-current)" --create --from main --keep-files
@@ -34,11 +34,11 @@ to track the matching branch, creating it from `main` if it doesn't exist yet.
 
 The ADK reflects the no-`main` rule throughout — `poly branch diff`, `merge`, `sync`, `tag`, and `untag` all refuse to run while you are on `main`. If a command tells you it does not support `main`, the fix is to switch to a branch.
 
-Branches exist on the platform, not just locally — `poly branch create` creates the branch in Agent Studio, so a teammate can switch to it, and you can inspect it in the web UI. This also means the branch you are on determines what `poly push` writes to and what `poly chat` talks to.
+Branches exist on the platform, not just locally — `poly branch create` creates the branch in Dialog Studio, so a teammate can switch to it, and you can inspect it in the web UI. This also means the branch you are on determines what `poly push` writes to and what `poly chat` talks to.
 
-!!! warning "Local edits and Agent Studio UI edits can collide"
+!!! warning "Local edits and Dialog Studio UI edits can collide"
 
-    The local workflow is not isolated from the web UI. If someone edits the same branch in Agent Studio while you have local changes, both sets of edits are real and the next `poly pull` has to reconcile them. This is the situation the three-way merge below exists to handle.
+    The local workflow is not isolated from the web UI. If someone edits the same branch in Dialog Studio while you have local changes, both sets of edits are real and the next `poly pull` has to reconcile them. This is the situation the three-way merge below exists to handle.
 
 ## Diffs and reviews
 
@@ -120,7 +120,7 @@ Once the branch is reviewed, merge it into its parent:
 poly branch merge '<commit message>'
 ```
 
-Merging uses the same conflict detection as `poly pull`, so `poly branch status` will tell you in advance whether the branch can merge cleanly. For conflict resolution options — `--interactive` and `--resolutions` — see [`poly branch merge`](../reference/cli/branch.md#conflicts). You can also merge from the Agent Studio web UI by switching to the branch and clicking **Merge**.
+Merging uses the same conflict detection as `poly pull`, so `poly branch status` will tell you in advance whether the branch can merge cleanly. For conflict resolution options — `--interactive` and `--resolutions` — see [`poly branch merge`](../reference/cli/branch.md#conflicts). You can also merge from the Dialog Studio web UI by switching to the branch and clicking **Merge**.
 
 Merging into `main` also deploys the result to the `sandbox` environment. See [deploying your changes](./working-locally.md#deploying-your-changes) for promoting from there to `pre-release` and `live`.
 

@@ -9,7 +9,7 @@ description: A complete walkthrough building a voice agent that takes table rese
 This tutorial builds a complete voice agent for a restaurant. By the end you will have a working agent that greets callers, collects a reservation, and confirms the details.
 </p>
 
-You will use the ADK to define the agent, iterate on it, and push it for testing. Merging and deployment still happen in Agent Studio.
+You will use the ADK to define the agent, iterate on it, and push it for testing. Merging and deployment still happen in Dialog Studio.
 
 ## What you will build
 
@@ -47,7 +47,7 @@ mkdir maison && cd maison
 poly project create --name Maison
 ~~~
 
-This creates a new project in Agent Studio and initializes it locally in one step — see [Getting started](../get-started/get-started.md#step-3-create-or-connect-a-project) for how project creation works in general, and [`poly project`](../reference/cli/project.md) for the full set of flags.
+This creates a new project in Dialog Studio and initializes it locally in one step — see [Getting started](../get-started/get-started.md#step-3-create-or-connect-a-project) for how project creation works in general, and [`poly project`](../reference/cli/project.md) for the full set of flags.
 
 ~~~text
 Initializing project <account_id>/<project_id>...
@@ -76,7 +76,7 @@ You are now on the `booking-flow` branch — pushes go here instead of `main`, l
 
 ### Persona
 
-Open `agent_settings/persona.txt` and describe who the agent is. This is the free-text field Agent Studio shows as **Role**:
+Open `agent_settings/persona.txt` and describe who the agent is. This is the free-text field Dialog Studio shows as **Role**:
 
 ~~~text
 You are the reservations agent for Maison, an upscale French restaurant.
@@ -391,7 +391,7 @@ You can add entries for any word or phrase the TTS mispronounces. See the [respo
 
 !!! note "SMS is an enterprise feature"
 
-    SMS templates require an enterprise Agent Studio account. Skip this part if you're on a self-serve account.
+    SMS templates require an enterprise Dialog Studio account. Skip this part if you're on a self-serve account.
 
 !!! info "Skip this part if you are only testing via chat"
 
@@ -493,7 +493,7 @@ New files:
 
 Run `poly diff` to see the exact content difference for any file before pushing.
 
-## Part 12 — Push to Agent Studio
+## Part 12 — Push to Dialog Studio
 
 ~~~bash
 poly push
@@ -555,7 +555,7 @@ Keep editing, pushing, and chatting against the branch until you're happy with t
 
 ## Part 14 — Merge to main
 
-Merge from the CLI with `poly branch merge '<commit message>'` (run from the `booking-flow` branch), or open the project in Agent Studio, switch to the `booking-flow` branch, and merge through the web UI:
+Merge from the CLI with `poly branch merge '<commit message>'` (run from the `booking-flow` branch), or open the project in Dialog Studio, switch to the `booking-flow` branch, and merge through the web UI:
 
 ~~~bash
 poly branch merge 'Add restaurant booking flow'
@@ -595,7 +595,7 @@ This tutorial covered a single flow with four steps. From here you can extend th
 
 **Richer error paths**: Add an explicit error step to the flow for when the booking cannot be completed. Route to it from `confirm_booking.py` using `flow.goto_step("Error")` and return a context string explaining what happened.
 
-**Call handoffs**: Define SIP transfer destinations in `config/handoffs.yaml` and trigger them from code with `conv.call_handoff(...)`. Like SMS, handoffs require an enterprise Agent Studio account. See the [handoffs reference](../reference/resources/handoffs.md).
+**Call handoffs**: Define SIP transfer destinations in `config/handoffs.yaml` and trigger them from code with `conv.call_handoff(...)`. Like SMS, handoffs require an enterprise Dialog Studio account. See the [handoffs reference](../reference/resources/handoffs.md).
 
 ## Related pages
 

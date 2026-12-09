@@ -33,7 +33,7 @@ With `--json`, the CLI never polls: it prints the triggered run and exits, and `
 | `--files` | One or more test files to run. Each matches the end of a test's path, so `greeting_flow_test.yaml`, `greeting_flow_test` and `test_suite/greeting_flow_test.yaml` all select the same test. Globs such as `"booking_*"` work; quote them so the shell doesn't expand them. The run fails if any entry matches no test. |
 | `--tag` | Run only tests that carry the specified tag(s). Multiple tags are OR-matched. The run fails if any tag matches no test. |
 | `--dry-run` | Preview which tests would run without triggering them. |
-| `--name` | Name for the run in Agent Studio. Defaults to the test name or count. |
+| `--name` | Name for the run in Dialog Studio. Defaults to the test name or count. |
 | `--dont-poll` | Trigger the run and exit immediately. Use `poly test show <run_id>` to check results later. `--json` always behaves this way. |
 | `--push` | Push the project before running tests. Equivalent to running `poly push` then `poly test run`. |
 
@@ -136,7 +136,7 @@ poly test show <run_id> <test_case_id>
 
 ## Test run statuses
 
-The CLI handles the full set of Agent Studio test run and test case statuses:
+The CLI handles the full set of Dialog Studio test run and test case statuses:
 
 | Status | Meaning |
 |---|---|

@@ -1,15 +1,15 @@
 ---
 title: Build an agent with the ADK
-description: Follow the end-to-end workflow for going from a blank Agent Studio project to a production-ready voice agent with the PolyAI ADK.
+description: Follow the end-to-end workflow for going from a blank Dialog Studio project to a production-ready voice agent with the PolyAI ADK.
 ---
 
-This guide walks through how to go from a blank slate to a production-ready voice agent using **Agent Studio**, the **PolyAI ADK**, and — optionally — the **PolyAI ADK extension** for **VS Code** or **Cursor**, or a coding agent such as **Claude Code**.
+This guide walks through how to go from a blank slate to a production-ready voice agent using **Dialog Studio**, the **PolyAI ADK**, and — optionally — the **PolyAI ADK extension** for **VS Code** or **Cursor**, or a coding agent such as **Claude Code**.
 
 There are two common ways to build with the ADK:
 
 | Workflow | Description |
 |---|---|
-| **CLI workflow** | The hands-on developer path. You run the commands yourself, edit files locally, and push changes back to Agent Studio. |
+| **CLI workflow** | The hands-on developer path. You run the commands yourself, edit files locally, and push changes back to Dialog Studio. |
 | **AI-agent workflow** | You provide a brief; a coding tool uses the ADK to generate and push the project files on your behalf. |
 
 <div class="grid cards" markdown>
@@ -26,11 +26,11 @@ There are two common ways to build with the ADK:
 
     Using the ADK, the project files are created, edited, validated, and prepared locally.
 
--   **Agent Studio hosts and deploys**
+-   **Dialog Studio hosts and deploys**
 
     ---
 
-    The generated work is pushed back into Agent Studio, where it can be reviewed, merged, and deployed.
+    The generated work is pushed back into Dialog Studio, where it can be reviewed, merged, and deployed.
 
 </div>
 
@@ -39,23 +39,23 @@ There are two common ways to build with the ADK:
 | Role | Responsibility |
 |---|---|
 | **You** | Provide requirements, project context, and business rules |
-| **PolyAI ADK** | Connect the local project to Agent Studio and manage sync, validation, and tooling |
+| **PolyAI ADK** | Connect the local project to Dialog Studio and manage sync, validation, and tooling |
 | **Coding agent** | Optionally generate and update files using the ADK |
-| **Agent Studio** | Host, preview, review, merge, and deploy the agent |
+| **Dialog Studio** | Host, preview, review, merge, and deploy the agent |
 
 ## Local project structure
 
-See [Working locally — What a local project contains](../development/working-locally.md#what-a-local-project-contains) for the full directory tree. In short, the project mirrors what Agent Studio understands: `agent_settings/`, `flows/`, `functions/`, `topics/`, `voice/`, `chat/`, and `config/`.
+See [Working locally — What a local project contains](../development/working-locally.md#what-a-local-project-contains) for the full directory tree. In short, the project mirrors what Dialog Studio understands: `agent_settings/`, `flows/`, `functions/`, `topics/`, `voice/`, `chat/`, and `config/`.
 
 ## Workflow 1 - CLI workflow
 
-The CLI workflow is the manual developer path. You use the ADK directly, edit the project locally, and push changes back to Agent Studio.
+The CLI workflow is the manual developer path. You use the ADK directly, edit the project locally, and push changes back to Dialog Studio.
 
 You can run this workflow in whichever editing surface you prefer: a plain terminal, or **VS Code** / **Cursor** with the [PolyAI ADK extension](../tooling/editor-extension.md) for resource-aware navigation and validation. Both count as the CLI workflow — the difference is only the editing surface.
 
 ### Step 1 - Initialize your project
 
-Link a local folder to an existing Agent Studio project. The agent must already exist in Agent Studio.
+Link a local folder to an existing Dialog Studio project. The agent must already exist in Dialog Studio.
 
 ~~~bash
 poly init
@@ -80,7 +80,7 @@ poly pull -f
 
 Start an interactive chat session to confirm the connection works and inspect runtime behavior.
 
-!!! info "`poly chat` runs against Agent Studio, not your local files"
+!!! info "`poly chat` runs against Dialog Studio, not your local files"
 
     `poly chat` connects to the last pushed state of your current branch (or sandbox on `main`). Push first, or use `poly chat --push`.
 
@@ -229,7 +229,7 @@ poly revert <file>
 
 ### Step 7 - Push changes
 
-Push the local changes back to Agent Studio.
+Push the local changes back to Dialog Studio.
 
 ~~~bash
 poly push
@@ -240,7 +240,7 @@ poly push --skip-validation
 
 ### Step 8 - Test against sandbox
 
-Once your branch is merged in Agent Studio, test the agent by chatting with it against the sandbox environment.
+Once your branch is merged in Dialog Studio, test the agent by chatting with it against the sandbox environment.
 
 !!! note "Pushing before chatting"
 
@@ -266,12 +266,12 @@ Make test calls, inspect transcripts, refine prompts, flows, and functions, and 
 
 Once the changes are pushed and validated, merge the branch into `main`. This deploys automatically to sandbox; promote to pre-release and then live with `poly deployments promote` when you're ready. See [environments and deployment](../development/environments-and-deployment.md).
 
-!!! note "Merging from the CLI or the Agent Studio web UI"
-    Merge from the CLI with `poly branch merge '<commit message>'`, or through the Agent Studio web UI by switching to the branch and clicking **Merge**. Merging switches you back to `main` locally — see [`poly branch merge`](../reference/cli/branch.md#poly-branch-merge) for the full conflict-resolution flow.
+!!! note "Merging from the CLI or the Dialog Studio web UI"
+    Merge from the CLI with `poly branch merge '<commit message>'`, or through the Dialog Studio web UI by switching to the branch and clicking **Merge**. Merging switches you back to `main` locally — see [`poly branch merge`](../reference/cli/branch.md#poly-branch-merge) for the full conflict-resolution flow.
 
 ### Step 11 - Monitor performance
 
-Use Agent Studio analytics to monitor containment, CSAT, handle time, and flagged transcripts. Pull changes back locally as needed and continue iterating.
+Use Dialog Studio analytics to monitor containment, CSAT, handle time, and flagged transcripts. Pull changes back locally as needed and continue iterating.
 
 ## Workflow 2 - AI-agent workflow
 
@@ -295,7 +295,7 @@ The AI-agent workflow uses a coding agent — such as **Claude Code**, or an in-
 
     ---
 
-    Agent Studio remains the place where the work is checked, merged, and deployed.
+    Dialog Studio remains the place where the work is checked, merged, and deployed.
 
 </div>
 
@@ -318,9 +318,9 @@ The more complete and structured your input is, the less correction the output r
 
     Gather everything up front. Providing context piecemeal produces piecemeal output.
 
-### Step 2 - Create a new project in Agent Studio
+### Step 2 - Create a new project in Dialog Studio
 
-Open **Agent Studio** and create a brand-new project.
+Open **Dialog Studio** and create a brand-new project.
 
 The project starts empty:
 
@@ -330,9 +330,9 @@ The project starts empty:
 
 That blank starting point is intentional. The coding tool populates the project in later steps.
 
-!!! note "Think of Agent Studio as the deployment target"
+!!! note "Think of Dialog Studio as the deployment target"
 
-    Agent Studio is where the project lives, but the coding tool generates the actual content.
+    Dialog Studio is where the project lives, but the coding tool generates the actual content.
 
 ### Step 3 - Start the coding tool via the CLI
 
@@ -341,14 +341,14 @@ Open your terminal and start the coding tool.
 At this stage:
 
 - the ADK must already be installed
-- the Agent Studio project must already exist
+- the Dialog Studio project must already exist
 - the coding tool should initialize and link the project using the ADK
 
 ~~~bash
 poly init --region <region> --account_id <account_id> --project_id <project_id>
 ~~~
 
-`poly init` pulls the current configuration automatically — there is no need to run `poly pull` separately. The ADK acts as the bridge between your local environment and Agent Studio, letting the coding tool read from and write back to the project.
+`poly init` pulls the current configuration automatically — there is no need to run `poly pull` separately. The ADK acts as the bridge between your local environment and Dialog Studio, letting the coding tool read from and write back to the project.
 
 !!! tip "Run `poly docs --all` before generating any files"
     Immediately after initializing, run `poly docs --all` to produce a complete resource reference. Without it, a coding agent has no schema context for resource structure and field names, and will hallucinate them.
@@ -406,15 +406,15 @@ This produces the assets the agent needs, including:
 
 </div>
 
-The generated files follow ADK structure and are ready to push to Agent Studio.
+The generated files follow ADK structure and are ready to push to Dialog Studio.
 
-### Step 6 - Push to Agent Studio
+### Step 6 - Push to Dialog Studio
 
-Once the files are generated, use the ADK to push them to Agent Studio.
+Once the files are generated, use the ADK to push them to Dialog Studio.
 
 A new branch is created in the project so the generated work can be reviewed safely before anything goes live.
 
-When you switch to that branch in Agent Studio, you should see the generated changes, such as:
+When you switch to that branch in Dialog Studio, you should see the generated changes, such as:
 
 - updated greeting messages
 - new knowledge base entries
@@ -427,7 +427,7 @@ When you switch to that branch in Agent Studio, you should see the generated cha
 
 ### Step 7 - Review, merge, and deploy
 
-Review the generated work inside Agent Studio.
+Review the generated work inside Dialog Studio.
 
 Check that the key parts of the agent look correct:
 
@@ -436,7 +436,7 @@ Check that the key parts of the agent look correct:
 - knowledge base entries
 - API integrations
 
-Once everything looks right, merge the branch into `main` — either with [`poly branch merge`](../reference/cli/branch.md#poly-branch-merge) from the CLI or through the Agent Studio web UI. Merging deploys automatically to sandbox; promote to pre-release and then live with `poly deployments promote` when you're ready. See [environments and deployment](../development/environments-and-deployment.md).
+Once everything looks right, merge the branch into `main` — either with [`poly branch merge`](../reference/cli/branch.md#poly-branch-merge) from the CLI or through the Dialog Studio web UI. Merging deploys automatically to sandbox; promote to pre-release and then live with `poly deployments promote` when you're ready. See [environments and deployment](../development/environments-and-deployment.md).
 
 ## CLI command overview
 
@@ -444,7 +444,7 @@ Once everything looks right, merge the branch into `main` — either with [`poly
 |---|---|
 | **poly init** | Initialize a new project locally |
 | **poly pull** | Pull remote config into the local project |
-| **poly push** | Push local changes to Agent Studio |
+| **poly push** | Push local changes to Dialog Studio |
 | **poly status** | List changed files |
 | **poly diff** | Show diffs |
 | **poly revert** | Revert local changes |
@@ -459,7 +459,7 @@ Once everything looks right, merge the branch into `main` — either with [`poly
 
 1. create or connect a project
 2. build locally using the ADK
-3. push to Agent Studio
+3. push to Dialog Studio
 4. review, merge, and deploy
 
 ## Next steps

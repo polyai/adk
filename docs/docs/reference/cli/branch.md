@@ -63,7 +63,7 @@ poly branch current
 { "current_branch": "my-feature", "parent_branch": "main" }
 ~~~
 
-If your local checkout doesn't match a branch that still exists in Agent Studio (it may have been deleted or merged), both fields are `null`.
+If your local checkout doesn't match a branch that still exists in Dialog Studio (it may have been deleted or merged), both fields are `null`.
 
 ## `poly branch create`
 
@@ -128,7 +128,7 @@ poly branch switch "$(git branch --show-current)" --create --from main --keep-fi
 
 By default, switching replaces your project files with the target branch's state, and refuses if you have uncommitted changes. `--keep-files` switches without touching your files, so the next `poly push` sends your working copy to the target branch. `--create` creates the branch if it doesn't exist, sourced the same way as [`poly branch create`](#poly-branch-create): from your current branch, or from the branch given with `--from`.
 
-Together, they keep a project in a git repo on the Agent Studio branch matching the git branch: after `git switch`, the last example tracks the branch of the same name, creating it from `main` if needed, without overwriting what git checked out.
+Together, they keep a project in a git repo on the Dialog Studio branch matching the git branch: after `git switch`, the last example tracks the branch of the same name, creating it from `main` if needed, without overwriting what git checked out.
 
 | Argument | Description |
 |---|---|
@@ -309,9 +309,9 @@ Resolution file format — a JSON array of objects:
 
 Run `poly branch merge` once to surface conflicts, then write a resolutions file addressing each `path` row.
 
-### Merging through the Agent Studio web UI
+### Merging through the Dialog Studio web UI
 
-Switching to the branch and clicking **Merge** in the Agent Studio UI hits the same platform endpoint as `poly branch merge` — the result is identical either way.
+Switching to the branch and clicking **Merge** in the Dialog Studio UI hits the same platform endpoint as `poly branch merge` — the result is identical either way.
 
 ## `poly branch sync`
 

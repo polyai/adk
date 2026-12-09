@@ -22,7 +22,7 @@ The five steps, in order:
 2. **Account API key (optional)** — asks whether to set up an account API key for the PolyAI APIs, and if you say yes runs [`poly apikey`](./apikey.md), which creates the key and exports `POLY_API_KEY` to your shell profile. It reuses the sign-in from step 1, so there is no second browser trip. The ADK itself does not need this key. Skipped when `POLY_API_KEY` is already in your profile, with `--skip-auth`, or when there is no terminal to ask; run `poly apikey` yourself in that case.
 3. **Shell completion** — installs tab completion for your shell. For bash and zsh this appends an `eval "$(poly completion <shell>)"` line to your rc file; for fish it writes `~/.config/fish/completions/poly.fish`. Skipped if already configured. See [`poly completion`](./completion.md) for the manual route.
 4. **AI agent skills** — installs the ADK skills into coding agents detected on your machine (Claude Code, Cursor, Codex, and others) via the `npx skills` package. Skipped with a warning if Node.js 18+ is not available — a missing Node never fails setup.
-5. **Project** — offers to create a new Agent Studio project or connect an existing one, as [`poly project create`](./project.md) and [`poly init`](./init.md) do. Skipped if the directory already contains a project.
+5. **Project** — offers to create a new Dialog Studio project or connect an existing one, as [`poly project create`](./project.md) and [`poly init`](./init.md) do. Skipped if the directory already contains a project.
 
 | Flag | Description |
 |---|---|

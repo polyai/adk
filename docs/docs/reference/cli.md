@@ -44,10 +44,10 @@ poly push --help
 | Command | Purpose |
 |---|---|
 | [`poly setup`](./cli/setup.md) | Set up everything in one command: auth, completion, AI skills, and a project |
-| [`poly login`](./cli/login.md) | Sign in to, or sign up for, an Agent Studio account |
+| [`poly login`](./cli/login.md) | Sign in to, or sign up for, a Dialog Studio account |
 | [`poly apikey`](./cli/apikey.md) | Get an account-scoped API key for the PolyAI APIs / Dialog RSN and export `POLY_API_KEY` (`--type model` for a Models-only key in `POLY_MODEL_API_KEY`, `--expires-in` for its lifetime) |
 | [`poly init`](./cli/init.md) | Connect a local folder to an existing project |
-| [`poly project`](./cli/project.md) | Create and manage Agent Studio projects |
+| [`poly project`](./cli/project.md) | Create and manage Dialog Studio projects |
 | [`poly template`](./cli/template.md) | Browse and load example project templates |
 | [`poly completion`](./cli/completion.md) | Output a shell completion script |
 
@@ -56,7 +56,7 @@ poly push --help
 | Command | Purpose |
 |---|---|
 | [`poly pull`](./cli/pull.md) | Pull remote configuration into the local project |
-| [`poly push`](./cli/push.md) | Push local changes to Agent Studio |
+| [`poly push`](./cli/push.md) | Push local changes to Dialog Studio |
 | [`poly status`](./cli/status.md) | List changed files |
 | [`poly diff`](./cli/diff.md) | Show local changes in detail |
 | [`poly revert`](./cli/revert.md) | Discard local changes |
@@ -91,7 +91,7 @@ poly push --help
 | [`poly functions`](./cli/functions.md) | Run and validate Functions via the REST API |
 | [`poly campaign`](./cli/campaign.md) | Validate, preview, test, publish, pause, resume and archive outbound campaigns |
 | [`poly library`](./cli/library.md) | List the language and ASR models available in the region |
-| [`poly studio`](./cli/studio.md) | Open the project in the Agent Studio web app |
+| [`poly studio`](./cli/studio.md) | Open the project in the Dialog Studio web app |
 
 ## Shared flags
 
@@ -117,7 +117,7 @@ Every command that takes `--region` accepts the same names:
 | `us` | US — enterprise workspaces |
 | `eu` | EU West — enterprise workspaces |
 | `uk` | UK — enterprise workspaces |
-| `studio` | Agent Studio self-serve accounts |
+| `studio` | Dialog Studio self-serve accounts |
 
 Enterprise regions need an account provisioned by PolyAI; `studio` is where self-serve sign-up creates your workspace. The region is saved in the project's `project.yaml` and the ADK key for it in `~/.poly/credentials.json`, so you only pass `--region` when creating, connecting or logging in to a project. The older spellings `us-1`, `euw-1` and `uk-1` are still accepted.
 
@@ -198,7 +198,7 @@ A few commands support extra flags for piping JSON between invocations instead o
 |---|---|---|
 | `--from-projection <source>` | `pull`, `push`, `init`, `branch switch` | Supply a projection JSON directly (file path, inline string, or `-` for stdin) instead of fetching it from the API. Useful for offline workflows and integration testing. |
 | `--output-json-projection` | `pull`, `init`, `branch switch` | Include the projection in the `--json` output, so it can be captured and fed into another command's `--from-projection`. |
-| `--output-json-commands` | `push` | Add a `commands` array to the `--json` output, containing the serialized Agent Studio commands that were staged. Useful for dry-run review and integration testing. |
+| `--output-json-commands` | `push` | Add a `commands` array to the `--json` output, containing the serialized Dialog Studio commands that were staged. Useful for dry-run review and integration testing. |
 
 ~~~bash
 poly pull --from-projection - < projection.json

@@ -235,7 +235,7 @@ asr:
   name: Deepgram Nova 3
 ~~~
 
-`poly pull` writes the `provider` and `model` IDs Agent Studio stores, instead of a name, when there's no saved list for the region, the list doesn't have the model, or more than one model in the list has its name. The IDs keep working.
+`poly pull` writes the `provider` and `model` IDs Dialog Studio stores, instead of a name, when there's no saved list for the region, the list doesn't have the model, or more than one model in the list has its name. The IDs keep working.
 
 ### VAD
 
@@ -275,7 +275,7 @@ llm:
   reasoning_effort: high
 ~~~
 
-`poly pull` writes the `provider_model_id` Agent Studio stores, instead of a name, when there's no saved list for the region, the list doesn't have the model, or more than one model in the list has its name. The ID keeps working.
+`poly pull` writes the `provider_model_id` Dialog Studio stores, instead of a name, when there's no saved list for the region, the list doesn't have the model, or more than one model in the list has its name. The ID keeps working.
 
 Raising reasoning effort on a step that has to weigh several conditions can improve reliability; lowering it on a simple collection step reduces latency.
 

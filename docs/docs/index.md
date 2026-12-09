@@ -5,9 +5,9 @@ description: Documentation for the PolyAI Agent Development Kit.
 
 ![PolyAI ADK](assets/poly-ai-adk.png)
 
-Build and edit Agent Studio projects locally with the **PolyAI ADK**, then push them back to Agent Studio to review and deploy.
+Build and edit Dialog Studio projects locally with the **PolyAI ADK**, then push them back to Dialog Studio to review and deploy.
 
-The ADK gives you a local, Git-like workflow for Agent Studio projects: pull, edit with standard tooling, validate, and push.
+The ADK gives you a local, Git-like workflow for Dialog Studio projects: pull, edit with standard tooling, validate, and push.
 
 ## Prerequisites
 
@@ -29,7 +29,7 @@ uv tool install "polyai-adk[call]"
 
 ## Set up
 
-Run [`poly setup`](reference/cli/setup.md) to sign in to (or sign up for) a PolyAI Agent Studio account, install shell completion and the ADK's AI agent skills, and create or connect a project:
+Run [`poly setup`](reference/cli/setup.md) to sign in to (or sign up for) a PolyAI Dialog Studio account, install shell completion and the ADK's AI agent skills, and create or connect a project:
 ```bash
 poly setup
 ```
@@ -50,10 +50,10 @@ Open your project:
 cd <account_id>/<project_id>
 ```
 
-Begin making changes and use the CLI to sync changes back to Agent Studio
+Begin making changes and use the CLI to sync changes back to Dialog Studio
 ```bash
 poly diff # See changes made
-poly push # Push changes back to Agent Studio
+poly push # Push changes back to Dialog Studio
 poly chat # Test changes by chatting against your agent
 ```
 
@@ -67,7 +67,7 @@ See [Getting started](get-started/get-started.md) for the full walkthrough.
 
     ---
 
-    Understand what the ADK does and where it fits in the Agent Studio workflow.
+    Understand what the ADK does and where it fits in the Dialog Studio workflow.
     [Read the overview](get-started/what-is-the-adk.md)
 
 -   **Getting started**
