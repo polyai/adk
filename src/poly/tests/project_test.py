@@ -3690,6 +3690,33 @@ class PullProjectTest(unittest.TestCase):
         read = [call.args[1].resource_id for call in read_locally.call_args_list]
         self.assertEqual(read, ["FUNCTION-test_function"])
 
+    def _topic_renders_during_pull(self, incoming_resources: dict) -> int:
+        project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+        self.mock_api_handler.pull_resources.return_value = (incoming_resources, [], {})
+        with patch.object(
+            Topic, "to_pretty", autospec=True, side_effect=Topic.to_pretty
+        ) as to_pretty:
+            files_with_conflicts, _ = project.pull_project(force=False)
+        self.assertEqual(files_with_conflicts, [])
+        return to_pretty.call_count
+
+    def test_pull_project_skips_resource_types_unchanged_upstream(self):
+        """Only the types that changed upstream are rendered and merged."""
+        incoming_resources = deepcopy(AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR).resources)
+        incoming_resources[Function]["FUNCTION-test_function"].code += "\nvalues = [1, 2, 3]\n"
+
+        self.assertEqual(self._topic_renders_during_pull(incoming_resources), 0)
+
+    def test_pull_project_renders_every_type_when_a_resource_is_renamed(self):
+        """A rename can change how other types render, so every type is merged."""
+        incoming_resources = deepcopy(AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR).resources)
+        function = incoming_resources[Function]["FUNCTION-test_function"]
+        incoming_resources[Function]["FUNCTION-test_function"] = dataclasses.replace(
+            function, name="renamed_function"
+        )
+
+        self.assertGreater(self._topic_renders_during_pull(incoming_resources), 0)
+
     def test_pull_project_writes_a_new_resource_whose_file_is_empty(self):
         """A resource new upstream is written even when its file has no content."""
         root = _copy_test_project(self)

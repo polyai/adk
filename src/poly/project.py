@@ -1511,6 +1511,17 @@ class AgentStudioProject:
             self._make_resource_mappings(original_resources) + original_slim_resources
         )
 
+        unchanged_types = (
+            set()
+            if force
+            else self._types_unchanged_upstream(
+                original_resources,
+                incoming_resources,
+                original_resource_mappings,
+                incoming_resource_mappings,
+            )
+        )
+
         if format:
             # One ruff run for all the code the loop below formats, so its calls return the results.
             resource_utils.preformat_with_ruff(
@@ -1547,6 +1558,11 @@ class AgentStudioProject:
         # For other resources, we follow the usual process
         for resource_type, incoming in incoming_resources.items():
             if issubclass(resource_type, MultiResourceYamlResource):
+                continue
+            if resource_type in unchanged_types:
+                current += len(incoming)
+                if on_save:
+                    on_save(current, total)
                 continue
 
             for resource_id, incoming_resource in incoming.items():
@@ -1704,6 +1720,36 @@ class AgentStudioProject:
                 resource_type.delete_resource(resource.get_path(self.root_path))
 
         return files_with_conflicts
+
+    @staticmethod
+    def _types_unchanged_upstream(
+        original_resources: ResourceMap,
+        incoming_resources: ResourceMap,
+        original_resource_mappings: list[ResourceMapping],
+        incoming_resource_mappings: list[ResourceMapping],
+    ) -> set[type[Resource]]:
+        """Return the resource types a merging pull can leave as they are on disk.
+
+        A type whose resources are all unchanged upstream merges back to the local side, as
+        long as each renders as before. Rendering turns IDs into names, so that holds unless
+        a resource it could refer to was renamed or removed; resources added elsewhere can't
+        change it. Then the types that differ, for example ones a newer ADK version added,
+        are the only ones merged.
+        """
+        incoming_names = {
+            (m.resource_type, m.resource_id): (m.resource_name, m.flow_name)
+            for m in incoming_resource_mappings
+        }
+        if any(
+            incoming_names.get((m.resource_type, m.resource_id)) != (m.resource_name, m.flow_name)
+            for m in original_resource_mappings
+        ):
+            return set()
+        return {
+            resource_type
+            for resource_type, incoming in incoming_resources.items()
+            if incoming and original_resources.get(resource_type) == incoming
+        }
 
     def _pulled_code_to_format(
         self,
