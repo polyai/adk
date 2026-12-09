@@ -2,6 +2,31 @@
 
 <!-- version list -->
 
+## v0.99.0 (2026-12-09)
+
+### Chores
+
+- **telemetry**: Name the command and the ADK on every platform request
+  ([#467](https://github.com/polyai/adk/pull/467),
+  [`7d68270`](https://github.com/polyai/adk/commit/7d68270b86584310d41db32ba22479d04cfcdd65))
+
+### Documentation
+
+- Start the homepage with poly setup and call the product Dialog Studio
+  ([#474](https://github.com/polyai/adk/pull/474),
+  [`7a98878`](https://github.com/polyai/adk/commit/7a9887831878b8151f220a9ad94110e00fed79e2))
+
+### Features
+
+- Declare an MCP server as an API integration with kind: mcp
+  ([#459](https://github.com/polyai/adk/pull/459),
+  [`8c3d62b`](https://github.com/polyai/adk/commit/8c3d62bfbf62e4081c0829361a799a1798feee38))
+
+- **telemetry**: Send anonymous usage data per command, with poly telemetry to turn it off
+  ([#468](https://github.com/polyai/adk/pull/468),
+  [`5251219`](https://github.com/polyai/adk/commit/52512196001ed595f98b8f86dbef1b2b1f2892f2))
+
+
 ## v0.98.0 (2026-12-09)
 
 ### Features
