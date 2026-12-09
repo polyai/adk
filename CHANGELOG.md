@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v0.98.0 (2026-12-09)
+
+### Features
+
+- Support multiple concurrent experiments ([#470](https://github.com/polyai/adk/pull/470),
+  [`6d6123e`](https://github.com/polyai/adk/commit/6d6123e02f2c26ed67f4c8ff4584164b7849fd1c))
+
+
 ## v0.97.2 (2026-12-08)
 
 ### Performance Improvements
