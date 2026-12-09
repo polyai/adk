@@ -285,9 +285,21 @@ class Resource(BaseResource, ABC):
 
     @staticmethod
     def save_to_file(content: str, file_path: str) -> None:
-        """Save the formatted content to a file."""
+        """Save the formatted content to a file, leaving it untouched if it already holds it."""
         if not os.path.exists(os.path.dirname(file_path)):
             os.makedirs(os.path.dirname(file_path))
+
+        # Text mode writes each "\n" as os.linesep, so these are the bytes a write would leave.
+        # Skipping identical writes keeps the file's modification time, and reading is cheaper.
+        # Only a file of the same size can hold them, so others are written without a read.
+        expected = content.replace("\n", os.linesep).encode("utf-8")
+        try:
+            if os.stat(file_path).st_size == len(expected):
+                with open(file_path, "rb") as file:
+                    if file.read() == expected:
+                        return
+        except OSError:
+            pass
 
         try:
             with open(file_path, "w", encoding="utf-8") as file:
