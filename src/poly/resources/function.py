@@ -759,9 +759,13 @@ class Function(Resource):
         for variable_name in sorted(utils.extract_variable_names_from_code(self.code)):
             utils.validate_python_name(variable_name, "State variable name")
 
-        # Check for syntax errors
+        # Check for syntax errors. Compiling the source never builds a Python tree, so the tree
+        # is parsed, and compiled, only when the call check below needs it.
         try:
-            compile(utils.parse_python(self.code), self.name, "exec")
+            calls_functions = _FUNCTIONS_ATTRIBUTE.search(self.code)
+            compile(
+                utils.parse_python(self.code) if calls_functions else self.code, self.name, "exec"
+            )
         except SyntaxError as e:
             e.filename = self.name
             logger.debug(f"Syntax error validating code={self.code!r}")
@@ -887,7 +891,7 @@ class Function(Resource):
                             f"conv.goto_flow('{target_flow}') references a flow that does not exist."
                         )
 
-        if resource_mappings:
+        if resource_mappings and calls_functions:
             self._validate_function_calls(resource_mappings, functions or {})
 
     def _validate_function_calls(
@@ -899,9 +903,6 @@ class Function(Resource):
         `conv` and `flow` first, so the call's own arguments must fit the rest of its `def`,
         which is the called function's `@func_parameter`s.
         """
-        if not _FUNCTIONS_ATTRIBUTE.search(self.code):
-            return
-
         for node in ast.walk(utils.parse_python(self.code)):
             if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
                 continue
