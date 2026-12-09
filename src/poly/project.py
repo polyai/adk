@@ -1583,7 +1583,11 @@ class AgentStudioProject:
 
                 # Unchanged upstream and in the same file, so whatever is on disk (edited, deleted
                 # or unreadable) the merge would leave it as it is: skip reading and merging it.
-                if incoming_content == original_content and local_file_path == file_path:
+                if (
+                    original_resource is not None
+                    and incoming_content == original_content
+                    and local_file_path == file_path
+                ):
                     continue
 
                 try:
@@ -1730,9 +1734,12 @@ class AgentStudioProject:
                         resource_mappings=original_resource_mappings,
                         library=self.library,
                     )
-                if original_code == incoming_code and original_resource.get_path(
-                    self.root_path
-                ) == incoming_resource.get_path(self.root_path):
+                if (
+                    original_resource is not None
+                    and original_code == incoming_code
+                    and original_resource.get_path(self.root_path)
+                    == incoming_resource.get_path(self.root_path)
+                ):
                     continue  # Unchanged upstream and in the same file, so the merge skips it
                 codes.append(incoming_code)
                 if original_code:

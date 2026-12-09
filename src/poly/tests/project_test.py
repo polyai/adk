@@ -3657,6 +3657,25 @@ class PullProjectTest(unittest.TestCase):
         read = [call.args[1].resource_id for call in read_locally.call_args_list]
         self.assertEqual(read, ["FUNCTION-test_function"])
 
+    def test_pull_project_writes_a_new_resource_whose_file_is_empty(self):
+        """A resource new upstream is written even when its file has no content."""
+        root = _copy_test_project(self)
+        project = AgentStudioProject.from_dict(PROJECT_DATA, root)
+        incoming_resources = deepcopy(project.resources)
+        rules = next(iter(incoming_resources[SettingsRules].values()))
+        incoming_resources[SettingsRules] = {
+            rules.resource_id: dataclasses.replace(rules, behaviour="")
+        }
+        del project.resources[SettingsRules]
+        os.unlink(rules.get_path(root))  # setUp mocks os.remove
+        self.mock_api_handler.pull_resources.return_value = (incoming_resources, [], {})
+
+        files_with_conflicts, _ = project.pull_project(force=False)
+
+        self.assertEqual(files_with_conflicts, [])
+        saved = [call.kwargs["resource_name"] for call in self.mock_resource_save.call_args_list]
+        self.assertEqual(saved, [rules.name])
+
     def test_pull_project_added_locally_and_remote_different(self):
         """Test pulling when a resource was added locally and exists remotely"""
         project_data = deepcopy(PROJECT_DATA)
