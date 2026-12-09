@@ -31,6 +31,7 @@ from poly.resources import (
     ChatGreeting,
     ChatSafetyFilters,
     ChatStylePrompt,
+    ChildTopic,
     Document,
     Entity,
     ExperimentalConfig,
@@ -472,6 +473,53 @@ class DiscoverLocalResourcesTest(unittest.TestCase):
 
 class FindNewKeptDeletedTest(unittest.TestCase):
     """Tests for the find_new_kept_deleted method"""
+
+    def test_read_local_name_gives_the_name_a_full_read_gives(self):
+        """Topics, child topics, flow steps and flow configs read their name alone."""
+        project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+        _, kept_mappings, _ = project.find_new_kept_deleted(project.discover_local_resources())
+        named_types = (Topic, ChildTopic, FlowStep, FlowConfig)
+        checked = set()
+        for mapping in kept_mappings:
+            if mapping.resource_type not in named_types:
+                continue
+            with self.subTest(file_path=mapping.file_path):
+                resource = project.read_local_resource(mapping, resource_mappings=[])
+                name = mapping.resource_type.read_local_name(mapping.file_path)
+                self.assertEqual(name, resource.name)
+            checked.add(mapping.resource_type)
+        self.assertEqual(checked, set(named_types))
+
+    def test_matching_reads_only_the_names_of_known_files(self):
+        """A file from the last pull or push is matched by name alone; a new one is read in full."""
+        root = _copy_test_project(self)
+        new_topic = os.path.join(root, "topics", "brand_new.yaml")
+        with open(new_topic, "w", encoding="utf-8") as f:
+            f.write("name: Brand new\ncontent: hi\n")
+        project = AgentStudioProject.from_dict(PROJECT_DATA, root)
+
+        with patch.object(
+            project, "read_local_resource", wraps=project.read_local_resource
+        ) as read_local_resource:
+            new_mappings, _, _ = project.find_new_kept_deleted(project.discover_local_resources())
+
+        fully_read = {
+            call.args[0].file_path
+            for call in read_local_resource.call_args_list
+            if call.args[0].resource_type in (Topic, ChildTopic, FlowStep, FlowConfig)
+        }
+        self.assertEqual(fully_read, {new_topic})
+        self.assertEqual([m.resource_name for m in new_mappings], ["Brand new"])
+
+    def test_matching_reports_an_error_in_a_new_file(self):
+        """A new file is read in full while matching, so an error anywhere in it is reported."""
+        root = _copy_test_project(self)
+        with open(os.path.join(root, "topics", "brand_new.yaml"), "w", encoding="utf-8") as f:
+            f.write("name: Brand new\ncontent: 5\n")
+        project = AgentStudioProject.from_dict(PROJECT_DATA, root)
+
+        with self.assertRaisesRegex(ValueError, "brand_new.*'content' should be str"):
+            project.find_new_kept_deleted(project.discover_local_resources())
 
     def test_find_new_kept_deleted_nothing_changed(self):
         project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)

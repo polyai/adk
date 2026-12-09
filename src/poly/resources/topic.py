@@ -180,15 +180,30 @@ class Topic(YamlResource):
             file_path, resource_id=resource_id, resource_name=resource_name, **kwargs
         )
 
+        cls._check_name_matches_file(topic.name, file_path)
+        return topic
+
+    @classmethod
+    def read_local_name(cls, file_path: str) -> Optional[str]:
+        """Return the topic's name from its file, checked against the file name."""
         file_name = os.path.splitext(os.path.basename(file_path))[0]
-        expected_file_name = utils.clean_name(topic.name)
+        name = cls._read_yaml_dict(file_path).get("name") or file_name
+        if not isinstance(name, str):
+            return None
+        cls._check_name_matches_file(name, file_path)
+        return name
+
+    @staticmethod
+    def _check_name_matches_file(name: str, file_path: str) -> None:
+        """Raise ValueError if the file isn't named after the topic."""
+        file_name = os.path.splitext(os.path.basename(file_path))[0]
+        expected_file_name = utils.clean_name(name)
 
         if file_name != expected_file_name:
             raise ValueError(
-                f"Topic name '{topic.name}' in file {file_name}.yaml does not match "
+                f"Topic name '{name}' in file {file_name}.yaml does not match "
                 f"expected filename: {expected_file_name}.yaml"
             )
-        return topic
 
     @classmethod
     def to_pretty_dict(

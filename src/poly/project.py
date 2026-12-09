@@ -4,6 +4,7 @@ Copyright PolyAI Limited
 """
 
 import base64
+import contextlib
 import copy
 import json
 import logging
@@ -11,7 +12,7 @@ import os
 import shutil
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, fields
 from datetime import UTC, datetime, timedelta
 from enum import Enum
@@ -200,6 +201,21 @@ def _active_experiment_message(acknowledged: bool) -> str:
 def _non_empty_types(resources: ResourceMap) -> ResourceMap:
     """Return resources without the types that have none."""
     return {resource_type: typed for resource_type, typed in resources.items() if typed}
+
+
+@contextlib.contextmanager
+def _reading_resource(resource_name: str, file_path: str) -> Iterator[None]:
+    """Re-raise an error from reading a resource's file with the resource and file named."""
+    try:
+        yield
+    except FileNotFoundError as e:
+        raise FileNotFoundError(
+            f"File not found for resource {resource_name} at {file_path}"
+        ) from e
+    except resource_utils.MergeConflictError:
+        raise
+    except Exception as e:
+        raise ValueError(f"Error reading resource {resource_name} at {file_path}: {str(e)}") from e
 
 
 POLY_SCORE_DEFAULT_DAYS = 7
@@ -2852,8 +2868,8 @@ class AgentStudioProject:
                 original_resource.last_discovered_tool_count
             )
 
-        try:
-            resource = resource_class.read_local_resource(
+        with _reading_resource(resource.resource_name, resource.file_path):
+            return resource_class.read_local_resource(
                 file_path=resource.file_path,
                 resource_id=resource.resource_id,
                 resource_name=resource.resource_name,
@@ -2861,18 +2877,21 @@ class AgentStudioProject:
                 library=self.library,
                 **additional_kwargs,
             )
-        except FileNotFoundError as e:
-            raise FileNotFoundError(
-                f"File not found for resource {resource.resource_name} at {resource.file_path}"
-            ) from e
-        except resource_utils.MergeConflictError:
-            raise
-        except Exception as e:
-            raise ValueError(
-                f"Error reading resource {resource.resource_name} at {resource.file_path}: {str(e)}"
-            ) from e
 
-        return resource
+    def _read_local_name(self, resource: ResourceMapping, known_files: set[str]) -> str:
+        """Return the name a read of the mapping's file gives, reading only the name if it can.
+
+        Matching files to resources needs only names. A file known from the last pull or push
+        is read in full later, which reports any other error in it, so only its name is read
+        when its type can. A new file is read in full here, as status doesn't read it again.
+        The full read has no mappings, as nothing is resolved yet.
+        """
+        if resource.file_path in known_files:
+            with _reading_resource(resource.resource_name, resource.file_path):
+                name = resource.resource_type.read_local_name(resource.file_path)
+            if name is not None:
+                return name
+        return self.read_local_resource(resource, resource_mappings=[]).name
 
     def _kept_resource_changed(self, local_resource: Resource, file_path: str) -> bool:
         """Return whether a kept resource differs from the last pull.
@@ -2926,11 +2945,18 @@ class AgentStudioProject:
         new_resource_mappings: list[ResourceMapping] = []
         kept_resource_mappings: list[ResourceMapping] = []
 
+        if not self.file_structure_info:
+            self.file_structure_info = self.compute_file_structure_info(self.resources)
+
+        known_files = set(
+            os.path.join(self.root_path, file_path) for file_path in self.file_structure_info.keys()
+        )
+
         # Build a map of flow config paths to flow names
         flow_configs = discovered_resources.get(FlowConfig, {})
         flow_paths_to_names: dict[str, str] = {}
         for flow_config_path in flow_configs:
-            flow_config: FlowConfig = self.read_local_resource(
+            config_name = self._read_local_name(
                 ResourceMapping(
                     resource_id="temp_id",
                     resource_type=FlowConfig,
@@ -2939,9 +2965,9 @@ class AgentStudioProject:
                     flow_name="temp_name",
                     resource_prefix=FlowConfig.get_resource_prefix(file_path=flow_config_path),
                 ),
-                resource_mappings=[],
+                known_files,
             )
-            flow_paths_to_names[resource_utils.clean_name(flow_config.name)] = flow_config.name
+            flow_paths_to_names[resource_utils.clean_name(config_name)] = config_name
 
         # Build a map of clean flow folder names to flow IDs (from existing resources)
         flow_paths_to_ids: dict[str, str] = {}
@@ -2973,12 +2999,6 @@ class AgentStudioProject:
                     else self.generate_uuid(OutboundCampaign)
                 )
 
-        if not self.file_structure_info:
-            self.file_structure_info = self.compute_file_structure_info(self.resources)
-
-        known_files = set(
-            os.path.join(self.root_path, file_path) for file_path in self.file_structure_info.keys()
-        )
         discovered_files = set()
         local_pronunciations: list[tuple[str, str, Pronunciation]] = []
 
@@ -2997,29 +3017,24 @@ class AgentStudioProject:
                     resource_utils.get_flow_name_from_path(file_path),
                 )
 
-                if resource_type == FlowStep:
-                    flow_step: FlowStep = self.read_local_resource(
+                if resource_type == FlowConfig:
+                    resource_name = flow_name
+
+                # Resource name in file path is cleaned, so we need to get the original name
+                if resource_type in (FlowStep, Topic, ChildTopic):
+                    resource_name = self._read_local_name(
                         ResourceMapping(
                             resource_id="temp_id",
-                            resource_type=FlowStep,
+                            resource_type=resource_type,
                             resource_name=resource_name,
                             file_path=file_path,
                             flow_name=flow_name,
                             resource_prefix=resource_type.get_resource_prefix(file_path=file_path),
                         ),
-                        resource_mappings=[],
+                        known_files,
                     )
-                    resource_name = flow_step.name
 
-                if resource_type == FlowConfig:
-                    resource_name = flow_name
-
-                # Resource name in file path is cleaned, so we need to get the original name
-                if (
-                    issubclass(resource_type, MultiResourceYamlResource)
-                    or resource_type == Topic
-                    or resource_type == ChildTopic
-                ):
+                if issubclass(resource_type, MultiResourceYamlResource):
                     resource = self.read_local_resource(
                         ResourceMapping(
                             resource_id="temp_id",
