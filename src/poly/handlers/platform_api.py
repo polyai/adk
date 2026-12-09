@@ -144,12 +144,11 @@ class PlatformAPIHandler:
     }
 
     @staticmethod
-    def get_base_url(region: str, use_jupiter_api: bool = False) -> str:
+    def get_base_url(region: str) -> str:
         """Get the base URL for the Platform API based on the region.
 
         Args:
             region (str): The region name
-            use_jupiter_api (bool): Whether to use the Jupiter API
         Returns:
             str: The base URL for the Platform API
         """
@@ -258,7 +257,6 @@ class PlatformAPIHandler:
         headers: ty.Optional[dict] = None,
         files: ty.Optional[dict] = None,
         response_format: str = "json",
-        use_jupiter_api: bool = False,
         timeout: ty.Optional[ty.Union[float, tuple[float, float]]] = None,
         sensitive: bool = False,
     ) -> dict:
@@ -276,7 +274,6 @@ class PlatformAPIHandler:
                 the multipart boundary automatically.
             response_format (str): How to parse the response. "json" (default)
                 or "yaml".
-            use_jupiter_api (bool): Whether to use the Jupiter API.
             timeout (float | tuple[float, float] | None): Seconds to wait for the server to
                 connect and to send data, or a (connect, read) pair. None waits forever.
             sensitive (bool): Suppress payload logs and redact errors for secrets.
@@ -286,7 +283,7 @@ class PlatformAPIHandler:
         """
         import requests
 
-        url = PlatformAPIHandler.get_base_url(region, use_jupiter_api) + endpoint
+        url = PlatformAPIHandler.get_base_url(region) + endpoint
         correlation_id = f"adk-{uuid.uuid4()}"
 
         if headers is None:
@@ -1241,7 +1238,6 @@ class PlatformAPIHandler:
             "/jupiter/v1/authorise",
             "GET",
             headers=PlatformAPIHandler._jwt_headers(jwt_token),
-            use_jupiter_api=True,
         )
 
     @staticmethod
@@ -1260,7 +1256,6 @@ class PlatformAPIHandler:
             "/jupiter/v2/pats",
             "GET",
             headers=PlatformAPIHandler._jwt_headers(jwt_token),
-            use_jupiter_api=True,
         )
 
     @staticmethod
@@ -1281,7 +1276,6 @@ class PlatformAPIHandler:
             "POST",
             data={"name": name},
             headers=PlatformAPIHandler._jwt_headers(jwt_token),
-            use_jupiter_api=True,
         )
         return response.get("key")
 
@@ -1305,7 +1299,6 @@ class PlatformAPIHandler:
             "/jupiter/v2/accounts",
             "GET",
             headers=PlatformAPIHandler._jwt_headers(jwt_token, source=source),
-            use_jupiter_api=True,
         )
 
     @staticmethod
@@ -1345,7 +1338,6 @@ class PlatformAPIHandler:
             "POST",
             data=body,
             headers=PlatformAPIHandler._jwt_headers(jwt_token, source=source),
-            use_jupiter_api=True,
         )
 
     @staticmethod
@@ -1370,7 +1362,6 @@ class PlatformAPIHandler:
             f"/jupiter/v2/accounts/{account_id}/api-keys",
             "GET",
             headers=PlatformAPIHandler._jwt_headers(jwt_token, source=source),
-            use_jupiter_api=True,
         )
 
     @staticmethod
