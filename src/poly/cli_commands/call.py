@@ -17,7 +17,7 @@ from typing import Optional
 from poly.cli_commands.base import PROJECT_SYNC_GROUP, BaseCommand, Parents
 from poly.cli_commands.shared import CALL_EXTRA_SPEC, load_project
 
-# How to add the call extra, keyed by UpdateCommand._detect_install_method.
+# How to add the call extra, keyed by detect_install_method.
 _CALL_EXTRA_INSTALL_COMMANDS = {
     "editable": 'uv pip install -e ".[call]"',
     "ephemeral": f'uvx --from "{CALL_EXTRA_SPEC}" poly call',
@@ -30,9 +30,9 @@ _CALL_EXTRA_INSTALL_COMMANDS = {
 
 def voice_deps_hint() -> str:
     """Explain how to install the voice calling dependencies for this install method."""
-    from poly.cli_commands.update import UpdateCommand
+    from poly.utils.install_method import detect_install_method
 
-    command = _CALL_EXTRA_INSTALL_COMMANDS[UpdateCommand._detect_install_method()]
+    command = _CALL_EXTRA_INSTALL_COMMANDS[detect_install_method()]
     return (
         "`poly call` needs the voice calling dependencies, which are installed with the "
         f"`call` extra. Install them with:\n    {command}"

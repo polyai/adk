@@ -25,7 +25,7 @@ Commands are listed under section headers so related ones stay together:
 | Getting started | `init`, `setup`, `login`, `apikey`, `studio`, `project` |
 | Project sync | `pull`, `push`, `status`, `revert`, `format`, `validate`, `diff`, `review`, `branch`, `test`, `rtc`, `chat`, `call` |
 | Builder API | `deployments`, `metrics`, `conversations`, `audio-cache`, `functions`, `campaign`, `library` |
-| Other | `template`, `docs`, `completion` |
+| Other | `template`, `docs`, `telemetry`, `completion` |
 
 Each command also supports its own help output. For example:
 
@@ -50,6 +50,7 @@ poly push --help
 | [`poly project`](./cli/project.md) | Create and manage Dialog Studio projects |
 | [`poly template`](./cli/template.md) | Browse and load example project templates |
 | [`poly completion`](./cli/completion.md) | Output a shell completion script |
+| [`poly telemetry`](./cli/telemetry.md) | Show or change whether the CLI sends usage data |
 
 ### Editing and syncing
 
@@ -206,6 +207,10 @@ poly push --from-projection '{"topics": [...], ...}'
 poly pull --json --output-json-projection | jq .projection > proj.json
 poly push --json --dry-run --output-json-commands
 ~~~
+
+## Usage data
+
+Each `poly` command sends anonymous usage data when it finishes. See [`poly telemetry`](./cli/telemetry.md) for what is sent and how to turn it off.
 
 ## Related pages
 

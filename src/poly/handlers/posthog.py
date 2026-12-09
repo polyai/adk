@@ -4,7 +4,6 @@ Copyright PolyAI Limited
 """
 
 import logging
-import os
 from typing import TYPE_CHECKING
 
 POSTHOG_HOST = "https://eu.i.posthog.com"
@@ -73,14 +72,6 @@ def get_posthog_client(region: str) -> Posthog:
     return client
 
 
-def telemetry_disabled() -> bool:
-    """Whether the user has opted out of analytics events via the environment.
-
-    Feature flags are unaffected: they read configuration, they do not report usage.
-    """
-    return any(os.environ.get(name) for name in TELEMETRY_OPT_OUT_ENV_VARS)
-
-
 def capture_event(region: str | None, event: str, properties: dict, distinct_id: str) -> bool:
     """Send an analytics event to PostHog. Fire-and-forget: never raises.
 
@@ -96,6 +87,8 @@ def capture_event(region: str | None, event: str, properties: dict, distinct_id:
         the opt-out or the client raised. Callers can use a False to stop sending
         further events in a run rather than wait on every timeout.
     """
+    from poly.handlers.usage_data import telemetry_disabled
+
     if telemetry_disabled():
         logger.debug("Telemetry opt-out set; not sending event=%s", event)
         return False

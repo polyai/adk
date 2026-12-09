@@ -16,7 +16,6 @@ from rich.console import Console
 
 from poly.call.session import CallSession
 from poly.cli_commands.call import _CALL_EXTRA_INSTALL_COMMANDS, CallCommand, voice_deps_hint
-from poly.cli_commands.update import UpdateCommand
 
 
 def make_project(branch: str = "feature-x") -> MagicMock:
@@ -181,7 +180,7 @@ class CallCommandTest(unittest.TestCase):
 
         project.push_project.assert_not_called()
 
-    @patch.object(UpdateCommand, "_detect_install_method", return_value="pip")
+    @patch("poly.utils.install_method.detect_install_method", return_value="pip")
     def test_missing_voice_deps_hint_shows_call_extra_literally(self, _mock_method):
         """'[call]' in the install hint is printed as text, not swallowed as Rich markup."""
         stderr = StringIO()
@@ -213,11 +212,11 @@ class VoiceDepsHintTest(unittest.TestCase):
 
     def _hint_for(self, method: str) -> str:
         """Build the hint as it would appear for the given install method."""
-        with patch.object(UpdateCommand, "_detect_install_method", return_value=method):
+        with patch("poly.utils.install_method.detect_install_method", return_value=method):
             return voice_deps_hint()
 
     def test_every_install_method_has_a_command(self):
-        """Each method _detect_install_method can return has an install command."""
+        """Each method detect_install_method can return has an install command."""
         detectable_methods = {"editable", "ephemeral", "uv-tool", "pipx", "uv-pip", "pip"}
 
         self.assertEqual(set(_CALL_EXTRA_INSTALL_COMMANDS), detectable_methods)
