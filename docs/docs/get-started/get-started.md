@@ -55,7 +55,7 @@ It runs five steps, skipping any that are already done — so it is safe to re-r
 2. **Account API key (optional)** — asks whether to also create an account API key for the PolyAI APIs, as [`poly apikey`](../reference/cli/apikey.md) does. The ADK does not need it, so you can say no.
 3. **Shell completion** — installs tab completion for bash, zsh, or fish.
 4. **AI agent skills** — installs the ADK's skills into coding agents detected on your machine (Claude Code, Cursor, Codex, and others), so they know the `poly` workflow. Requires Node.js 18+ and is skipped with a warning otherwise.
-5. **Project** — offers to create a new Agent Studio project or connect an existing one, covered in Step 3 below.
+5. **Project** — offers to create a new Dialog Studio project or connect an existing one, covered in Step 3 below.
 
 You are asked to pick a region when signing in. Choose based on your account type:
 
@@ -98,12 +98,12 @@ poly apikey --region studio
 
 ### Manual API key export { #manual-api-key-export }
 
-If you would rather store your credentials in an environment variable - in a CI for example - create the key yourself in the Agent Studio UI:
+If you would rather store your credentials in an environment variable - in a CI for example - create the key yourself in the Dialog Studio UI:
 
-1. Log in to Agent Studio and go to your account.
+1. Log in to Dialog Studio and go to your account.
 2. In the **Personal Access Token** tab (next to the **Profile** tab), click **+ Token**.
 
-![Agent Studio account page with the Personal Access Token tab selected, showing the + Token button](../assets/personal-access-token.png)
+![Dialog Studio account page with the Personal Access Token tab selected, showing the + Token button](../assets/personal-access-token.png)
 
 Then export the key:
 
@@ -143,7 +143,7 @@ export POLY_ADK_KEY=<your-fallback-api-key>   # used for any other region
 
 ## Step 3 — Create or connect a project
 
-`poly setup` offers this as its final step. To do it separately, or to add more projects later — to create a new Agent Studio project and pull it down locally:
+`poly setup` offers this as its final step. To do it separately, or to add more projects later — to create a new Dialog Studio project and pull it down locally:
 
 ```bash
 poly project create
@@ -169,12 +169,12 @@ From inside your project directory, the core workflow is:
 poly status              # see what's changed
 poly diff                # inspect changes in detail
 poly branch create dev   # work on a branch
-poly push                # push changes to Agent Studio
+poly push                # push changes to Dialog Studio
 poly chat                # talk to your agent
 poly branch merge        # merge branch back into main
 ```
 
-Edit flows, functions, topics, and other resources in your editor of choice — they're just YAML and Python files. Push when you're ready to test in Agent Studio.
+Edit flows, functions, topics, and other resources in your editor of choice — they're just YAML and Python files. Push when you're ready to test in Dialog Studio.
 
 ---
 

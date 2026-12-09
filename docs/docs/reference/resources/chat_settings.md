@@ -68,7 +68,7 @@ llm:
   name: GPT-4.1 mini
 ~~~
 
-`poly pull` writes the `model_id` Agent Studio stores, instead of a name, when there's no saved list for the region, the list doesn't have the model, or more than one model in the list has its name. The ID keeps working.
+`poly pull` writes the `model_id` Dialog Studio stores, instead of a name, when there's no saved list for the region, the list doesn't have the model, or more than one model in the list has its name. The ID keeps working.
 
 ## Greeting
 

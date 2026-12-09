@@ -59,7 +59,7 @@ Each integration configures `sandbox`, `pre-release`, and `live` separately, so 
 | `base_url` | Base URL for that environment, e.g. `https://api.example.com`. May be left empty if the environment isn't wired up yet. |
 | `auth_type` | One of `none`, `basic`, `apiKey`, `oauth2`, `oauth2_client_credentials`, `jwt_client_assertion`. |
 
-Credentials themselves are managed by Agent Studio, not stored in the YAML — see [Usage](#usage) below.
+Credentials themselves are managed by Dialog Studio, not stored in the YAML — see [Usage](#usage) below.
 
 ### Operations
 
@@ -77,9 +77,9 @@ Each entry is one HTTP endpoint:
 | `response_schemas` | Optional mapping from a response key to a JSON Schema for that response body. Keys are a status code (`'200'`), a status class (`'4XX'`) or `default`. An unquoted `200:` is read as the text `'200'`, and `poly pull` writes status keys quoted. |
 | `schema_source` | Where the schemas came from: `observed`, `openapi` or `default`. Hand-written schemas are `manual`, the default, which the file never spells out: a schema without the key is pushed as `manual`, and `poly pull` omits the key for one. The label is pushed as the file has it, so after editing a schema by hand, delete `schema_source` to mark it `manual`. |
 
-The optional fields are omitted from the file when empty, and removing one from the file clears it in Agent Studio on the next push.
+The optional fields are omitted from the file when empty, and removing one from the file clears it in Dialog Studio on the next push.
 
-Schemas are nested YAML, not JSON strings, so quote values YAML would otherwise type for you: `type: "null"`, a `pattern` or `const` that looks like a date or a number. Schemas written in Agent Studio or imported from an OpenAPI document pull down unchanged and push back as they were.
+Schemas are nested YAML, not JSON strings, so quote values YAML would otherwise type for you: `type: "null"`, a `pattern` or `const` that looks like a date or a number. Schemas written in Dialog Studio or imported from an OpenAPI document pull down unchanged and push back as they were.
 
 ### Example
 
@@ -133,7 +133,7 @@ api_integrations:
 - **Calling an operation** — `conv.api.<api_name>.<operation_name>(...)` from a function or flow. Path variables can be passed positionally or as keyword arguments.
 - **Return value** — a `requests.Response`-like object; use `.status_code`, `.text`, and `.json()` as normal.
 - **Extra request data** — pass `params`, `json`, `headers`, etc. as keyword arguments, same as a standard HTTP client.
-- **Authentication** — configured per environment at the API level; credentials are managed by Agent Studio and never appear in the YAML or in function/flow code.
+- **Authentication** — configured per environment at the API level; credentials are managed by Dialog Studio and never appear in the YAML or in function/flow code.
 
 ~~~python
 response = conv.api.salesforce.get_contact("123")
@@ -164,14 +164,14 @@ response = conv.api.salesforce.update_contact(
 - `request_body_schema` is not allowed on `GET` or `DELETE` operations.
 - `response_schemas` keys match `^([1-5]\d{2}|[1-5]XX|default)$`.
 - `schema_source` is one of `default`, `manual`, `observed`, `openapi`.
-- `$ref`, `$id` and `$schema` values must be valid URIs. The ADK does not check this locally; Agent Studio refuses them on push.
-- A `pattern` must compile as a JavaScript regular expression with the `u` flag. Agent Studio checks this on push; `poly validate` does not, since Python's regex syntax differs.
+- `$ref`, `$id` and `$schema` values must be valid URIs. The ADK does not check this locally; Dialog Studio refuses them on push.
+- A `pattern` must compile as a JavaScript regular expression with the `u` flag. Dialog Studio checks this on push; `poly validate` does not, since Python's regex syntax differs.
 
 ## Best practices
 
 - name operations for what they do (`get_contact`, not `op1`)
 - check `response.status_code` before trusting `response.json()` — a failed call still returns a response object
-- keep credentials in Agent Studio's managed auth, never hard-coded in a function
+- keep credentials in Dialog Studio's managed auth, never hard-coded in a function
 
 ## Related pages
 

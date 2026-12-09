@@ -47,7 +47,7 @@ Reference `rules.md` in your session prompt. This gives the coding tool accurate
 
 ### Integrating Git with the ADK
 
-Keep your projects in a git repository, where every pull request is tested and pushed to an Agent Studio branch, merging deploys it to Agent Studio, and changes made in Agent Studio come back into git. The ADK repo template sets this up on GitHub; see [Deploying from GitHub](./deploying-from-github.md).
+Keep your projects in a git repository, where every pull request is tested and pushed to a Dialog Studio branch, merging deploys it to Dialog Studio, and changes made in Dialog Studio come back into git. The ADK repo template sets this up on GitHub; see [Deploying from GitHub](./deploying-from-github.md).
 
 !!! tip "Combine them"
 
@@ -87,7 +87,7 @@ The ADK also fits well with standard local development tooling such as:
 
 ## How tooling fits into the workflow
 
-Tooling slots into the standard [CLI workflow](../reference/cli.md): pull or init, edit with your tool of choice, validate, push, and review in Agent Studio.
+Tooling slots into the standard [CLI workflow](../reference/cli.md): pull or init, edit with your tool of choice, validate, push, and review in Dialog Studio.
 
 !!! tip "Tooling should reduce friction, not reduce scrutiny"
 

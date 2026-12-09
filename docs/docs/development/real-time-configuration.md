@@ -51,7 +51,7 @@ Because RTC is per environment, changing a value everywhere means pushing to eac
 
 ## Drift protection
 
-Each pull records the remote timestamp along with a base copy of the schema and data. On push, the ADK compares that base against the current remote state, and if the remote has moved on since your last pull, the configuration has **drifted** — usually because someone changed it in the Agent Studio UI.
+Each pull records the remote timestamp along with a base copy of the schema and data. On push, the ADK compares that base against the current remote state, and if the remote has moved on since your last pull, the configuration has **drifted** — usually because someone changed it in the Dialog Studio UI.
 
 By default drift is merged rather than rejected. RTC merges **per key**, unlike resource files which merge per line: a key changed on only one side is applied cleanly, and only a key changed differently on both sides is a conflict. You can ask for a hard failure instead, or force your version to win.
 

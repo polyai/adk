@@ -6,10 +6,10 @@ description: Write and manage simulated conversation test cases in the PolyAI AD
 # Tests
 
 <p class="lead">
-Agent Studio test cases are simulated conversations that run your agent end-to-end in the sandbox environment. They are managed locally as YAML files under <code>test_suite/</code> and pushed to Agent Studio with <code>poly push</code>.
+Dialog Studio test cases are simulated conversations that run your agent end-to-end in the sandbox environment. They are managed locally as YAML files under <code>test_suite/</code> and pushed to Dialog Studio with <code>poly push</code>.
 </p>
 
-Each test case describes a scenario for a simulated user and a set of assertions to evaluate against the resulting conversation. Then, the tests run inside Agent Studio against the pushed branch.
+Each test case describes a scenario for a simulated user and a set of assertions to evaluate against the resulting conversation. Then, the tests run inside Dialog Studio against the pushed branch.
 
 ## Where tests fit in the workflow
 
@@ -33,7 +33,7 @@ Tests sit between validation and merge in the standard [CLI working pattern](../
 
     ---
 
-    Use `poly chat`, `poly test show`, and Agent Studio to spot-check behavior on the pushed branch.
+    Use `poly chat`, `poly test show`, and Dialog Studio to spot-check behavior on the pushed branch.
 
 </div>
 
@@ -328,10 +328,10 @@ Test cases follow the standard ADK lifecycle:
 
 1. edit YAML files under `test_suite/` locally
 2. validate with `poly validate`
-3. push with `poly push` to sync to Agent Studio
+3. push with `poly push` to sync to Dialog Studio
 4. trigger and monitor the suite with `poly test run`
 
-`poly push` creates, updates, or deletes test cases on Agent Studio to match local state, including `prompt_assertions` and `tags`. Use `poly test run` to trigger execution and `poly test show` / `poly test list` to inspect results — all without leaving the terminal. See [`poly test`](../cli/test.md) for the commands and their flags.
+`poly push` creates, updates, or deletes test cases on Dialog Studio to match local state, including `prompt_assertions` and `tags`. Use `poly test run` to trigger execution and `poly test show` / `poly test list` to inspect results — all without leaving the terminal. See [`poly test`](../cli/test.md) for the commands and their flags.
 
 !!! tip "Tests are branch-scoped"
 
@@ -356,7 +356,7 @@ Good coverage of a project usually includes:
 - cover error paths, not only success cases
 - add a webchat and a voice variant of any critical path that runs on both channels
 - validate as part of the normal edit loop, not just before merge
-- combine the suite with `poly chat` and interactive review in Agent Studio when behavior depends on the full conversation flow
+- combine the suite with `poly chat` and interactive review in Dialog Studio when behavior depends on the full conversation flow
 
 ## Related pages
 

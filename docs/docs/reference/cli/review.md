@@ -5,7 +5,7 @@ description: Reference for the `poly review` command.
 
 # `poly review`
 
-Create a GitHub Gist of Agent Studio project changes to share for review. `poly review` requires a subcommand.
+Create a GitHub Gist of Dialog Studio project changes to share for review. `poly review` requires a subcommand.
 
 Examples:
 

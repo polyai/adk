@@ -106,7 +106,7 @@ def validate_email(conv: Conversation, email: str):
 
 !!! warning "Callable functions need their decorators"
 
-    `@func_description` and `@func_parameter` are what tell Agent Studio the function exists and how to call it. Without them the function is created with no parameters and fails when the model tries to use it. Lifecycle functions and function steps do not need them — the platform invokes those directly rather than through the model.
+    `@func_description` and `@func_parameter` are what tell Dialog Studio the function exists and how to call it. Without them the function is created with no parameters and fails when the model tries to use it. Lifecycle functions and function steps do not need them — the platform invokes those directly rather than through the model.
 
 Functions that belong to a flow receive the flow as well, so they can move the conversation:
 
@@ -307,7 +307,7 @@ Not every field accepts every prefix — see each resource's own page for exactl
 
 ### How references are resolved
 
-You write references by **name**; Agent Studio stores them by **resource ID**. The ADK rewrites between the two on every `poly push` and `poly pull`, which is why a reference has to resolve to a real resource before it can be pushed.
+You write references by **name**; Dialog Studio stores them by **resource ID**. The ADK rewrites between the two on every `poly push` and `poly pull`, which is why a reference has to resolve to a real resource before it can be pushed.
 
 `poly validate` and `poly push` both check every reference in the project, and the two failure modes look different:
 
@@ -316,11 +316,11 @@ You write references by **name**; Agent Studio stores them by **resource ID**. T
 
 !!! tip "Catch broken references before pushing"
 
-    Run [`poly validate`](../reference/cli/validate.md) to check every reference in the project locally. `poly push` runs the same validation, so a broken reference blocks the push rather than reaching Agent Studio.
+    Run [`poly validate`](../reference/cli/validate.md) to check every reference in the project locally. `poly push` runs the same validation, so a broken reference blocks the push rather than reaching Dialog Studio.
 
 ## Syncing and permissions
 
-Agent Studio permissions carry over to the ADK: resources you don't have full read access to in Agent Studio are handled differently depending on whether they are referenced by other resources you *can* read.
+Dialog Studio permissions carry over to the ADK: resources you don't have full read access to in Dialog Studio are handled differently depending on whether they are referenced by other resources you *can* read.
 
 - **Completely withheld resources** (not referenced by anything you can read) are omitted silently from your local project. The project can look smaller locally than it is on the platform, and `poly pull` does not fail.
 - **Partially withheld resources** (withheld, but their IDs appear inside resources you *can* read — for example, a `{{fn:...}}` reference in a topic you can see) are kept as identity-only stubs. They have no file on disk, but the ADK retains enough information to resolve the reference to a name rather than a raw ID. This prevents `{{entity:...}}`-style references from rendering as raw IDs, and stops your local files from appearing permanently modified.

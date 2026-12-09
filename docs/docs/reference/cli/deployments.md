@@ -64,7 +64,7 @@ poly deployments show abc123def --env live
 
 Sandbox is the source of truth for the linear version history — pre-release and live promotions carry the same version hashes forward.
 
-When Agent Studio has written a change summary for the deployment, it is printed under the message: a one-line headline, then the changes grouped by area, such as Flows or Knowledge base. A summary covering one area lists its changes without the area. Agent Studio writes the summary shortly after a publish or promotion, by comparing the version with the one the environment served before. First deployments, rollbacks and versions from before summaries have none. `poly deployments list --details` prints the same summary for each deployment. In `--json` output, it is `deployment.deployment_metadata.change_summary`.
+When Dialog Studio has written a change summary for the deployment, it is printed under the message: a one-line headline, then the changes grouped by area, such as Flows or Knowledge base. A summary covering one area lists its changes without the area. Dialog Studio writes the summary shortly after a publish or promotion, by comparing the version with the one the environment served before. First deployments, rollbacks and versions from before summaries have none. `poly deployments list --details` prints the same summary for each deployment. In `--json` output, it is `deployment.deployment_metadata.change_summary`.
 
 When you set an `--env` other than sandbox, it shows the included deployments between that deployment and the previous one. Use this for auditing what changes were included.
 
