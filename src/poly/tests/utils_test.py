@@ -55,6 +55,8 @@ from poly.resources.flows import (
 )
 from poly.utils import prepush, stub_gen
 from poly.utils.locked_file import open_locked, read_locked
+from poly.utils.request_context import current_command, running_command, source_headers
+from poly.version import __version__
 
 
 class MergeUtilsTests(unittest.TestCase):
@@ -1997,6 +1999,23 @@ class LockedFileTest(unittest.TestCase):
             f.truncate()
 
         self.assertEqual(read_locked(self.path), b"short")
+
+
+class SourceHeadersTests(unittest.TestCase):
+    """Tests for the headers every platform request starts from."""
+
+    def test_command_header_only_while_a_command_runs(self):
+        """Outside a command there is no X-Poly-Command; inside, it names the command."""
+        ua = {"User-Agent": f"polyai-adk/{__version__}"}
+        self.assertEqual(source_headers("apikey"), {**ua, "X-Poly-Source": "apikey"})
+
+        with running_command("deployments", "list"):
+            self.assertEqual(
+                source_headers(),
+                {**ua, "X-Poly-Source": "adk", "X-Poly-Command": "deployments list"},
+            )
+
+        self.assertIsNone(current_command())
 
 
 if __name__ == "__main__":

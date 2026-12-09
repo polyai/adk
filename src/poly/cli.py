@@ -412,7 +412,18 @@ class AgentStudioCLI:
         try:
             for command in self.commands:
                 if args.command == command.command:
-                    command.run(args)
+                    from poly.utils.request_context import running_command
+
+                    subcommand = next(
+                        (
+                            v
+                            for k, v in vars(args).items()
+                            if k.endswith("_subcommand") and isinstance(v, str)
+                        ),
+                        None,
+                    )
+                    with running_command(args.command, subcommand):
+                        command.run(args)
                     return
         except Exception as e:
             if getattr(args, "json", False) or getattr(args, "output_json_commands", False):

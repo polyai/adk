@@ -16,6 +16,8 @@ from poly.handlers.platform_api import (
     PlatformAPIHandler,
 )
 from poly.tests.testing_utils import make_mock_response
+from poly.utils.request_context import running_command
+from poly.version import __version__
 
 
 class JwtAuthedAccountAndKeyCalls(unittest.TestCase):
@@ -292,6 +294,8 @@ class MakeRequest(unittest.TestCase):
         self.assertEqual(headers["X-API-KEY"], "secret-key")
         self.assertTrue(headers["X-PolyAI-Correlation-Id"].startswith("adk-"))
         self.assertEqual(headers["X-Poly-Source"], "adk")
+        self.assertEqual(headers["User-Agent"], f"polyai-adk/{__version__}")
+        self.assertNotIn("X-Poly-Command", headers)
         self.assertEqual(headers["Content-Type"], "application/json")
 
     @patch("poly.handlers.platform_api.retrieve_api_key", return_value="secret-key")
@@ -1153,6 +1157,27 @@ class ModelLists(unittest.TestCase):
 
         self.assertEqual(result, [{"id": "ASR-1"}])
         mock_make_request.assert_called_once_with("euw-1", "/v1/asr-models", "GET")
+
+
+class CommandHeader(unittest.TestCase):
+    """Requests made while a ``poly`` command runs name it in X-Poly-Command."""
+
+    @patch("poly.handlers.platform_api.retrieve_api_key", return_value="secret-key")
+    @patch("requests.request")
+    def test_api_key_and_jwt_requests_name_the_command(self, mock_request, _mock_key):
+        """Both auth styles carry the command; a JWT request keeps its own source."""
+        mock_request.return_value = make_mock_response(200, json_body={"ok": True})
+
+        with running_command("branch", "list"):
+            PlatformAPIHandler.make_request("studio", "/adk/v1/accounts")
+            api_key_headers = mock_request.call_args.kwargs["headers"]
+            PlatformAPIHandler.get_accounts_internal("studio", "jwt-token", source="apikey")
+            jwt_headers = mock_request.call_args.kwargs["headers"]
+
+        self.assertEqual(api_key_headers["X-Poly-Command"], "branch list")
+        self.assertEqual(jwt_headers["X-Poly-Command"], "branch list")
+        self.assertEqual(jwt_headers["X-Poly-Source"], "apikey")
+        self.assertEqual(jwt_headers["User-Agent"], f"polyai-adk/{__version__}")
 
 
 if __name__ == "__main__":
