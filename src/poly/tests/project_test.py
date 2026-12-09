@@ -521,6 +521,32 @@ class FindNewKeptDeletedTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "brand_new.*'content' should be str"):
             project.find_new_kept_deleted(project.discover_local_resources())
 
+    def test_relative_path_matches_os_relpath(self):
+        """Paths relative to the root are exactly what os.path.relpath gives, for any root."""
+        project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+        roots = [
+            "proj",
+            "proj" + os.sep,
+            os.path.join(".", "proj"),
+            os.path.join("a", "..", "proj"),
+        ]
+        roots += [os.path.abspath("proj"), os.path.abspath("proj") + os.sep]
+        for root in roots:
+            project.root_path = root
+            paths = [
+                os.path.join(root, "topics", "a.yaml"),
+                os.path.join(root, "flows", "f", "steps", "s.yaml"),
+                os.path.join(root, ".", "topics", "a.yaml"),
+                os.path.join(root, "topics", "..", "functions", "f.py"),
+                os.path.join(root, "..", "elsewhere", "x.py"),
+                root + os.sep + os.sep + "topics" + os.sep + "a.yaml",
+                os.path.join(root, ""),
+                os.path.abspath(os.path.join(root, "topics", "a.yaml")),
+            ]
+            for path in paths:
+                with self.subTest(root=root, path=path):
+                    self.assertEqual(project._relative_path(path), os.path.relpath(path, root))
+
     def test_find_new_kept_deleted_nothing_changed(self):
         project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
         local_resources = project.discover_local_resources()

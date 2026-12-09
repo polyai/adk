@@ -2265,7 +2265,7 @@ class AgentStudioProject:
 
             if self._kept_resource_changed(
                 local_resource,
-                os.path.relpath(kept_local_resource_mapping.file_path, self.root_path),
+                self._relative_path(kept_local_resource_mapping.file_path),
             ):
                 modified_files.append(kept_local_resource_mapping.file_path)
 
@@ -2335,7 +2335,7 @@ class AgentStudioProject:
 
             if not self._kept_resource_changed(
                 local_resource,
-                os.path.relpath(local_resource_mapping.file_path, self.root_path),
+                self._relative_path(local_resource_mapping.file_path),
             ):
                 continue
 
@@ -2893,6 +2893,21 @@ class AgentStudioProject:
                 return name
         return self.read_local_resource(resource, resource_mappings=[]).name
 
+    def _relative_path(self, path: str) -> str:
+        """Return `path` relative to the project root, as `os.path.relpath` gives it.
+
+        Paths under the root are built by joining onto `root_path`, so the root is cut off as a
+        string. `os.path.relpath` makes both paths absolute, asking the OS for the working
+        directory each time, which is slow over thousands of files. Anything the string cut
+        can't give exactly falls back to it.
+        """
+        prefix = os.path.join(self.root_path, "")
+        if path.startswith(prefix):
+            relative = path[len(prefix) :]
+            if relative and not os.path.isabs(relative) and os.path.normpath(relative) == relative:
+                return relative
+        return os.path.relpath(path, self.root_path)
+
     def _kept_resource_changed(self, local_resource: Resource, file_path: str) -> bool:
         """Return whether a kept resource differs from the last pull.
 
@@ -3053,9 +3068,7 @@ class AgentStudioProject:
                     continue
 
                 if file_path in known_files:
-                    resource_info = self.file_structure_info.get(
-                        os.path.relpath(file_path, self.root_path)
-                    )
+                    resource_info = self.file_structure_info.get(self._relative_path(file_path))
                     if not resource_info:
                         raise ValueError(f"Resource info not found for {file_path}")
 
@@ -3179,7 +3192,7 @@ class AgentStudioProject:
         for file_path in deleted_file_paths:
             if file_path in (conflict_files or []) or file_path.startswith(conflict_prefixes):
                 continue
-            resource_info = self.file_structure_info[os.path.relpath(file_path, self.root_path)]
+            resource_info = self.file_structure_info[self._relative_path(file_path)]
             if resource_info["type"] not in RESOURCE_NAME_TO_CLASS:
                 continue
             resource_type = RESOURCE_NAME_TO_CLASS[resource_info["type"]]
@@ -4176,7 +4189,7 @@ class AgentStudioProject:
         resource_mappings = [*self.slim_resources, *sync_mappings]
         new_state: ResourceMap = {}
         for mapping in sync_mappings:
-            relative_file_path = os.path.relpath(mapping.file_path, self.root_path)
+            relative_file_path = self._relative_path(mapping.file_path)
             original = branch_by_path.get(relative_file_path)
             branch_resource = original[2] if original else None
             parent_resource = parent_resource_lookup.get(relative_file_path, branch_resource)
@@ -4196,7 +4209,7 @@ class AgentStudioProject:
         for resource_type, resources_dict in new_state.items():
             for new_id, resource in resources_dict.items():
                 path = resource.get_path(self.root_path)
-                relative_file_path = os.path.relpath(path, self.root_path)
+                relative_file_path = self._relative_path(path)
                 branch = branch_by_path.get(relative_file_path)
                 if not branch:
                     continue
@@ -4307,9 +4320,7 @@ class AgentStudioProject:
             if unmatched:
                 raise ValueError(f"No tests match these tags: {', '.join(sorted(unmatched))}")
         elif files:
-            patterns = {
-                f: os.path.relpath(f, self.root_path) if os.path.isabs(f) else f for f in files
-            }
+            patterns = {f: self._relative_path(f) if os.path.isabs(f) else f for f in files}
             unmatched = set(files)
             for test in tests.values():
                 path = PurePath(test.file_path)
