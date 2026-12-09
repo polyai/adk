@@ -106,6 +106,8 @@ DECORATORS = ["func_parameter", "func_description", "func_latency_control"]
 MAX_TEST_RUN_NAME_LENGTH = 120
 
 AB_TEST_ACTIVE = "AB_TEST_ACTIVE"
+# The platform's limit on experiments running at once in a project.
+MAX_RUNNING_EXPERIMENTS = 8
 
 DiscoveredResourcePaths: TypeAlias = dict[ResourceType, list[str]]
 ResourceUpdatePair: TypeAlias = tuple[ResourceMap, ResourceMap]
@@ -4831,7 +4833,9 @@ class AgentStudioProject:
         Raises:
             ValueError: If the name is empty, the traffic percentage is outside 1-99, or
                 the branch doesn't exist or isn't an eligible variant (the platform
-                rejects ``main``, child branches and diverged branches).
+                rejects ``main``, child branches, diverged branches and branches already
+                under test in a running experiment), or the project is already running
+                the maximum number of experiments.
         """
         if not name.strip():
             raise ValueError("Experiment name is required and cannot be empty.")
@@ -4859,6 +4863,21 @@ class AgentStudioProject:
                 f"Branch '{branch_name}' is diverged from its parent. Switch to it and run"
                 " 'poly branch sync' before testing it as a variant."
             )
+        running = self.get_running_experiments()
+        if len(running) >= MAX_RUNNING_EXPERIMENTS:
+            raise ValueError(
+                f"This project already has {MAX_RUNNING_EXPERIMENTS} running experiments."
+                " End one before starting another."
+            )
+        for experiment in running:
+            if any(
+                v.get("kind") != "control" and v.get("branch_id") == branch_id
+                for v in experiment.get("versions") or []
+            ):
+                raise ValueError(
+                    f"Branch '{branch_name}' is already under test in experiment"
+                    f" '{experiment.get('name')}'. End that experiment or choose another branch."
+                )
 
         return self.api_handler.create_experiment(
             region=self.region,
@@ -4869,12 +4888,15 @@ class AgentStudioProject:
             traffic_percentage=traffic_percentage,
         )
 
-    def list_experiments(self, limit: int | None = None, offset: int | None = None) -> list[dict]:
+    def list_experiments(
+        self, limit: int | None = None, offset: int | None = None, status: str | None = None
+    ) -> list[dict]:
         """List experiments for the project.
 
         Args:
             limit: Maximum number of experiments to return.
             offset: Number of experiments to skip before collecting results.
+            status: ``"running"`` to list only experiments that have not ended.
 
         Returns:
             list[dict]: A list of experiment records.
@@ -4885,6 +4907,7 @@ class AgentStudioProject:
             project_id=self.project_id,
             limit=limit,
             offset=offset,
+            status=status,
         )
         return result.get("experiments", [])
 
@@ -4904,21 +4927,20 @@ class AgentStudioProject:
             experiment_id=experiment_id,
         )
 
-    def get_active_experiment(self) -> dict:
-        """Get the active experiment for the project, if any.
-
-        Experiments are listed newest first and only one can be active, so
-        check the first.
+    def get_running_experiments(self) -> list[dict]:
+        """Get the experiments currently running for the project, newest first.
 
         Returns:
-            dict: The active experiment record, or empty dict if none.
+            list[dict]: The running experiment records, empty if none.
         """
-        page = self.list_experiments(limit=1)
-        if page and not page[0].get("ended_at"):
-            return page[0]
-        return {}
+        return self.list_experiments(status="running")
 
-    def end_experiment(self, experiment_id: str, chosen_branch_id: str) -> dict:
+    def end_experiment(
+        self,
+        experiment_id: str,
+        chosen_branch_id: str,
+        acknowledge_active_experiment: bool = False,
+    ) -> dict:
         """End an experiment and choose a winning branch.
 
         The platform redeploys the winning branch to live automatically as
@@ -4927,6 +4949,8 @@ class AgentStudioProject:
         Args:
             experiment_id: The experiment ID.
             chosen_branch_id: ID of the branch to keep (control or variant).
+            acknowledge_active_experiment: Allow a variant win, which deploys to live,
+                while other experiments are running and compare against that version.
 
         Returns:
             dict: The ended experiment record.
@@ -4937,6 +4961,7 @@ class AgentStudioProject:
             project_id=self.project_id,
             experiment_id=experiment_id,
             chosen_branch_id=chosen_branch_id,
+            acknowledge_active_experiment=acknowledge_active_experiment,
         )
 
     def update_experiment(

@@ -6732,28 +6732,61 @@ class ExperimentsTest(unittest.TestCase):
 
         self.assertEqual(self.project.list_experiments(), [])
 
-    def test_get_active_experiment_returns_newest_when_not_ended(self):
-        """The active experiment, if any, is the newest (first) entry."""
+    def test_get_running_experiments_asks_the_platform_for_running_only(self):
+        """Several experiments can run at once, so all the running ones are returned."""
         self.mock_api.list_experiments.return_value = {
-            "experiments": [{"id": "exp-live", "ended_at": None}]
+            "experiments": [{"id": "exp-2"}, {"id": "exp-1"}]
         }
 
-        self.assertEqual(self.project.get_active_experiment()["id"], "exp-live")
-        self.assertEqual(self.mock_api.list_experiments.call_args.kwargs["limit"], 1)
+        result = self.project.get_running_experiments()
 
-    def test_get_active_experiment_returns_empty_dict_when_newest_has_ended(self):
-        """If the newest experiment has ended, there is no active one."""
-        self.mock_api.list_experiments.return_value = {
-            "experiments": [{"id": "exp-old", "ended_at": "2026-01-01T00:00:00Z"}]
-        }
+        self.assertEqual([e["id"] for e in result], ["exp-2", "exp-1"])
+        self.assertEqual(self.mock_api.list_experiments.call_args.kwargs["status"], "running")
 
-        self.assertEqual(self.project.get_active_experiment(), {})
-
-    def test_get_active_experiment_returns_empty_dict_when_no_experiments(self):
-        """An empty project has no active experiment."""
+    def test_get_running_experiments_returns_empty_list_when_none(self):
+        """A project with nothing running has no running experiments."""
         self.mock_api.list_experiments.return_value = {"experiments": []}
 
-        self.assertEqual(self.project.get_active_experiment(), {})
+        self.assertEqual(self.project.get_running_experiments(), [])
+
+    def test_create_experiment_rejects_when_the_running_limit_is_reached(self):
+        """The platform runs at most 8 experiments at once, so a ninth is refused locally."""
+        self.mock_api.get_branches.return_value = {
+            "main": {"branchId": "main"},
+            "v2": {"branchId": "br-v2", "parentBranchId": "main"},
+        }
+        self.mock_api.list_experiments.return_value = {
+            "experiments": [{"id": f"exp-{i}", "name": f"Test {i}"} for i in range(8)]
+        }
+
+        with self.assertRaisesRegex(ValueError, "already has 8 running experiments"):
+            self.project.create_experiment("ninth", "br-v2", 30)
+
+        self.mock_api.create_experiment.assert_not_called()
+
+    def test_create_experiment_rejects_a_branch_already_under_test(self):
+        """A branch can be the variant of only one running experiment."""
+        self.mock_api.get_branches.return_value = {
+            "main": {"branchId": "main"},
+            "v2": {"branchId": "br-v2", "parentBranchId": "main"},
+        }
+        self.mock_api.list_experiments.return_value = {
+            "experiments": [
+                {
+                    "id": "exp-1",
+                    "name": "Greeting test",
+                    "versions": [
+                        {"kind": "control", "branch_id": "main"},
+                        {"kind": "release", "branch_id": "br-v2"},
+                    ],
+                }
+            ]
+        }
+
+        with self.assertRaisesRegex(ValueError, "already under test in experiment 'Greeting test'"):
+            self.project.create_experiment("again", "br-v2", 30)
+
+        self.mock_api.create_experiment.assert_not_called()
 
     def test_get_experiment_returns_api_response(self):
         """get_experiment returns the platform response for the given ID directly."""
@@ -6775,6 +6808,7 @@ class ExperimentsTest(unittest.TestCase):
             "main": {"branchId": "main"},
             "v2": {"branchId": "br-v2", "parentBranchId": "main"},
         }
+        self.mock_api.list_experiments.return_value = {"experiments": []}
 
         self.project.create_experiment("v2", "br-v2", 30)
         self.project.get_experiment("exp-1")
@@ -6786,7 +6820,10 @@ class ExperimentsTest(unittest.TestCase):
         )
         self.mock_api.get_experiment.assert_called_once_with(**scope, experiment_id="exp-1")
         self.mock_api.end_experiment.assert_called_once_with(
-            **scope, experiment_id="exp-1", chosen_branch_id="br-v2"
+            **scope,
+            experiment_id="exp-1",
+            chosen_branch_id="br-v2",
+            acknowledge_active_experiment=False,
         )
         self.mock_api.update_experiment.assert_called_once_with(
             **scope, experiment_id="exp-1", name="renamed", branch_id=None, traffic_percentage=None

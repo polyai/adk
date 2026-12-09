@@ -1071,10 +1071,16 @@ class ExperimentCalls(unittest.TestCase):
     def test_end_experiment_posts_chosen_branch_to_end_url(self, mock_make_request):
         """End posts the winning branch ID to the experiment's /end endpoint."""
         PlatformAPIHandler.end_experiment("eu", "acc-1", "proj-1", "exp-1", "br-v2")
-
-        mock_make_request.assert_called_once_with(
-            "eu", f"{self.BASE}/exp-1/end", "POST", data={"winning_branch_id": "br-v2"}
+        PlatformAPIHandler.end_experiment(
+            "eu", "acc-1", "proj-1", "exp-1", "br-v2", acknowledge_active_experiment=True
         )
+
+        for call, acknowledged in zip(mock_make_request.call_args_list, (False, True)):
+            self.assertEqual(call.args, ("eu", f"{self.BASE}/exp-1/end", "POST"))
+            self.assertEqual(
+                call.kwargs["data"],
+                {"winning_branch_id": "br-v2", "acknowledge_active_experiment": acknowledged},
+            )
 
     @patch("poly.handlers.platform_api.PlatformAPIHandler.make_request")
     def test_update_experiment_patches_only_given_fields(self, mock_make_request):

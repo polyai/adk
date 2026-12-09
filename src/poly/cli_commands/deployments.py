@@ -11,7 +11,7 @@ from argparse import (
     RawTextHelpFormatter,
     _SubParsersAction,
 )
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 from poly.cli_commands.base import BUILDER_API_GROUP, BaseCommand, Parents
 from poly.cli_commands.shared import (
@@ -22,6 +22,9 @@ from poly.cli_commands.shared import (
     resolve_branch_id,
 )
 from poly.output.json_output import json_print
+
+if TYPE_CHECKING:
+    from poly.project import AgentStudioProject
 
 logger = logging.getLogger(__name__)
 
@@ -213,7 +216,7 @@ class DeploymentsCommand(BaseCommand):
             description=(
                 "Manage experiments for projects using the simplified deployment model.\n\n"
                 "Experiments test a top-level branch against the current live version.\n"
-                "Only one experiment can run at a time, with a single variant.\n\n"
+                "Up to 8 experiments can run at once, each with a single variant.\n\n"
                 "Examples:\n"
                 "  poly deployments experiment start --name 'v2 test'"
                 " --branch my-branch --traffic 50\n"
@@ -234,8 +237,10 @@ class DeploymentsCommand(BaseCommand):
             help="Start a new experiment.",
             description=(
                 "Start a new experiment against the current live version.\n\n"
-                "The variant must be a top-level branch. Traffic percentage\n"
-                "controls what fraction of calls route to the variant (1-99).\n\n"
+                "The variant must be a top-level branch. Traffic percentage (1-99)\n"
+                "is the variant's share of the experiment's traffic. Live traffic is\n"
+                "split evenly between running experiments, so with two running,\n"
+                "--traffic 50 routes about 25% of live traffic to the variant.\n\n"
                 "Examples:\n"
                 "  poly deployments experiment start"
                 " --name 'v2 test' --branch my-branch --traffic 50\n"
@@ -260,8 +265,8 @@ class DeploymentsCommand(BaseCommand):
             "--traffic",
             type=int,
             default=None,
-            help="Percentage of traffic to route to the variant (1-99). Defaults to 50"
-            " interactively.",
+            help="Percentage of the experiment's traffic to route to the variant (1-99)."
+            " Defaults to 50 interactively.",
         )
 
         experiment_list_parser = experiment_subparsers.add_parser(
@@ -292,8 +297,8 @@ class DeploymentsCommand(BaseCommand):
         experiment_subparsers.add_parser(
             "active",
             parents=[parents.path, parents.json, parents.verbose],
-            help="Show the currently active experiment.",
-            description="Show the currently active experiment, if any.",
+            help="Show the currently running experiments.",
+            description="Show the currently running experiments, if any.",
             formatter_class=RawTextHelpFormatter,
         )
 
@@ -302,13 +307,20 @@ class DeploymentsCommand(BaseCommand):
             parents=[parents.path, parents.json, parents.verbose],
             help="Update the name and/or traffic split for an active experiment.",
             description=(
-                "Update the name and/or traffic split for the active experiment.\n\n"
+                "Update the name and/or traffic split for a running experiment.\n\n"
                 "At least one of --name or --traffic must be given.\n\n"
                 "Examples:\n"
                 "  poly deployments experiment update --traffic 30\n"
                 "  poly deployments experiment update --name 'v3 test'\n"
             ),
             formatter_class=RawTextHelpFormatter,
+        )
+        experiment_update_parser.add_argument(
+            "--experiment",
+            type=str,
+            default=None,
+            help="ID or name of the running experiment to update. Required with --json when"
+            " more than one is running; otherwise prompts interactively.",
         )
         experiment_update_parser.add_argument(
             "--name",
@@ -321,7 +333,7 @@ class DeploymentsCommand(BaseCommand):
             "--traffic",
             type=int,
             default=None,
-            help="New percentage of traffic to route to the variant (1-99).",
+            help="New percentage of the experiment's traffic to route to the variant (1-99).",
         )
 
         experiment_end_parser = experiment_subparsers.add_parser(
@@ -329,7 +341,7 @@ class DeploymentsCommand(BaseCommand):
             parents=[parents.path, parents.json, parents.verbose],
             help="End an active experiment and choose a winner.",
             description=(
-                "End the active experiment and choose which branch wins.\n\n"
+                "End a running experiment and choose which branch wins.\n\n"
                 "The winning branch is redeployed to live immediately and receives\n"
                 "all live traffic. Asks for confirmation unless --force or --json\n"
                 "is given.\n\n"
@@ -343,6 +355,13 @@ class DeploymentsCommand(BaseCommand):
             formatter_class=RawTextHelpFormatter,
         )
         experiment_end_parser.add_argument(
+            "--experiment",
+            type=str,
+            default=None,
+            help="ID or name of the running experiment to end. Required with --json when"
+            " more than one is running; otherwise prompts interactively.",
+        )
+        experiment_end_parser.add_argument(
             "--chosen-branch",
             type=str,
             default=None,
@@ -354,6 +373,12 @@ class DeploymentsCommand(BaseCommand):
             action="store_true",
             help="End the experiment and redeploy the winner to live without confirmation."
             " This is default in non-interactive mode (e.g. when --json is used)",
+        )
+        experiment_end_parser.add_argument(
+            "--acknowledge-experiment",
+            action="store_true",
+            help="Allow the variant to win, which deploys to live, while other experiments"
+            " are running.",
         )
 
     @classmethod
@@ -416,6 +441,7 @@ class DeploymentsCommand(BaseCommand):
             elif args.experiment_subcommand == "update":
                 cls.experiment_update(
                     args.path,
+                    experiment=args.experiment,
                     name=args.name,
                     traffic_percentage=args.traffic,
                     output_json=args.json,
@@ -423,8 +449,10 @@ class DeploymentsCommand(BaseCommand):
             elif args.experiment_subcommand == "end":
                 cls.experiment_end(
                     args.path,
+                    experiment=args.experiment,
                     chosen_branch=args.chosen_branch,
                     force=args.force,
+                    acknowledge_experiment=args.acknowledge_experiment,
                     output_json=args.json,
                 )
 
@@ -875,6 +903,59 @@ class DeploymentsCommand(BaseCommand):
             suffix = {1: "st", 2: "nd", 3: "rd"}.get(day % 10, "th")
         return f"{day}{suffix} {now.strftime('%B %Y')} Experiment {now.strftime('%H:%M')}"
 
+    @staticmethod
+    def _select_running_experiment(
+        project: "AgentStudioProject", experiment: str | None, output_json: bool
+    ) -> tuple[dict, list[dict]]:
+        """Pick the running experiment to act on, exiting if there is none to pick.
+
+        Args:
+            project: The loaded project.
+            experiment: ID or name given with --experiment, if any.
+            output_json: If True, never prompt.
+
+        Returns:
+            The chosen experiment and the other running experiments.
+        """
+        import questionary
+
+        from poly.output.console import warning
+
+        running = project.get_running_experiments()
+        if not running:
+            fail("No active experiment found for this project.", output_json)
+        if experiment is not None:
+            # Names aren't unique, so an ID match wins and an ambiguous name is refused.
+            matches = [e for e in running if e.get("id") == experiment] or [
+                e for e in running if e.get("name") == experiment
+            ]
+            if not matches:
+                fail(f"No running experiment found with ID or name '{experiment}'.", output_json)
+            if len(matches) > 1:
+                ids = ", ".join(e["id"] for e in matches)
+                fail(
+                    f"More than one running experiment is named '{experiment}'."
+                    f" Pass one of their IDs to --experiment instead: {ids}.",
+                    output_json,
+                )
+            chosen = matches[0]
+        elif len(running) == 1:
+            chosen = running[0]
+        elif output_json:
+            fail("--experiment is required when more than one experiment is running.", output_json)
+        else:
+            chosen = questionary.select(
+                "Select experiment:",
+                choices=[
+                    questionary.Choice(title=f"{e.get('name')} ({e['id']})", value=e)
+                    for e in running
+                ],
+            ).ask()
+            if not chosen:
+                warning("Aborted.")
+                sys.exit(0)
+        return chosen, [e for e in running if e is not chosen]
+
     @classmethod
     def experiment_start(
         cls,
@@ -941,6 +1022,22 @@ class DeploymentsCommand(BaseCommand):
             if output_json:
                 msg = "--branch is required when using --json."
                 json_print({"success": False, "error": msg})
+                sys.exit(1)
+            # A branch can be the variant of only one running experiment.
+            under_test = {
+                v.get("branch_id")
+                for e in project.get_running_experiments()
+                for v in e.get("versions") or []
+                if v.get("kind") != "control"
+            }
+            taken = [n for n in eligible if branches[n].get("branchId") in under_test]
+            eligible = [n for n in eligible if n not in taken]
+            if not eligible and taken:
+                error(
+                    f"No eligible branches found — {', '.join(sorted(taken))} already under"
+                    " test in a running experiment. End that experiment or create another"
+                    " branch to test as a variant."
+                )
                 sys.exit(1)
             if not eligible:
                 diverged = [
@@ -1079,29 +1176,33 @@ class DeploymentsCommand(BaseCommand):
         base_path: str,
         output_json: bool = False,
     ) -> None:
-        """Show the currently active experiment."""
+        """Show the currently running experiments."""
         from poly.cli_commands.shared import require_experiments_enabled
         from poly.output.console import print_experiment_detail
 
         project = load_project(base_path, output_json=output_json)
         require_experiments_enabled(project, output_json=output_json)
 
-        experiment = project.get_active_experiment()
+        experiments = project.get_running_experiments()
         if output_json:
-            json_print({"success": True, "experiment": experiment or None})
+            json_print({"success": True, "experiments": experiments})
+        elif not experiments:
+            print_experiment_detail(None)
         else:
-            branch_map = fetch_branch_id_map(project) if experiment else {}
-            print_experiment_detail(experiment, branches=branch_map)
+            branch_map = fetch_branch_id_map(project)
+            for experiment in experiments:
+                print_experiment_detail(experiment, branches=branch_map)
 
     @classmethod
     def experiment_update(
         cls,
         base_path: str,
+        experiment: str | None = None,
         name: str | None = None,
         traffic_percentage: int | None = None,
         output_json: bool = False,
     ) -> None:
-        """Update the name and/or traffic split for the active experiment."""
+        """Update the name and/or traffic split for a running experiment."""
         import questionary
 
         from poly.cli_commands.shared import require_experiments_enabled
@@ -1110,14 +1211,7 @@ class DeploymentsCommand(BaseCommand):
         project = load_project(base_path, output_json=output_json)
         require_experiments_enabled(project, output_json=output_json)
 
-        experiment = project.get_active_experiment()
-        if not experiment:
-            msg = "No active experiment found for this project."
-            if output_json:
-                json_print({"success": False, "error": msg})
-            else:
-                error(msg)
-            sys.exit(1)
+        experiment, _ = cls._select_running_experiment(project, experiment, output_json)
 
         versions = experiment.get("versions") or []
         variant_version = next((v for v in versions if v.get("kind") != "control"), None)
@@ -1167,11 +1261,13 @@ class DeploymentsCommand(BaseCommand):
     def experiment_end(
         cls,
         base_path: str,
+        experiment: str | None = None,
         chosen_branch: str | None = None,
         force: bool = False,
+        acknowledge_experiment: bool = False,
         output_json: bool = False,
     ) -> None:
-        """End the active experiment and choose the winning branch."""
+        """End a running experiment and choose the winning branch."""
         import questionary
 
         from poly.cli_commands.shared import require_experiments_enabled
@@ -1180,14 +1276,7 @@ class DeploymentsCommand(BaseCommand):
         project = load_project(base_path, output_json=output_json)
         require_experiments_enabled(project, output_json=output_json)
 
-        experiment = project.get_active_experiment()
-        if not experiment:
-            msg = "No active experiment found for this project."
-            if output_json:
-                json_print({"success": False, "error": msg})
-            else:
-                error(msg)
-            sys.exit(1)
+        experiment, others = cls._select_running_experiment(project, experiment, output_json)
 
         experiment_id = experiment["id"]
         experiment_name = experiment.get("name") or experiment_id
@@ -1271,6 +1360,25 @@ class DeploymentsCommand(BaseCommand):
 
         winner_label = branch_map.get(chosen_branch_id, {}).get("name", chosen_branch_id)
 
+        # A variant win deploys to live, changing what the other experiments compare against.
+        variant_wins = bool(variant_version) and chosen_branch_id == variant_version.get(
+            "branch_id"
+        )
+        needs_acknowledgement = variant_wins and bool(others) and not acknowledge_experiment
+        if needs_acknowledgement:
+            other_names = ", ".join(f"'{e.get('name')}'" for e in others)
+            msg = (
+                f"Other experiments are running ({other_names}). Ending with the variant as"
+                " winner deploys it to live, changing the version they compare against,"
+                " which may affect their results."
+            )
+            if output_json or force:
+                fail(
+                    f"{msg} Re-run with --acknowledge-experiment, or end them first.",
+                    output_json,
+                )
+            warning(msg)
+
         if not output_json and not force:
             if not questionary.confirm(
                 f"End experiment and send all live traffic to '{winner_label}'?",
@@ -1280,7 +1388,11 @@ class DeploymentsCommand(BaseCommand):
                 warning("Aborted.")
                 sys.exit(0)
 
-        result = project.end_experiment(experiment_id, chosen_branch_id)
+        result = project.end_experiment(
+            experiment_id,
+            chosen_branch_id,
+            acknowledge_active_experiment=acknowledge_experiment or needs_acknowledgement,
+        )
 
         if output_json:
             json_print({"success": True, "experiment": result})

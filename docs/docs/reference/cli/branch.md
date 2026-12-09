@@ -239,7 +239,7 @@ poly branch merge 'Merge message' --acknowledge-experiment
 
 If the merge has no conflicts, it completes immediately and the CLI switches your local checkout to the parent branch.
 
-If merging into `main` deploys to `live` while an [experiment](./deployments.md#poly-deployments-experiment) is running, it changes the live version the experiment compares against. The confirmation prompt names the experiment, and answering yes acknowledges it. With `--force` or `--json`, pass `--acknowledge-experiment` instead, or the merge is blocked.
+If merging into `main` deploys to `live` while an [experiment](./deployments.md#poly-deployments-experiment) is running, it changes the live version the experiment compares against. The confirmation prompt names the running experiments, and answering yes acknowledges them. With `--force` or `--json`, pass `--acknowledge-experiment` instead, or the merge is blocked.
 
 | Argument | Description |
 |---|---|
