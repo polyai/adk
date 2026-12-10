@@ -1,4 +1,4 @@
-"""Handling and managing an Dialog Studio Entity
+"""Handling and managing a Dialog Studio Entity
 
 Copyright PolyAI Limited
 """
@@ -75,7 +75,7 @@ NUMERIC_MAX = 1_000_000
 @register_resource("entities")
 @dataclass
 class Entity(MultiResourceYamlResource):
-    """Dataclass representing an Dialog Studio Entity"""
+    """Dataclass representing a Dialog Studio Entity"""
 
     description: str
     entity_type: EntityType

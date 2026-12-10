@@ -1,4 +1,4 @@
-"""Handling and managing an Dialog Studio AgentSettings
+"""Handling and managing a Dialog Studio AgentSettings
 
 Copyright PolyAI Limited
 """

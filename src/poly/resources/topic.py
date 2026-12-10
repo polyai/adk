@@ -1,4 +1,4 @@
-"""Handling and managing an Dialog Studio KB Topic
+"""Handling and managing a Dialog Studio KB Topic
 
 Copyright PolyAI Limited
 """
@@ -71,7 +71,7 @@ class TopicTags(SubResource):
 @register_resource("topics")
 @dataclass
 class Topic(YamlResource):
-    """Dataclass representing an Dialog Studio KB Topic"""
+    """Dataclass representing a Dialog Studio KB Topic"""
 
     actions: str
     content: str

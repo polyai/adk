@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 @register_resource("translations")
 @dataclass
 class Translation(MultiResourceYamlResource):
-    """Dataclass representing an Dialog Studio Translation"""
+    """Dataclass representing a Dialog Studio Translation"""
 
     translations: dict[str, str]
     top_level_name: ClassVar[str] = "translations"

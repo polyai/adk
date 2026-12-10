@@ -1,4 +1,4 @@
-"""Handling and managing an Dialog Studio Flows
+"""Handling and managing a Dialog Studio Flows
 
 Copyright PolyAI Limited
 """

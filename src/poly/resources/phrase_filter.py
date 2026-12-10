@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 @register_resource("phrase_filtering")
 @dataclass
 class PhraseFilter(MultiResourceYamlResource):
-    """Dataclass representing an Dialog Studio Phrase Filter (Stop Keyword)"""
+    """Dataclass representing a Dialog Studio Phrase Filter (Stop Keyword)"""
 
     description: str
     regular_expressions: list[str]

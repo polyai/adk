@@ -1,4 +1,4 @@
-"""Handling and managing an Dialog Studio Variant Attributes
+"""Handling and managing a Dialog Studio Variant Attributes
 
 Copyright PolyAI Limited
 """

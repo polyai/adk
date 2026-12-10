@@ -444,7 +444,7 @@ def _build_metric_query(
 
 @dataclass
 class AgentStudioProject:
-    """Dataclass representing an Dialog Studio Project"""
+    """Dataclass representing a Dialog Studio Project"""
 
     region: str
     account_id: str

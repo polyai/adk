@@ -870,7 +870,7 @@ class TestCaseApiOperationMock(SubResource):
 @register_resource("test_cases")
 @dataclass
 class TestCase(YamlResource):
-    """Dataclass representing an Dialog Studio Test"""
+    """Dataclass representing a Dialog Studio Test"""
 
     __test__ = False
 

@@ -1,4 +1,4 @@
-"""Handling and managing an Dialog Studio Experimental Config
+"""Handling and managing a Dialog Studio Experimental Config
 
 Copyright PolyAI Limited
 """

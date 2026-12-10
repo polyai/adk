@@ -133,9 +133,9 @@ class ProjectCommand(BaseCommand):
         project_delete_parser = project_subparsers.add_parser(
             "delete",
             parents=[parents.verbose, parents.json, parents.debug],
-            help="Delete an Dialog Studio project.",
+            help="Delete a Dialog Studio project.",
             description=(
-                "Delete an Dialog Studio project.\n\n"
+                "Delete a Dialog Studio project.\n\n"
                 "Examples:\n"
                 "  poly project delete\n"
                 "  poly project delete --region us --account_id my-account"
@@ -171,9 +171,9 @@ class ProjectCommand(BaseCommand):
         project_duplicate_parser = project_subparsers.add_parser(
             "duplicate",
             parents=[parents.verbose, parents.json, parents.debug],
-            help="Duplicate an Dialog Studio project.",
+            help="Duplicate a Dialog Studio project.",
             description=(
-                "Duplicate an Dialog Studio project.\n\n"
+                "Duplicate a Dialog Studio project.\n\n"
                 "Examples:\n"
                 "  poly project duplicate\n"
                 "  poly project duplicate --region us --account_id my-account"
@@ -523,7 +523,7 @@ class ProjectCommand(BaseCommand):
         force: bool = False,
         output_json: bool = False,
     ) -> None:
-        """Delete an Dialog Studio project."""
+        """Delete a Dialog Studio project."""
         import questionary
 
         from poly.output.console import console, error, info, success, warning
@@ -676,7 +676,7 @@ class ProjectCommand(BaseCommand):
         new_project_id: str = None,
         output_json: bool = False,
     ) -> None:
-        """Duplicate an Dialog Studio project."""
+        """Duplicate a Dialog Studio project."""
         import questionary
 
         from poly.output.console import console, error, info, success, warning
