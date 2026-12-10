@@ -19,7 +19,7 @@ poly call --no-echo-cancellation
 `poly call` needs the audio and WebRTC dependencies from the `call` extra, which the default install leaves out:
 
 ~~~bash
-uv tool install "polyai-adk[call]" --python 3.14
+uv tool install "polyai-adk[call]"
 ~~~
 
 Without them, `poly call` exits before connecting and prints the install command for how the ADK was installed.

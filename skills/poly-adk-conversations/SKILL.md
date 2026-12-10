@@ -15,7 +15,7 @@ metadata:
   requires:
     bins:
       - poly
-    install: "uv tool install polyai-adk --python 3.14"
+    install: "uv tool install polyai-adk"
 ---
 
 # Reviewing Real Conversations
