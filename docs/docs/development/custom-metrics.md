@@ -12,14 +12,11 @@ Custom metrics are the metrics applied to a conversation, e.g. how often a booki
 
 This page is about the first half; how we set up and configure new metrics for a project.
 
-Metrics are defined per project. They are not branched, not stored in the local resource tree, and not deployed with your branch — `poly metrics add` and `poly metrics edit` take effect for the whole project straight away, with no push step.
+Metrics are defined per project. They are not branched, not stored in the local resource tree, and not deployed with your branch.
 
 !!! warning "Metric changes apply immediately and to every environment"
 
-    There is no branch to review the change on and nowhere to try it first. Editing a metric that live calls are already writing to changes it everywhere at once.
-
-Additionally you must exercise caution when adding a new metric,
-as it can be deactivated but not easily removed.
+    `poly metrics add` and `poly metrics edit` take effect for the whole project straight away, with no push step. There is no branch to review the change on and nowhere to try it first: editing a metric that live calls already write to changes it everywhere at once. A metric you add can be deactivated but not deleted.
 
 ## What a metric holds
 
@@ -32,7 +29,7 @@ as it can be deactivated but not easily removed.
 | Active | Whether the metric is in use. |
 | Expected values | For `string` metrics, the set of values to expect. |
 
-Name and type cannot be changed after creation, so they are worth getting right first time. Everything else can be edited later.
+Name and type cannot be changed after creation, so they are worth getting right first time. Everything else can be edited later. Add the metric before you call `conv.write_metric` with its name, so the name is settled before it is hard-coded into functions.
 
 ## Working with metrics
 
@@ -45,10 +42,6 @@ poly metrics edit BOOKING_CONFIRMED --description 'Caller completed a booking'
 Run `poly metrics list` before adding anything. Metrics can accumulate, and we want to avoid making multiple versions in error.
 
 Omitting the flags on `add` or `edit` drops into an interactive prompt instead — useful when you are creating a metric by hand rather than scripting it.
-
-!!! tip "Define the metric before instrumenting the function"
-
-    Adding the metric first means the name is settled before it is hard-coded into a function. Renaming later means editing every `conv.write_metric` call that used the old name, because the name itself cannot be edited.
 
 ## Retiring a metric
 

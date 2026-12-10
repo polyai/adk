@@ -11,9 +11,6 @@ Speech recognition resources control how the agent processes user speech input o
 
 These resources live under `voice/speech_recognition/` and are used to tune how the agent listens, recognizes, and post-processes spoken input.
 
-!!! note "ASR settings are platform-provisioned — update only"
-    `asr_settings.yaml` is pulled for every project with a voice channel. It can be updated with `poly push` but not created or deleted. See the [equivalent note on agent settings](./agent_settings.md) for details.
-
 !!! info "Modular mode only"
     Keyphrase boosting and transcript corrections only apply in modular mode, where separate components handle speech recognition and language processing. Projects in speech-native mode, such as Dialog-RSN-1, don't use them.
 
@@ -26,7 +23,7 @@ voice/speech_recognition/
 └── transcript_corrections.yaml
 ~~~
 
-All three files are voice-specific. Only `asr_settings.yaml` is the core settings file; the others are optional.
+All three files are voice-specific. Only `asr_settings.yaml` is the core settings file; the others are optional. Dialog Studio creates `asr_settings.yaml` for every project with a voice channel, and `poly push` updates it but can't create or delete it.
 
 ## What speech recognition controls
 
@@ -66,7 +63,7 @@ They hold the voice channel's speech recognition model and turn-taking settings,
 
 `speech_end_delay_ms` is optional: left out, it uses the platform default, and removing it resets it on the next push.
 
-`barge_in` is always in the file, and can't be removed: set `enabled: false` to turn barge-in off. Older projects that set barge-in with Dialog Studio's earlier ASR setting pull `enabled` from that setting, and the first change you push to `barge_in` stores the whole section.
+`barge_in` is always in the file, and can't be removed: set `enabled: false` to turn barge-in off.
 
 ### Fields
 
@@ -208,10 +205,6 @@ corrections:
 - avoid overly broad regex rules that may alter normal input unexpectedly
 - change `speech_end_delay_ms` in small steps: lower values respond faster but cut off callers who pause mid-sentence
 - leave `speech_end_delay_ms` out unless you need a value other than the platform default
-
-!!! tip "Use the lightest possible intervention"
-
-    Start with the default settings, then add boosting or transcript corrections only where recognition problems are actually recurring.
 
 ## Related pages
 

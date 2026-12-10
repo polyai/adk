@@ -44,12 +44,9 @@ additional_languages:
 - A language code cannot appear as both the default and an additional language.
 - Duplicate additional language codes are not allowed.
 
-!!! tip "Use region subtags"
-
-    Use standard BCP 47 codes with region subtags (e.g. `en-GB`, `fr-FR`, `de-DE`) so downstream voice and TTS configuration can resolve unambiguously.
-
 ## Best practices
 
+- include a region subtag (`en-GB`, `fr-FR`, `de-DE`): validation accepts a bare `en`, but voice and TTS settings need the region to pick a voice
 - set the default language to the primary language of your user base
 - add additional languages only when translations are ready for every translation key
 - keep BCP 47 codes consistent across `languages.yaml`, `translations.yaml`, and voice settings

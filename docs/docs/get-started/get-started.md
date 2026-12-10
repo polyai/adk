@@ -29,17 +29,13 @@ Confirm it worked:
 poly --help
 ```
 
-!!! tip "Optional — voice calling"
+To call your agent with [`poly call`](../reference/cli/call.md), install the `call` extra instead. It adds the audio and WebRTC dependencies, which are left out of the default install to keep it small:
 
-    To call your agent with [`poly call`](../reference/cli/call.md), install the `call` extra instead. It adds the audio and WebRTC dependencies, which are left out of the default install to keep it small:
+```bash
+uv tool install "polyai-adk[call]"
+```
 
-    ```bash
-    uv tool install "polyai-adk[call]"
-    ```
-
-!!! tip "Optional — install the VS Code / Cursor extension"
-
-    If you plan to work in **VS Code** or **Cursor**, you can also install the [PolyAI ADK extension](../tooling/editor-extension.md) for resource-aware editing on top of the CLI. The extension is additive — the `poly` command remains the source of truth for every workflow.
+If you work in **VS Code** or **Cursor**, you can also install the [PolyAI ADK extension](../tooling/editor-extension.md) for resource-aware editing on top of the CLI.
 
 ## Step 2 — Run `poly setup`
 
@@ -70,10 +66,7 @@ To skip the prompt, pass the region directly:
 poly setup --region studio   # or us, eu, uk
 ```
 
-If you're not sure which account type you have, your PolyAI contact can confirm.
-
-!!! warning "Creating an account"
-    Only self-serve accounts can be created through the sign-in flow. Enterprise clusters are provisioned by PolyAI — if you need an enterprise workspace, get in touch with your PolyAI contact.
+Signing in can create a self-serve account; enterprise workspaces are provisioned by PolyAI. If you're not sure which account type you have, or need an enterprise workspace, your PolyAI contact can help.
 
 See [`poly setup`](../reference/cli/setup.md) for the flags that skip or target individual steps.
 
@@ -113,6 +106,8 @@ export POLY_ADK_KEY=<your-api-key>
 
 To make it permanent, add the export line to your shell profile (`~/.zshrc` or `~/.bashrc`).
 
+Personal Access Tokens, including the ones `poly login` creates, are scoped to your user. For a workspace-scoped API key, use the API keys tab in your workspace settings.
+
 ### Per-region API keys
 
 If you work across multiple regions, you can set region-scoped environment variables. The ADK checks the credential file first, then region-scoped env vars, then `POLY_ADK_KEY`.
@@ -128,18 +123,6 @@ If you work across multiple regions, you can set region-scoped environment varia
 export POLY_ADK_KEY_US=<your-us-api-key>
 export POLY_ADK_KEY=<your-fallback-api-key>   # used for any other region
 ```
-
-!!! info "How the ADK resolves API keys"
-    The ADK checks for credentials in the following order:
-
-    1. **Credential file** — `~/.poly/credentials.json` (written by `poly setup` or `poly login`)
-    2. **Region-specific env var** — e.g. `POLY_ADK_KEY_US`
-    3. **General env var** — `POLY_ADK_KEY`
-
-    The first match wins. If nothing is found, the CLI raises an error.
-
-!!! tip "Workspace scoped API keys"
-    Credentials from `poly login` are Personal Access Tokens and are user-scoped. If you would rather use a workspace-scoped API key, look for the API keys tab in your workspace settings.
 
 ## Step 3 — Create or connect a project
 
@@ -191,7 +174,7 @@ poly template load <name>   # load a specific template
 You can also load a template when you first create a project — `poly project create` offers it once the project exists.
 
 !!! warning "Loading a template overwrites local resources"
-    `poly template load` replaces your local project resources with the template contents. Push or back up any local work you want to keep before loading.
+    `poly template load` replaces your local project resources with the template contents. Back up or commit to git any local work you want to keep before loading. The next `poly push` then replaces what's on your branch with the template.
 
 ---
 

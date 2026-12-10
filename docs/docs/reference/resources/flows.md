@@ -298,9 +298,7 @@ Python should be used for:
 - routing
 - state-driven decisions
 
-!!! warning "Do not put deterministic branching logic into prompts"
-
-    Do not encode logic like “If {{vrbl:x}} is 0 do A, else do B” in prompts. Put that logic in Python and transition to the correct step explicitly.
+So rather than writing "If {{vrbl:x}} is 0 do A, else do B" in a prompt, branch in Python and go to the right step explicitly.
 
 ### Prompt tips
 
@@ -411,10 +409,6 @@ Logic reused across flows is usually better placed in global functions.
 - use meaningful step names
 - test the full path from entry to exit
 
-!!! tip "Prefer simple flows first"
-
-    A clean A → B → C path is easier to reason about and test than a highly branched flow built too early.
-
 ## Common mistakes
 
 ### A flow function that does not advance the flow
@@ -426,10 +420,6 @@ Flow functions must **always advance** the flow. A function that returns without
 | Returning from a flow function without changing step or flow | `flow.goto_step(...)` |
 | Leaving navigation implicit | Returning an explicit transition |
 | Assuming the model will recover the flow state on its own | Making the next state obvious in code |
-
-!!! danger "A stuck flow is usually a control-flow bug"
-
-    If a flow function does not move the agent forward, the conversation can become stuck in an invalid or confusing state.
 
 ### Mixing `conv.exit_flow()` with navigation
 

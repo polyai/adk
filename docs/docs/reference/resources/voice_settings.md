@@ -10,9 +10,6 @@ Voice settings configure how the agent behaves on the voice channel.
 They are defined in <code>voice/configuration.yaml</code>.
 </p>
 
-!!! note "Platform-provisioned — update only"
-    Voice settings are created automatically when a project is created. They can be updated with `poly push` but not created from scratch. See the [equivalent note on agent settings](./agent_settings.md) for details.
-
 Voice settings control what the agent says at the start of a call and how it should sound throughout the conversation.
 
 ## Location
@@ -22,6 +19,8 @@ voice/
 ├── configuration.yaml
 └── safety_filters.yaml       # Optional
 ~~~
+
+Dialog Studio creates the greeting, style prompt, disclaimer message and safety filters with the project. `poly push` updates them but can't create or delete them.
 
 ## What voice settings control
 
@@ -140,10 +139,6 @@ This is separate from the agent's broader persona. Use it to shape how the agent
 style_prompt:
   prompt: You are a helpful and professional customer service assistant. Use natural, conversational phrasing.
 ~~~
-
-!!! tip "Keep voice guidance channel-specific"
-
-    Use the style prompt for voice-specific speaking guidance. Use agent settings for the broader identity, role, and behavioral rules that apply across the agent.
 
 ## Disclaimer message
 

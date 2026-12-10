@@ -67,11 +67,7 @@ actions: |-
 
     `conv.state.caller_number` is populated from inbound caller ID, which is only available on a real voice call. When testing with `poly chat`, `caller_number` is always empty regardless of `--channel` — `wants_sms: True` will always hit the "unable to send" branch.
 
-    To exercise the SMS path locally, mock the value in `start_function.py`:
-
-    ~~~python
-    conv.state.caller_number = "+15551234567"  # remove before deploying
-    ~~~
+    To exercise the SMS path, write a [test case](../reference/resources/tests.md) that sets [`caller_number`](../reference/resources/tests.md#caller_number) instead. Use a number you own, in case the SMS is really sent.
 
 ## config/handoffs.yaml
 
@@ -128,9 +124,7 @@ def send_link_or_transfer(conv: Conversation, wants_sms: bool):
 
 When you chat with or test a branch, `conv.env` is `draft`, so the lookup falls back to the `sandbox` number. That matches `env_phone_numbers`, where branches use the `sandbox` number too.
 
-!!! tip "Use secrets for sender numbers in production"
-
-    Avoid hardcoding phone numbers in function code. Store them as [secrets](https://docs.poly.ai/secrets/introduction){ target="_blank" rel="noopener" } and retrieve with `conv.utils.get_secret("sms_sender_live")`.
+To keep sender numbers out of function code, store them as secrets with [`poly secrets`](../reference/cli/secrets.md) and read them with `conv.utils.get_secret("sms_sender_live")`.
 
 ## Related pages
 

@@ -63,9 +63,7 @@ With `--dry-run --json`, the shape is different — no run is triggered:
 }
 ~~~
 
-!!! info "`--push` on `--json` output"
-
-    `--push --json` adds a `"push": {"success": true, "message": "..."}` key to the output before the run is triggered. If the push fails, that key is printed alone (with `"success": false` and an `"error"` key) and the command exits non-zero without triggering a run.
+With `--push --json`, the output also has a `"push": {"success": true, "message": "..."}` key. If the push fails, only that key is printed, with `"success": false` and an `"error"`, and no run is triggered.
 
 ## `poly test list`
 

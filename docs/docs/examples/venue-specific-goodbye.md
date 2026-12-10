@@ -69,9 +69,7 @@ actions: |-
   Do not say anything before calling the function.
 ~~~
 
-!!! tip "The 'do not say anything' instruction"
-
-    Including "Do not say anything before calling the function" in the topic action suppresses the LLM's tendency to add its own closing line before the function fires. The utterance in the function return value is what the caller hears.
+The "Do not say anything before calling the function" line stops the model adding its own closing line, so the caller hears only the utterance the function returns.
 
 ## Variant attribute for site-specific closing messages
 
@@ -92,10 +90,6 @@ attributes:
 
 Then access it in the function via `conv.variant.closing_message` as shown above. Every variant must have a value for every attribute — leave it as an empty string if a variant has no custom closing.
 
-!!! info "`is_default` may be reassigned on push"
-
-    The platform controls which variant is the default. After a push and pull, the `is_default` assignment in your local file may differ from what you wrote — the server picks the canonical default. This does not affect runtime behavior, but expect the value to change on round-trip.
-
 ## Testing variants
 
 Use the `--variant` flag with `poly chat` to verify that each variant produces the correct closing message:
@@ -107,9 +101,7 @@ poly chat --variant new_york
 
 The agent should end each session with the closing message configured for that variant. If `conv.variant` is `None` (for example, if no variants are pushed yet), the function falls back to the default string.
 
-!!! info "`--variant` resolves against the deployed environment"
-
-    `--variant` looks up the variant name in the environment you are chatting against, which by default is the last pushed state of your current branch. If you changed `variant_attributes.yaml`, push it first, or the new variant names won't exist yet and the flag will have no effect. `poly chat --push --variant <name>` does both.
+`--variant` looks the name up in the last pushed state of your branch, so push any change to `variant_attributes.yaml` first, or use `poly chat --push --variant <name>`.
 
 ## Related pages
 

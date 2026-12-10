@@ -66,11 +66,7 @@ The project starts with just the base agent settings and voice configuration —
 poly branch create booking-flow
 ~~~
 
-You are now on the `booking-flow` branch — pushes go here instead of `main`, leaving it untouched until you merge. See [Branches, push, and pull](../development/branches-push-pull.md) for why this matters.
-
-!!! tip "Check which branch you are on"
-
-    Run `poly status` at any time to see your current branch, region, and when the project was last pulled.
+You are now on the `booking-flow` branch — pushes go here instead of `main`, leaving it untouched until you merge. See [Branches, push, and pull](../development/branches-push-pull.md) for why this matters. `poly status` shows your current branch at any time.
 
 ## Part 2 — Define the agent
 
@@ -83,30 +79,19 @@ You are the reservations agent for Maison, an upscale French restaurant.
 You are polite, calm, and warm, and you keep answers short.
 ~~~
 
-!!! tip "Keep identity and behavior separate"
-
-    The persona says who the agent is. Standing instructions about what it should do belong in `rules.txt` below.
-
-!!! info "Supported references"
-
-    The persona accepts `{{attr:...}}` and `{{vrbl:...}}` references, so it can vary per [variant](../reference/resources/variants.md) or per call. Behavioral references such as `{{fn:...}}` and `{{ho:...}}` belong in `rules.txt`.
+The persona says who the agent is; instructions about what it should do go in `rules.txt` below. The persona accepts `{{attr:...}}` and `{{vrbl:...}}` references, so it can vary per [variant](../reference/resources/variants.md) or per call, but not behavioral references such as `{{fn:...}}` or `{{ho:...}}`.
 
 ### Rules
 
 Open `agent_settings/rules.txt`. Rules give the agent standing instructions that apply across every turn. Add the following:
 
 ~~~text
-You are the reservations agent for Maison, an upscale French restaurant.
 Always be warm and welcoming.
 When a caller wants to make a reservation, use {{fn:start_booking_flow}} to begin the booking process.
 Never tell the caller their reservation is confirmed until the booking flow has completed.
 ~~~
 
-`{{fn:start_booking_flow}}` references a global function you will define later. The model uses these references to understand when to call them.
-
-!!! warning "`{{fn:...}}` only works for global functions"
-
-    Only functions in the top-level `functions/` directory can be referenced with `{{fn:...}}` in rules and topics. Flow function steps (files inside `flows/{name}/function_steps/`) are called automatically by the flow — they cannot be referenced this way.
+`{{fn:start_booking_flow}}` references a global function you will define later. The model uses these references to understand when to call them. `{{fn:...}}` only reaches functions in the top-level `functions/` directory; function steps inside a flow run when the flow reaches them.
 
 ## Part 3 — Define the entities
 
@@ -144,10 +129,6 @@ entities:
 ~~~
 
 These four entities will be collected across the steps of the booking flow.
-
-!!! info "Automatic ASR biasing"
-
-    When a default step lists these entities in `extracted_entities`, the platform automatically configures speech recognition to be more accurate for that kind of input — dates, times, numbers, and names.
 
 ## Part 4 — Build the booking flow
 
@@ -194,6 +175,8 @@ conditions:
 extracted_entities:
   - customer_name
 ~~~
+
+`extracted_entities` lists the entities this step collects. The platform also uses it to tune speech recognition for that kind of input, such as names, numbers, dates, and times.
 
 ### Step 2 — Collect party size
 
@@ -421,9 +404,7 @@ New files:
   /Users/yourname/maison/<account_id>/<project_id>/variables/booking_confirmed
 ~~~
 
-!!! info "Variables in `poly status`"
-
-    The `variables/` entries appear because the ADK scans your function code for `conv.state.*` assignments and tracks each one as a variable. These entries are virtual — they do not correspond to files on disk and are not something you need to create or manage. This is expected output.
+The `variables/` entries are the `conv.state.*` names the ADK found in your function code. They are tracked as variables but have no files on disk, so there is nothing to create or manage.
 
 Run `poly diff` to see the exact content difference for any file before pushing.
 
@@ -475,15 +456,12 @@ You: Yes, that's perfect
 Agent: Your reservation is confirmed. We look forward to welcoming you to Maison on Saturday. Is there anything else I can help you with?
 ~~~
 
-!!! tip "Useful chat flags"
+These `poly chat` flags help while you iterate:
 
-    - `poly chat --state` — prints `conv.state` after each turn so you can verify values are being set correctly
-    - `poly chat --functions` — shows which functions the model called each turn
-    - `poly chat --push` — pushes your latest changes before starting the session, useful during rapid iteration
-
-!!! warning "`poly chat --push` can create conflict markers"
-
-    If the remote state has diverged from your local copy, `poly chat --push` may write merge-conflict markers (`<<<<<<<`, `=======`, `>>>>>>>`) directly into your YAML files. If this happens, open the affected file, resolve the conflict by hand, and push again before continuing.
+- `--state` shows the state variables that changed on each turn, so you can check values are being set
+- `--functions` shows which functions the model called each turn
+- `--flows` shows the active flow and step each turn; `--metadata` turns on all three
+- `--push` pushes your latest changes before the session starts. Like `poly push`, it can stop on [merge conflicts](../development/branches-push-pull.md#resolving-conflicts) if the branch has changed.
 
 Keep editing, pushing, and chatting against the branch until you're happy with the behavior. Only merge once it works the way you want.
 

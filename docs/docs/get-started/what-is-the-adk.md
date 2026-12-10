@@ -37,10 +37,6 @@ The ADK supports team workflows out of the box. See [multi-user workflows and gu
 
 It preserves the same guardrails as Dialog Studio, so developers cannot push changes that are incompatible with the project.
 
-!!! tip "Git-like, but for Dialog Studio"
-
-    Think of the ADK as the local development layer for Dialog Studio: pull, edit locally, validate, and push.
-
 ## Next steps
 
 <div class="grid cards" markdown>

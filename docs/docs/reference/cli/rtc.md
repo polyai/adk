@@ -74,7 +74,7 @@ poly rtc push --env live --force
 
 !!! warning "A push to `live` takes effect immediately"
 
-    RTC is not branched and not deployed when you merge. `poly rtc push --env live` writes straight to production.
+    RTC is not branched and not deployed when you merge. `poly rtc push --env live` writes straight to production. It asks for confirmation first, and with `--json` it refuses unless you pass `--force`.
 
 ### Drift behavior
 
@@ -111,10 +111,6 @@ poly rtc edit --env draft --schema
 | `--force` | Skip the confirmation prompt when editing `live`. |
 
 The file opens with `$EDITOR` or `$VISUAL`. Closing the editor without changes cancels the operation. Before pushing, the remote state is re-checked, so a change made elsewhere while you were editing is caught rather than overwritten — the push fails rather than merging.
-
-!!! info "No `--json` support"
-
-    `poly rtc edit` is inherently interactive (it opens an editor) and does not accept `--json`.
 
 ## `poly rtc diff`
 

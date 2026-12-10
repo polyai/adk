@@ -174,10 +174,7 @@ Use markdown headers like `##` and `###` to break up branches or conditions.
 - split large topics when they become too broad
 - prefer structured `##` branches in actions
 - disable topics with `enabled: false` during development instead of deleting them
-
-!!! tip "Tell, don't script"
-
-    Prefer instructions like "Tell the user that ..." over hard-coded dialog such as `Say: '...'`. This lets the agent vary phrasing naturally, especially across languages.
+- write "Tell the user that ..." rather than `Say: '...'`, so the agent can vary its phrasing, especially across languages
 
 ## Related pages
 

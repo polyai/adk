@@ -10,11 +10,8 @@ Agent settings define the agent's identity and behavioral rules.
 They live in <code>agent_settings/</code> and are made up of persona and rules resources.
 </p>
 
-!!! note "The persona is platform-provisioned — update only"
-    The persona resource is created automatically by the platform when a project is created. It always exists on any Dialog Studio project and can be updated with `poly push`, but cannot be created from scratch via the ADK. If `persona.txt` appears in a project directory without a matching entry in `.agent_studio_config` — for example, after copying a directory from another project — the push will fail with a "Create operation not supported" error. Always start a new project with [`poly init`](../cli/init.md) and [`poly pull`](../cli/pull.md) rather than copying an existing directory.
-
-!!! warning "Personality and role have been removed"
-    The agent's identity used to be split across `personality.yaml` and `role.yaml`. Dialog Studio replaced both with a single free-text persona, so the ADK no longer pulls or pushes them. A project last pulled with an older version still has the two files on disk; they are deleted the first time the project is loaded, and the ADK logs a warning telling you to run [`poly pull`](../cli/pull.md) to fetch `persona.txt`.
+!!! note "Persona and rules are platform-provisioned — update only"
+    Dialog Studio creates `persona.txt` and `rules.txt` with every project. `poly push` can update them but not create or delete them, so a copy without a matching entry in `_gen/.agent_studio_config`, such as one taken from another project, fails with a "Create operation not supported" error. Start new projects with [`poly init`](../cli/init.md) and [`poly pull`](../cli/pull.md) instead of copying a directory.
 
 These settings shape how the agent presents itself and how it should behave across the conversation.
 
@@ -85,23 +82,13 @@ The `persona.txt` file is a free-text description of who the agent is. It is the
 | `{{attr:attribute_name}}` | [Variant attribute](./variants.md) |
 | `{{vrbl:variable_name}}` | [State variable](./variables.md) |
 
-These are the same two the personality and role settings accepted, so the persona can vary per [variant](./variants.md) or per call. Behavioral references such as `{{fn:}}` and `{{ho:}}` belong in `rules.txt`.
-
-!!! warning "Attribute references are not tracked"
-
-    `PersonaReferences` carries a variables map and nothing else, so an `{{attr:}}` reference travels in the persona text but is not recorded as a reference on the resource. The personality and role settings behaved the same way. `poly push` still validates that the attribute exists.
+These let the persona vary per [variant](./variants.md) or per call. Behavioral references such as `{{fn:}}` and `{{ho:}}` belong in `rules.txt`.
 
 ### Example
 
 ~~~text
 You are a calm and polite concierge for {{vrbl:hotel_name}}. Keep answers short.
 ~~~
-
-### Derived personas
-
-A project that predates the persona and has never had one authored still pulls a `persona.txt`: the platform derives its content from the project's old personality and role settings, without storing it. Because `poly push` only sends resources whose contents have changed, an untouched file is never pushed back.
-
-Editing `persona.txt` and pushing authors a real persona. From that point the content is fixed and no longer derived.
 
 ## Rules
 
@@ -141,10 +128,6 @@ Rules are most useful when they are:
 - stable across turns
 
 Good rules tell the agent what standard it should follow, not how to perform step-by-step branching logic.
-
-!!! tip "Use rules for behavioral guidance"
-
-    Rules are a good place for durable operating principles such as escalation behavior, safety guidance, or how the agent should handle common classes of requests.
 
 ## What not to put in rules
 

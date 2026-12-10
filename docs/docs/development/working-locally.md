@@ -57,10 +57,6 @@ A typical project structure looks like this:
 └── project.yaml                        # Project metadata
 ~~~
 
-!!! info "Generated files"
-
-    Files under `_gen/` are generated stubs and should not be edited directly.
-
 ## The development workflow
 
 The ADK does not replace Dialog Studio. It acts as the local development layer around it: your local filesystem becomes the main editing surface, while Dialog Studio remains the place where work is previewed, reviewed, and deployed.
@@ -78,15 +74,9 @@ A typical cycle looks like this:
 9. **Review the whole branch** — `poly branch status` and `poly branch diff` show every change since the branch was created; share them with `poly branch review` if you want a second pair of eyes
 10. **Merge** — [`poly branch merge`](../reference/cli/branch.md#poly-branch-merge) `'<message>'`
 
-!!! tip "File-level and branch-level inspection are different"
-
-    `poly status` and `poly diff` show the edits you have not pushed yet. `poly branch status` and `poly branch diff` show everything on the branch since you created it, including changes you have already pushed.
-
 Both `poly chat` and `poly test run` run against the last pushed state, so push before you test — or use `poly chat --push` and `poly test run --push` to do both in one step.
 
-!!! tip "Run commands from the project folder"
-
-    ADK commands are expected to be run from within the local project directory. If needed, use the `--path` flag to point to a project explicitly.
+Run `poly` commands from inside the project folder or any folder below it, or point them at a project with `--path`.
 
 ## Deploying your changes
 

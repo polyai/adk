@@ -126,10 +126,6 @@ conv.state.booking_ref = "ABC123"
 - configure `env_phone_numbers` when sender numbers differ between environments
 - prefer template references over hard-coded SMS text in prompts
 
-!!! tip "Treat templates as reusable resources"
-
-    SMS templates are easier to manage when each template has one clear purpose and a stable name.
-
 ## Related pages
 
 <div class="grid cards" markdown>

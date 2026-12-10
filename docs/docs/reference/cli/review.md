@@ -66,11 +66,7 @@ Examples:
 poly review list
 ~~~
 
-!!! info "`--json` skips the browser prompt"
-
-    With `--json`, the gist list is printed instead of opening the interactive picker.
-
-`--json` output shape is a JSON array (not an object) of gist entries:
+With `--json`, the command prints the gists instead of opening the picker. The output is a JSON array (not an object) of gist entries:
 
 ~~~json
 [
