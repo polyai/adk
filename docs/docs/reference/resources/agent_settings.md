@@ -119,7 +119,7 @@ The rules file supports the following references:
 | `{{twilio_sms:template_name}}` | [SMS template](./sms.md) |
 | `{{ho:handoff_name}}` | [Handoff destination](./handoffs.md) |
 | `{{attr:attribute_name}}` | [Variant attribute](./variants.md) |
-| `{{vrbl:variable_name}}` or `$variable_name` | [State variable](./variables.md) |
+| `{{vrbl:variable_name}}` | [State variable](./variables.md) |
 | `{{tn:translation_key}}` | [Translation](./translations.md) |
 
 ### Example
@@ -159,7 +159,7 @@ Avoid putting deterministic branching logic into `rules.txt`.
 For example, do not write logic such as:
 
 ~~~text
-If $x == 0 do A, else do B.
+If {{vrbl:x}} is 0 do A, else do B.
 ~~~
 
 That kind of logic belongs in flows and Python functions.
