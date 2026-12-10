@@ -110,6 +110,7 @@ Functions that belong to a flow receive the flow as well, so they can move the c
 def process_payment(conv: Conversation, flow: Flow):
     """Process payment for the customer."""
     conv.state.payment_success = True
+    flow.goto_step("Payment Confirmed")
     return "Payment processed"
 ~~~
 
@@ -192,7 +193,7 @@ Both channels share the same two files:
 
 ~~~yaml
 greeting:
-  welcome_message: Hello! Your account shows {{attr:member-status}}. How can I help?
+  welcome_message: Hello! Your account shows {{attr:member_status}}. How can I help?
   language_code: en-GB
 style_prompt:
   prompt: You are a helpful and professional customer service assistant.
@@ -289,7 +290,7 @@ Resources can point at each other by name rather than repeating hard-coded value
 | `{{vrbl:variable_name}}` | [State variable](../reference/resources/variables.md) |
 | `{{tn:translation_key}}` | [Translation string](../reference/resources/translations.md) |
 
-Names may contain letters, numbers, underscores, and hyphens. An `{{ft:...}}` reference only resolves within the flow that defines the transition function; the same name in a different flow won't resolve.
+Give referenced resources snake_case names, using letters, numbers and underscores. Variant attribute and function names must be valid Python identifiers, so they can't contain hyphens or spaces. An `{{ft:...}}` reference only resolves within the flow that defines the transition function; the same name in a different flow won't resolve.
 
 Not every field accepts every prefix — see each resource's own page for exactly which ones are valid where. A prefix that isn't accepted in a field fails validation even if the resource itself exists.
 

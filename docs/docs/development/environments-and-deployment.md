@@ -38,29 +38,50 @@ poly branch switch release-candidate
 poly branch tag
 ~~~
 
-- Only a branch made directly from `main` can be tagged, and only one branch per project holds the tag at a time.
+- Only a branch made directly from `main` can be tagged, and only one branch per project holds the tag at a time. Tagging a branch takes the tag from whichever branch had it, and staging then runs the newly tagged branch.
 - A tagged branch is read-only, so you can't push to it. Make your changes on a branch created from it, and merge that branch in. Each merge redeploys staging.
 - `poly branch sync` brings changes from `main` into the tagged branch, and also redeploys staging.
-- When you are happy, merge the tagged branch into `main` to deploy it to live. `poly branch untag` removes the tag without merging.
+- When you are happy, merge the tagged branch into `main` to deploy it to live. The merge archives the tagged branch.
+- Untagging the branch with `poly branch untag`, or merging it into `main`, leaves staging empty until you tag another branch.
 
-Staging may also be referenced as `pre-release`.
+To call staging by phone, set a phone number's environment to Staging in Dialog Studio, under **Integrations › Telephony**. While staging is empty, numbers set to Staging have no agent behind them. See [manage numbers](https://docs.poly.ai/integrations/voice/manage-numbers){ target="_blank" rel="noopener" }.
+
+## Environment names
+
+Each environment has a few names, depending on where you meet it:
+
+| Environment | CLI flag value | In `--json` output | Dialog Studio label |
+|---|---|---|---|
+| Your branch | `branch` for `poly chat`; `draft` for `poly call` and `poly rtc` | `sandbox` | Sandbox |
+| Staging | `staging` | `pre-release` | Staging |
+| Live | `live` | `live` | Live |
+
+`poly conversations` and `poly metrics` take `sandbox`, `staging` and `live` for `--env`. Project files use `sandbox` for the branch environment too, for example an API integration's `sandbox` settings, an SMS template's `sandbox` number and the `draft_and_sandbox/` real-time configuration folder.
 
 ## See what is deployed and roll back
 
-`poly deployments list` and `poly deployments show` tell you what is deployed, and both default to live. `poly deployments show` also prints a plain-language summary of what a version changed, when Dialog Studio has written one.
+`poly deployments list` and `poly deployments show` tell you what is deployed, and both default to live. Each deployment has a version hash, and `poly deployments show` also prints a plain-language summary of what a version changed, when Dialog Studio has written one.
 
-`poly deployments rollback` returns live to an earlier version:
+`poly deployments rollback` returns live to an earlier version. Find the version hash with `poly deployments list`, then check the rollback with `--dry-run` before you run it:
 
 ~~~bash
 poly deployments list
-poly deployments rollback --to <deployment_id> --dry-run
+poly deployments rollback --to <version_hash> --dry-run
+poly deployments rollback --to <version_hash>
 ~~~
 
 `--dry-run` shows the target version and the deployments it reverts, without rolling anything back.
 
-## Sandbox
+- Only live can be rolled back.
+- A rollback sets `main` to that version as well. Branches created before the rollback are then behind `main`, so run `poly branch sync` on each before you merge it.
+- You can't roll back while an experiment is running. End the experiment first.
+- The rollback keeps the target version's deployment message.
 
-You may see `sandbox` in some files and outputs, such as an API integration's `sandbox` settings, an SMS template's `sandbox` number or the `draft_and_sandbox/` real-time configuration. It is the configuration your branches use when you chat with or test them.
+## Experiments
+
+An experiment sends part of live traffic to a top-level branch, the variant, and the rest to `main`, so you can compare the two on real calls. While a branch is a running experiment's variant, pushes straight to it are rejected and it can't be deleted. Merging or syncing into it redeploys the variant, so the change reaches the callers in the variant's share of live traffic.
+
+You end an experiment by choosing a winner. If the variant wins, Dialog Studio merges its branch into `main`, deploys `main` to live and archives the branch. If the control wins, live doesn't change. See [`poly deployments experiment`](../reference/cli/deployments.md#poly-deployments-experiment) for the commands.
 
 ## Real-time configuration
 

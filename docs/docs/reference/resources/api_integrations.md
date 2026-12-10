@@ -192,12 +192,12 @@ api_integrations:
 ~~~python
 response = conv.api.salesforce.get_contact("123")
 data = response.json()
-return {"content": f"Status: {data.get('status', 'unknown')}."}
+return f"Status: {data.get('status', 'unknown')}."
 ~~~
 
 ~~~python
 response = conv.api.salesforce.update_contact(
-    params={"id": "123"},
+    contact_id="123",
     json={"phone_number": "456"},
 )
 ~~~
@@ -205,8 +205,8 @@ response = conv.api.salesforce.update_contact(
 ~~~python
 result = conv.connectors.weather.get_forecast(city="Paris")
 if result.is_error:
-    return {"content": "The forecast isn't available right now."}
-return {"content": result.text}
+    return "The forecast isn't available right now."
+return result.text
 ~~~
 
 ## Validation

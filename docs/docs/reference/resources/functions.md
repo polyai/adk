@@ -138,7 +138,7 @@ Adding this decorator to a function enables latency control for it. It accepts:
 - Every `@func_parameter` needs a type annotation from [Parameter types](#parameter-types), such as `booking_ref: str`. A missing annotation, or one like `Optional[str]`, is rejected.
 - Parameters can't have default values. The signature must appear in the code exactly as `def name(conv: Conversation, param: type)`, so `param: str = ""` fails with `Function definition '...' not found in code`. For an optional value, have the model pass an empty string or zero.
 - Function and `@func_parameter` names use only letters, digits and underscores, don't start with a digit, and aren't Python reserved words.
-- Global and transition functions must have a non-empty `@func_description`, and the description text can't have leading or trailing whitespace — both raise a `ValueError` on push.
+- Global and transition functions must have a non-empty `@func_description`. Leading and trailing whitespace in the description is trimmed.
 - Every `@func_parameter` needs a description.
 - A `conv.functions.<name>(...)` call must name a global function, and a `flow.functions.<name>(...)` call a function in the same flow. Its arguments must match that function's parameters after `conv` (and `flow`).
 - `delay_before_responses_start` and `silence_after_each_response` (`@func_latency_control`) must each be an integer between 0 and 10, and `delay_responses` cannot be empty once latency control is enabled — all three raise a `ValueError` on push otherwise.
@@ -205,7 +205,7 @@ Functions can influence the conversation in several ways.
 | `return "string"` | Injects the string as system context |
 | `conv.say("exact phrase")` | Sends or speaks exact text |
 | `conv.goto_flow("name")` | Navigates to a flow |
-| `flow.goto_step("Step Name", "reason")` | Navigates to a step |
+| `flow.goto_step("Step Name")` | Navigates to a step (flow functions only) |
 | `conv.exit_flow()` | Exits the current flow |
 | `conv.call_handoff(destination="...", reason="...")` | Transfers the call |
 | `return {"hangup": True}` | Ends the call |

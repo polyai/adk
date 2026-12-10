@@ -83,7 +83,7 @@ poly test show <run_id> <test_case_id>     # assertion results, function failure
 
 Statuses: `pending`, `in_progress`, `passed`, `failed` (assertion failed), `errored`, `timed_out`. After a run, failures are summarized with assertion reasons and conversation IDs.
 
-Write cases for the paths that are tedious to reach by hand — an unavailable API, a caller changing their mind, variant-specific behavior. For the API case, `api_mocks` forces a named API integration operation to return a fixed response so the test is deterministic (see `poly docs tests`).
+Write cases for the paths that are tedious to reach by hand — an unavailable API, a caller changing their mind, variant-specific behavior. For the API case, `api_mocks` forces a named API integration operation to return a fixed response so the test is deterministic (see `poly docs tests`). Once a mock's rules run out, further calls reach the real API, so end the list with a `repeat: -1` rule.
 
 ## 4. Execute a function in isolation
 

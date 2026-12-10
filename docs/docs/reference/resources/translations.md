@@ -25,7 +25,7 @@ Translations are listed under the `translations` key. The file is optional.
 
 | Field | Description |
 |---|---|
-| `name` | Translation key identifier. Referenced in rules, topics, and flows as `{{tn:name}}`. |
+| `name` | Translation key identifier. Referenced as `{{tn:name}}` (see [Referencing translations](#referencing-translations)). |
 | `translations` | Map of BCP 47 language codes to localized text strings. |
 
 ## Example
@@ -51,7 +51,7 @@ translations:
 
 ## Referencing translations
 
-Translations are referenced by name in rules, topics, and flow prompts:
+Translations are referenced by name in rules, topics, greetings, disclaimers, SMS templates and function delay messages. Flow step prompts can't reference them.
 
 ~~~text
 {{tn:greeting}}

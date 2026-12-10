@@ -5,7 +5,7 @@ description: Reference for the `poly review` command.
 
 # `poly review`
 
-Create a GitHub Gist of Dialog Studio project changes to share for review. `poly review` requires a subcommand.
+Create a GitHub Gist of Dialog Studio project changes to share for review. `poly review` requires a subcommand, and a GitHub personal access token with the `gist` scope in the `GITHUB_ACCESS_TOKEN` environment variable.
 
 Examples:
 
@@ -18,7 +18,7 @@ poly review delete
 
 ## `poly review create`
 
-Create a review gist comparing project versions. With no arguments, it compares your local project against the remote version (local vs remote). Pass a positional version hash to compare that version against the current remote. Pass `--before` and `--after` to compare two branches or versions directly — the syntax matches the [`poly diff` command](diff.md).
+Create a review gist comparing project versions. With no arguments, it compares your local project against the remote version (local vs remote). Pass `staging`, `live` or a version hash as the positional argument to compare that version with the version before it. Pass `--before` and `--after` to compare two branches or versions directly. A branch name works only with `--before` and `--after`. The syntax matches the [`poly diff` command](diff.md).
 
 Examples:
 
@@ -34,7 +34,7 @@ The gist is created privately on GitHub, with one `.diff` file per changed resou
 
 | Argument | Description |
 |---|---|
-| `hash` | Version hash to compare against the current remote. Omit to use `--before`/`--after` instead. |
+| `hash` | `staging`, `live` or a version hash, compared with the version before it. Omit to use `--before`/`--after` instead. |
 
 | Flag | Description |
 |---|---|
@@ -90,14 +90,14 @@ Examples:
 ~~~bash
 poly review delete
 poly review delete --id GIST_ID
-poly review delete --json
+poly review delete --id GIST_ID --json
 ~~~
 
 | Flag | Description |
 |---|---|
 | `--id` | Gist ID (or its first 7 characters) to delete directly, skipping the interactive prompt. |
 
-Without `--id`, an interactive checkbox prompt runs to select gists.
+Without `--id`, an interactive checkbox prompt runs to select gists. With `--json`, `--id` is required.
 
 `--json` output shape:
 

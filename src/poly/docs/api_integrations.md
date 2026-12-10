@@ -27,7 +27,7 @@ Each API integration has:
 Each integration supports separate configuration for:
 
 - **sandbox**: what your branches call when you chat with or test them
-- **pre_release**: staging
+- **pre-release**: staging
 - **live**: what callers reach
 
 Per environment you set:
@@ -97,7 +97,7 @@ api_integrations:
 
 ```python
 result = conv.connectors.weather.get_forecast(city="Paris")
-return {"content": result.text}
+return result.text
 ```
 
 An MCP integration is for functions and flows to call a server's tools. A server in `config/mcp.yaml` ([MCP servers](mcp.md)) instead gives its tools to the agent's model, which chooses when to call them during a conversation. Use an MCP integration when your code should call the tools, and `config/mcp.yaml` when the model should.
@@ -161,13 +161,13 @@ In a function you might call:
 ```python
 response = conv.api.salesforce.get_contact("123")
 data = response.json()
-return {"content": f"Status: {data.get('status', 'unknown')}."}
+return f"Status: {data.get('status', 'unknown')}."
 ```
 
 ```python
 response = conv.api.salesforce.update_contact(
-    params={"id": "123"},
-    json={"phone_number": "456"}
+    contact_id="123",
+    json={"phone_number": "456"},
 )
 ```
 

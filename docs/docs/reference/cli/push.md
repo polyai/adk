@@ -5,7 +5,7 @@ description: Reference for the `poly push` command.
 
 # `poly push`
 
-Push local changes to Dialog Studio to the current branch. If you are on the main branch, it will automatically create a new branch.
+Push local changes to the current branch in Dialog Studio. You can't push to `main`: if you run `poly push` while on it, the push creates a branch with a generated name, such as `ADK-12345-ab12`, switches you to it and pushes there. To choose the name, run [`poly branch create <name>`](./branch.md#poly-branch-create) first.
 
 Before pushing, it will pull and merge the remote changes. If any merge conflicts appear it will stop you from pushing.
 

@@ -372,11 +372,11 @@ poly status
 
 ~~~text
 ╭─────────────── Project Status ────────────────╮
-│  Region          <region>                      │
-│  Account ID      <account_id>                  │
-│  Project ID      <project_id>                  │
-│  Last Pulled     2026-04-21T09:15:00           │
-│  Current Branch  booking-flow                  │
+│ Region          <region>                      │
+│ Workspace       <workspace> (<account_id>)    │
+│ Project         Maison (<project_id>)         │
+│ Last Pulled     2026-04-21T09:15:00           │
+│ Current Branch  booking-flow                  │
 ╰───────────────────────────────────────────────╯
 ~~~
 
@@ -399,13 +399,20 @@ New files:
   /Users/yourname/maison/<account_id>/<project_id>/variables/current_date
 ~~~
 
-The `variables/` entries are the `conv.state.*` names the ADK found in your function code. They are tracked as variables but have no files on disk, so there is nothing to create or manage.
+The last two entries are not files. They are the `conv.state.*` names the ADK found in your function code, which `poly status` lists as new variables. There is nothing on disk to create or manage for them.
 
-Run `poly diff` to see the exact content difference for any file before pushing.
+Run `poly diff` to see the exact content difference for any file, then check the project before you push:
+
+~~~bash
+poly validate
+~~~
+
+Fix anything it reports. `poly push` runs the same checks and stops if they fail.
 
 ## Part 11 — Push to Dialog Studio
 
 ~~~bash
+poly validate
 poly push
 ~~~
 
@@ -414,7 +421,7 @@ Pushing local changes for <account_id>/<project_id>...
 Pushed <account_id>/<project_id> to Dialog Studio.
 ~~~
 
-The agent is now deployed to the `booking-flow` branch. Live still runs `main` and is unaffected.
+Your changes are now pushed to the `booking-flow` branch. Live still runs `main` and is unaffected.
 
 ## Part 12 — Test on the branch
 
@@ -458,9 +465,9 @@ Keep editing, pushing, and chatting against the branch until you're happy with t
 
 ## Part 13 — Merge to main
 
-Merging into `main` deploys the agent to live, so callers reach it straight away. `poly branch merge` asks you to confirm before it does.
+Merging into `main` deploys the agent to live, so callers reach it straight away. Only merge once you have tested the branch and are happy with it. `poly branch merge` asks you to confirm before it deploys.
 
-Merge from the CLI with `poly branch merge '<commit message>'` (run from the `booking-flow` branch), or open the project in Dialog Studio, switch to the `booking-flow` branch, and merge through the web UI:
+Merge from the CLI with `poly branch merge '<commit message>'` (run from the `booking-flow` branch), or open the project in Dialog Studio, switch to the `booking-flow` branch, and click **Publish**:
 
 ~~~bash
 poly branch merge 'Add restaurant booking flow'
@@ -484,7 +491,14 @@ Then chat against live to see the merged agent in action:
 poly chat --environment live
 ~~~
 
-If something is wrong, `poly deployments rollback --to <deployment_id>` returns live to an earlier version.
+If something is wrong, roll live back to an earlier version. Take its version hash from `poly deployments list`, and check what the rollback would revert with `--dry-run` before you run it:
+
+~~~bash
+poly deployments rollback --to <version_hash> --dry-run
+poly deployments rollback --to <version_hash>
+~~~
+
+A rollback sets `main` to that version too. See [environments and deployment](../development/environments-and-deployment.md#see-what-is-deployed-and-roll-back).
 
 ## What to explore next
 
@@ -492,7 +506,7 @@ This tutorial covered a single flow with four steps. From here you can extend th
 
 **Phone calls**: Connect a phone number in Dialog Studio under **Integrations › Telephony** and set its environment to Live to call the agent. See [telephony](https://docs.poly.ai/integrations/voice/introduction){ target="_blank" rel="noopener" } for the ways to add a number, and [manage numbers](https://docs.poly.ai/integrations/voice/manage-numbers){ target="_blank" rel="noopener" } for choosing which environment it reaches.
 
-**Multi-location support with variants**: If Maison has multiple locations, use `config/variant_attributes.yaml` to define per-location phone numbers, opening hours, and capacity limits. The agent reads the right values for each location at runtime using `{{attr:...}}` in prompts and `conv.variant.attribute_name` in code.
+**Multi-location support with variants**: If Maison has multiple locations, use `config/variant_attributes.yaml` to define per-location phone numbers, opening hours, and capacity limits. The agent reads the right values for each location at runtime using `{{attr:...}}` in prompts and `conv.variant.attribute_name` in code, after checking that `conv.variant` is set.
 
 **Handling cancellations**: Add a second topic and flow for callers who want to cancel or modify a reservation. The flow structure is similar — collect a name or reference, confirm the record, then update state.
 

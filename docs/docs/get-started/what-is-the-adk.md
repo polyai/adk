@@ -20,7 +20,7 @@ It gives you a Git-like workflow for synchronizing project configuration between
 
 ## Why it exists
 
-The ADK moves most build-and-edit work out of the browser and into your local environment. You can [merge branches](../reference/cli/branch.md#poly-branch-merge) and run reviews from the CLI, while Dialog Studio remains the home for deployment and production monitoring — but you no longer have to edit resources there by hand.
+The ADK moves most build-and-edit work out of the browser and into your local environment. You push changes to a branch, review them, and [merge the branch](../reference/cli/branch.md#poly-branch-merge) into `main` to deploy it to live, all from the CLI. Dialog Studio runs the agent and its branches, and you can still use it to edit, merge and monitor — but you no longer have to edit resources there by hand.
 
 Instead of editing everything directly inside Dialog Studio, you pull a project locally, make changes using your normal tools, and push those changes back to the platform.
 
@@ -28,7 +28,7 @@ This makes it straightforward to:
 
 - edit resources in your own editor, with the tooling you already use
 - collaborate across a team without overwriting each other's work
-- validate and review changes before pushing them live
+- validate and review changes on a branch before you merge them into live
 - automate repetitive build work with coding tools
 
 ## Multi-developer workflows

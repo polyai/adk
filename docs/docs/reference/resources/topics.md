@@ -18,7 +18,7 @@ Topics live in the `topics/` directory.
 Each topic is stored as its own YAML file:
 
 ~~~text
-topics/{Topic Name}.yaml
+topics/{topic_name}.yaml
 ~~~
 
 The filename is derived from the topic's `name` field, cleaned to lowercase snake_case — a topic named `Opening Hours & Locations` is stored as `topics/opening_hours_locations.yaml`.
@@ -165,7 +165,9 @@ Use markdown headers like `##` and `###` to break up branches or conditions.
 
 - The filename must match the cleaned version of `name` — a mismatch raises a validation error on `pull` or `push`.
 - `name` cannot start with `Guardrail - `, which is reserved for guardrails.
+- A topic has at most 20 `example_queries`.
 - An example query cannot be empty or contain `|`.
+- `content` and `actions` cannot reference flow functions (`{{ft:...}}`) or entities (`{{entity:...}}`).
 
 ## Best practices
 

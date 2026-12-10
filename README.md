@@ -16,21 +16,23 @@ New to PolyAI? Sign up at [studio.poly.ai](https://studio.poly.ai) and start fre
 
 ## Installation
 
-Via [UV](https://docs.astral.sh/uv/):
+Install with [uv](https://docs.astral.sh/uv/), which fetches Python 3.14 if you don't have it:
+
 ```bash
 uv tool install polyai-adk
 ```
 
-Via Pip:
+Or with pip:
+
 ```bash
-pip install polyai-adk
+pip install polyai-adk   # needs Python 3.14 or newer
 ```
 
 Voice calling (`poly call`) needs extra audio and WebRTC dependencies, which are left out of the default install to keep it small for CI. Install them with the `call` extra:
 
 ```bash
-pip install "polyai-adk[call]"
 uv tool install "polyai-adk[call]"
+pip install "polyai-adk[call]"   # needs Python 3.14 or newer
 ```
 
 Then set up your account, API key, AI skills, and a project:
@@ -60,10 +62,10 @@ poly docs       # Output reference documentation
 
 ## Usage
 
-Install the ADK from PyPI:
+Install the ADK with uv:
 
 ```bash
-pip install polyai-adk
+uv tool install polyai-adk
 ```
 
 Once installed, the `poly` CLI command becomes available.

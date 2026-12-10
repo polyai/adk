@@ -88,7 +88,7 @@ A `corrections` list where each entry has:
 - **description**: What this correction fixes.
 - **regular_expressions**: List of regex rules, each with:
   - **regular_expression** (required): Regex pattern to match.
-  - **replacement** (required): Replacement string (supports capture groups like `\1`).
+  - **replacement** (optional, default `""`): Replacement string (supports capture groups like `\1`).
   - **replacement_type**: `full` (replace entire match, default) or `partial`/`substring` (replace within context).
 
 ### Example

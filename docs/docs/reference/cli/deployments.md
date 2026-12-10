@@ -74,21 +74,22 @@ If Dialog Studio has written a summary of what the version changed, it is printe
 
 ## `poly deployments rollback`
 
-Roll back `live` to a previous deployment version.
+Roll back `live` to a previous deployment version. Only `live` can be rolled back.
 
 Examples:
 
 ~~~bash
-poly deployments rollback --to <deployment_id>
-poly deployments rollback --to <deployment_id> --message "Rolling back due to regression"
-poly deployments rollback --to <deployment_id> --dry-run
-poly deployments rollback --to <deployment_id> --force
+poly deployments rollback --to <version_hash> --dry-run
+poly deployments rollback --to <version_hash>
+poly deployments rollback --to <version_hash> --force
 ~~~
+
+Take the version hash from [`poly deployments list`](#poly-deployments-list). A rollback also sets `main` to the target version, so branches created before it are behind `main`: run [`poly branch sync`](./branch.md#poly-branch-sync) on each before you merge it. You can't roll back while an [experiment](#poly-deployments-experiment) is running.
 
 | Flag | Description |
 |---|---|
-| `--to` | ID or environment name of the deployment to roll back to. Required. |
-| `--message`, `-m` | Optional message to include with the rollback. If not specified, the existing deployment message is used. |
+| `--to` | Version hash, or its prefix, of the deployment to roll back to. Required. |
+| `--message`, `-m` | Currently ignored; the rollback keeps the target deployment's message. |
 | `--force` | Skip the confirmation prompt. This is the default in non-interactive mode (e.g. when `--json` is used). |
 | `--dry-run` | Show what would be rolled back without actually rolling back. Displays the target deployment and the deployments that would be reverted. |
 
@@ -124,6 +125,8 @@ poly deployments experiment start --name 'v2 test' --branch my-branch --traffic 
 ~~~
 
 The variant must be a top-level branch (a direct child of `main`) that isn't diverged from it — sync a stale branch with its parent first. A branch can be the variant of only one running experiment.
+
+While the experiment runs, pushes straight to the variant branch are rejected and the branch can't be deleted. Merging a branch into it, or syncing it with `main`, redeploys the variant to its share of `live` traffic.
 
 | Flag | Description |
 |---|---|
@@ -222,7 +225,10 @@ poly deployments experiment update --experiment 'v2 test' --traffic 30
 
 ### `poly deployments experiment end`
 
-End a running experiment and choose which branch wins. The winner must be the experiment's control or variant, and it takes all `live` traffic immediately: the platform redeploys it to `live` itself, with nothing to merge. Asks for confirmation unless `--force` or `--json` is passed.
+End a running experiment and choose which branch wins: the experiment's control or variant. Asks for confirmation unless `--force` or `--json` is passed.
+
+- If the variant wins, Dialog Studio merges its branch into `main`, deploys `main` to `live` and archives the branch. If the branch conflicts with `main`, ending fails and the experiment keeps running: run [`poly branch sync`](./branch.md#poly-branch-sync) on the variant branch, resolve the conflicts, and end the experiment again.
+- If the control wins, `live` doesn't change.
 
 If the variant wins while other experiments are running, deploying it to `live` changes the version they compare against. The confirmation prompt warns about this, and answering yes acknowledges it. With `--force` or `--json`, pass `--acknowledge-experiment` instead, or the command fails.
 
@@ -238,7 +244,7 @@ poly deployments experiment end --experiment 'v2 test' --chosen-branch my-branch
 |---|---|
 | `--experiment` | ID or name of the running experiment to end. If omitted, the only running experiment is used, or an interactive prompt lists them when several are running. A name shared by more than one running experiment is refused; pass the ID. |
 | `--chosen-branch` | Name of the branch to keep as winner: the experiment's control or variant. If omitted, an interactive prompt shows the control and variant branches for selection. |
-| `--force` | End the experiment and redeploy the winner to `live` without confirmation. This is the default with `--json`. |
+| `--force` | End the experiment without confirmation. This is the default with `--json`. |
 | `--acknowledge-experiment` | Allow the variant to win, which deploys to `live`, while other experiments are running. |
 
 !!! info "`--chosen-branch` is required with `--json`"
