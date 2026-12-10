@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.99.1 (2026-12-10)
+
+### Bug Fixes
+
+- Send jupiter calls (login, PATs, accounts, API keys) to the updated hosts
+  ([#475](https://github.com/polyai/adk/pull/475),
+  [`b48da04`](https://github.com/polyai/adk/commit/b48da04d4eb6663e1e24967ad6facaad4e4df55e))
+
+
 ## v0.99.0 (2026-12-09)
 
 ### Chores
