@@ -90,4 +90,4 @@ Both `poly chat` and `poly test run` run against the last pushed state, so push 
 
 ## Deploying your changes
 
-Merging your branch updates `main`, which is deployed automatically to the `sandbox` environment. From there you promote up through `pre-release` to `live` — see [environments and deployment](./environments-and-deployment.md).
+Merging your branch into `main` deploys it to `live`, so test and review on the branch first. To check a change in staging before it goes live, tag a branch. See [environments and deployment](./environments-and-deployment.md).

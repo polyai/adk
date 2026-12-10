@@ -126,6 +126,8 @@ def send_link_or_transfer(conv: Conversation, wants_sms: bool):
     ...
 ~~~
 
+When you chat with or test a branch, `conv.env` is `draft`, so the lookup falls back to the `sandbox` number. That matches `env_phone_numbers`, where branches use the `sandbox` number too.
+
 !!! tip "Use secrets for sender numbers in production"
 
     Avoid hardcoding phone numbers in function code. Store them as [secrets](https://docs.poly.ai/secrets/introduction){ target="_blank" rel="noopener" } and retrieve with `conv.utils.get_secret("sms_sender_live")`.

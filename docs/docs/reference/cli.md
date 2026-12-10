@@ -86,7 +86,7 @@ poly push --help
 
 | Command | Purpose |
 |---|---|
-| [`poly deployments`](./cli/deployments.md) | List, promote, and roll back deployments |
+| [`poly deployments`](./cli/deployments.md) | List, inspect, and roll back deployments |
 | [`poly rtc`](./cli/rtc.md) | Manage per-environment Real-Time Configuration |
 | [`poly audio-cache`](./cli/audio-cache.md) | Inspect and replace cached TTS audio |
 | [`poly functions`](./cli/functions.md) | Run and validate Functions via the REST API |
@@ -147,7 +147,6 @@ poly chat --json -m 'Hello'
 poly chat --json --input-file ./script.txt
 poly deployments show abc123def --json
 poly deployments list --json
-poly deployments promote --from <id> --to pre-release --force --json
 poly deployments rollback --to <id> --force --json
 poly metrics list --json
 poly metrics export --json
@@ -189,7 +188,7 @@ The exact top-level keys vary by command — each command's page documents its o
 
 !!! info "`--json` implies `--force` for deployments commands"
 
-    When `--json` is used with `poly deployments promote` or `poly deployments rollback`, the confirmation prompt is automatically skipped (equivalent to passing `--force`).
+    When `--json` is used with `poly deployments rollback`, the confirmation prompt is automatically skipped (equivalent to passing `--force`).
 
 ### Advanced JSON-driven workflows
 

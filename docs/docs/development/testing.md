@@ -60,6 +60,6 @@ For the test-case format, the available assertions, and worked examples, see the
 
 Validation, chat, and voice calls belong in the edit loop, tests belong before you merge, and conversation inspection happens after release and feeds back into the next change.
 
-Deployed environments matter here too — you can chat against and run tests against `sandbox`, `pre-release`, or `live`, so a change can be verified again after each promotion. See [environments and deployment](./environments-and-deployment.md).
+`poly test run` always runs against the current branch, so run your tests before you merge, because merging deploys to live. `poly chat --environment` can also chat with `staging` or `live`. See [environments and deployment](./environments-and-deployment.md).
 
 Every flag for these commands is in the [CLI reference](../reference/cli.md).

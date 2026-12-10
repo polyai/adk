@@ -101,7 +101,7 @@ SIP behaviour. SIP headers cannot be changed when resuming an existing conversat
 | `-m`, `--message MSG` | Send a message non-interactively (repeatable). |
 | `--input-file FILE` | Read messages line-by-line from a file (`-` for stdin). |
 | `--conversation-id`, `--conv-id` | Resume an existing conversation by ID. |
-| `--environment`, `-e` | Target environment. Choices: `branch`, `sandbox`, `pre-release`, `live`. Defaults to `branch`. `branch` chats against the last **pushed** state of your current branch (not local uncommitted changes); on main it falls back to `sandbox`. Use `--push` to push local changes before chatting. |
+| `--environment`, `-e` | Target environment. Choices: `branch`, `staging`, `live`. Defaults to `branch`. `branch` chats against the last **pushed** state of your current branch (not local uncommitted changes). On `main`, it chats with the version in `main` using the draft configuration; use `-e live` to chat with the live configuration. Use `--push` to push local changes before chatting. |
 | `--channel` | Channel to chat against. Choices: `voice`, `webchat`. Defaults to `voice`. |
 | `--sip-header NAME=VALUE` | Simulate a SIP header at conversation start (repeatable). |
 | `--lang` | Set both input and output language. |

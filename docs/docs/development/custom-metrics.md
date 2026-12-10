@@ -12,11 +12,11 @@ Custom metrics are the metrics applied to a conversation, e.g. how often a booki
 
 This page is about the first half; how we set up and configure new metrics for a project.
 
-Metrics are defined per project. They are not branched, not stored in the local resource tree, and not promoted through the deployment ladder — `poly metrics add` and `poly metrics edit` take effect for the whole project straight away, with no push step.
+Metrics are defined per project. They are not branched, not stored in the local resource tree, and not deployed with your branch — `poly metrics add` and `poly metrics edit` take effect for the whole project straight away, with no push step.
 
 !!! warning "Metric changes apply immediately and to every environment"
 
-    There is no branch to review the change on and no sandbox copy to try it in first. Editing a metric that live calls are already writing to changes it everywhere at once.
+    There is no branch to review the change on and nowhere to try it first. Editing a metric that live calls are already writing to changes it everywhere at once.
 
 Additionally you must exercise caution when adding a new metric,
 as it can be deactivated but not easily removed.

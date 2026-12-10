@@ -9,10 +9,6 @@ description: Configure SIP call transfers, handoff reasons and the default trans
 Handoffs configure SIP call transfers for voice agents. They define how and where a call should be transferred, or whether it should be ended.
 </p>
 
-!!! note "Enterprise feature"
-
-    Handoffs require an enterprise Dialog Studio account.
-
 Handoffs are used when an agent needs to escalate, transfer, or terminate a voice interaction in a controlled way.
 
 ## Location

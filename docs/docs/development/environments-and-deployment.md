@@ -1,45 +1,69 @@
 ---
 title: Environments and deployment
-description: How merged changes move through sandbox, pre-release, and live, and how to promote and roll back deployments with the PolyAI ADK.
+description: Where your changes run, from branch drafts through staging to live, and how merging, tagging and rollback work with the PolyAI ADK.
 ---
 
 # Environments and deployment
 
-A project has three environments. Merged changes enter at `sandbox` and you promote them upwards.
+You make changes on a branch, and they reach callers when you merge that branch into `main`. Merging into `main` deploys straight to live.
 
-| Environment | What it holds |
-|---|---|
-| `sandbox` | Everything merged into `main`, deployed automatically. Where you develop and test without affecting production. |
-| `pre-release` | A candidate promoted from sandbox, for final checks. |
-| `live` | Production. |
+| Where | What runs there | How a change gets there |
+|---|---|---|
+| Your branch (draft) | The branch's last pushed state | `poly push` |
+| Staging | A branch you have tagged | `poly branch tag`, then merge into that branch |
+| Live | `main` | `poly branch merge` into `main` |
 
-## Deploying your changes
+## Try changes on your branch
 
-Merging your branch updates `main`, which is deployed automatically to `sandbox`. No separate command is needed — see [merging changes](./branches-push-pull.md#merging-changes) for the merge itself.
+Every branch has its own draft. `poly push` updates it, and `poly chat` and `poly test run` run against it by default, so you can try a change before anyone else sees it. See [branches, push and pull](./branches-push-pull.md) and [testing](./testing.md).
 
-Once you are happy with the changes to your agent, you promote them upwards with `poly deployments promote`:
+## Deploy to live by merging
+
+Merging your branch into `main` is the deployment. There is no separate deploy or promote step:
 
 ~~~bash
-poly deployments promote --from sandbox --to pre-release
-poly deployments promote --from pre-release --to live
+poly branch merge 'Add the booking flow'
 ~~~
 
-Promotion is a step at a time. `--to pre-release` promotes from sandbox and `--to live` promotes from pre-release, so nothing reaches production without having existed in pre-release first. You can promote whatever is currently active in an environment, or name a specific version if you need to.
+`poly branch merge` asks you to confirm before it merges into `main`, because the change goes live as soon as it does. `--force` skips the prompt. See [merging changes](./branches-push-pull.md#merging-changes) for conflicts and the merge itself.
 
-Because a promotion moves an existing version rather than building a new one, what you verified in sandbox is what arrives in live.
+Test and review on the branch before you merge, not after.
 
-`poly deployments list` and `poly deployments show` tell you what is deployed where, and `poly deployments rollback` returns an environment to an earlier version. `poly deployments show` also prints a plain-language summary of what a version changed, when Dialog Studio has written one.
+## Staging
 
-## Verify at each step
+Staging gives one branch a stable environment of its own, for checks that need more than a chat with your draft, or that other people run before a release. To put a branch in staging, switch to it and tag it:
 
-Each environment is a chance to check the change again before it goes further. `poly chat` and `poly test run` can both target a deployed environment rather than your branch, so the same tests you ran before merging can run against sandbox and again against pre-release. See [testing](./testing.md).
+~~~bash
+poly branch switch release-candidate
+poly branch tag
+~~~
 
-!!! tip "Promote with a dry run first"
+- Only a branch made directly from `main` can be tagged, and only one branch per project holds the tag at a time.
+- A tagged branch is read-only, so you can't push to it. Make your changes on a branch created from it, and merge that branch in. Each merge redeploys staging.
+- `poly branch sync` brings changes from `main` into the tagged branch, and also redeploys staging.
+- When you are happy, merge the tagged branch into `main` to deploy it to live. `poly branch untag` removes the tag without merging.
 
-    `poly deployments promote --dry-run` shows the version, the target environment, and the changes included, without promoting anything.
+Staging may also be referenced as `pre-release`.
+
+## See what is deployed and roll back
+
+`poly deployments list` and `poly deployments show` tell you what is deployed, and both default to live. `poly deployments show` also prints a plain-language summary of what a version changed, when Dialog Studio has written one.
+
+`poly deployments rollback` returns live to an earlier version:
+
+~~~bash
+poly deployments list
+poly deployments rollback --to <deployment_id> --dry-run
+~~~
+
+`--dry-run` shows the target version and the deployments it reverts, without rolling anything back.
+
+## Sandbox
+
+You may see `sandbox` in some files and outputs, such as an API integration's `sandbox` settings, an SMS template's `sandbox` number or the `draft_and_sandbox/` real-time configuration. It is the configuration your branches use when you chat with or test them.
 
 ## Real-time configuration
 
-Some configuration is managed per environment and takes effect without a deployment, outside this ladder entirely. That is handled by `poly rtc` — see [real-time configuration](./real-time-configuration.md).
+Some configuration is set per environment and takes effect without a deployment. That is handled by `poly rtc`. See [real-time configuration](./real-time-configuration.md).
 
 Every flag for these commands is in the [CLI reference](../reference/cli/deployments.md).
