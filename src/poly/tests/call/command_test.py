@@ -227,18 +227,11 @@ class VoiceDepsHintTest(unittest.TestCase):
 
     def test_ephemeral_environment_reruns_with_extra(self):
         """A uvx run has nothing to install into, so the hint reruns with the extra."""
-        version = f"{sys.version_info.major}.{sys.version_info.minor}"
-        self.assertIn(
-            f'uvx --python {version} --from "polyai-adk[call]" poly call',
-            self._hint_for("ephemeral"),
-        )
+        self.assertIn('uvx --from "polyai-adk[call]" poly call', self._hint_for("ephemeral"))
 
     def test_uv_tool_reinstalls_with_extra(self):
-        """A uv tool install is reinstalled with the extra, on the Python running now."""
-        version = f"{sys.version_info.major}.{sys.version_info.minor}"
-        self.assertIn(
-            f'uv tool install "polyai-adk[call]" --python {version}', self._hint_for("uv-tool")
-        )
+        """A uv tool install is reinstalled with the extra requested."""
+        self.assertIn('uv tool install "polyai-adk[call]"', self._hint_for("uv-tool"))
 
     def test_pipx_force_reinstalls_with_extra(self):
         """pipx refuses to reinstall an existing tool without --force."""
