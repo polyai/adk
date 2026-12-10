@@ -1,4 +1,4 @@
-"""Handling and managing Agent Studio Language Configuration
+"""Handling and managing Dialog Studio Language Configuration
 
 Copyright PolyAI Limited
 """

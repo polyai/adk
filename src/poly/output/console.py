@@ -912,7 +912,7 @@ def _format_deployment_timestamp(created_at: str) -> str:
 
 
 def _print_change_summary(meta: dict[str, Any]) -> None:
-    """Print the change summary Agent Studio stored on a deployment, if it has one.
+    """Print the change summary Dialog Studio stored on a deployment, if it has one.
 
     Changes are grouped by area, and a summary covering one area leaves the area out.
     The text is model-written, so it is printed as plain text rather than parsed as markup.
@@ -1326,7 +1326,7 @@ def print_conversation_detail(conversation: dict[str, Any], studio_url: str | No
 
     Args:
         conversation: The conversation detail dict from the API.
-        studio_url: Optional Agent Studio URL for the conversation.
+        studio_url: Optional Dialog Studio URL for the conversation.
     """
     cid = conversation.get("conversationId", "—")
     if studio_url:
@@ -1435,7 +1435,7 @@ def print_welcome_message() -> None:
         )
     )
     console.print("[bold]Welcome to the PolyAI Agent Development Kit (ADK)![/bold]")
-    console.print("Build and edit Agent Studio projects locally with the PolyAI ADK")
+    console.print("Build and edit Dialog Studio projects locally with the PolyAI ADK")
     console.print("Documentation: https://polyai.github.io/adk/")
     console.print()
 
@@ -2222,7 +2222,7 @@ def print_transcript(
     Args:
         transcript: ``{"conversation_id", "project_id", "turns": [...], "total_turns"}``.
         english: Prefer the English translation of each turn when available.
-        studio_url: Optional Agent Studio URL for the conversation.
+        studio_url: Optional Dialog Studio URL for the conversation.
     """
     cid = transcript.get("conversation_id", "—")
     cid_display = f"[link={studio_url}]{cid}[/link]" if studio_url else cid

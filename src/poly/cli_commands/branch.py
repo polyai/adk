@@ -164,7 +164,7 @@ def _build_branch_name_lookup(project: Any, archived: list[dict[str, Any]]) -> d
 
 
 class BranchCommand(BaseCommand):
-    """Manage branches in the Agent Studio project."""
+    """Manage branches in the Dialog Studio project."""
 
     command = "branch"
 
@@ -196,9 +196,9 @@ class BranchCommand(BaseCommand):
         branches_parser = subparsers.add_parser(
             "branch",
             parents=[],
-            help="Manage branches in the Agent Studio project.",
+            help="Manage branches in the Dialog Studio project.",
             description=(
-                "Manage branches in the Agent Studio project.\n\n"
+                "Manage branches in the Dialog Studio project.\n\n"
                 "Examples:\n"
                 "  poly branch list\n"
                 "  poly branch list --archived\n"
@@ -623,7 +623,7 @@ class BranchCommand(BaseCommand):
 
     @classmethod
     def branch_list(cls, base_path: str, output_json: bool = False, archived: bool = False) -> None:
-        """List branches in the Agent Studio project."""
+        """List branches in the Dialog Studio project."""
         from poly.output.console import (
             plain,
             print_archived_branches,
@@ -666,7 +666,7 @@ class BranchCommand(BaseCommand):
 
         if current_branch is None:
             warning(
-                "Current local branch does not exist in Agent Studio. "
+                "Current local branch does not exist in Dialog Studio. "
                 "It may have been deleted or merged."
             )
 
@@ -680,7 +680,7 @@ class BranchCommand(BaseCommand):
         force: bool = False,
         source_branch: str = None,
     ) -> None:
-        """Create a new branch in the Agent Studio project."""
+        """Create a new branch in the Dialog Studio project."""
         from rich.markup import escape
 
         from poly.output.console import error, plain, success, warning
@@ -773,7 +773,7 @@ class BranchCommand(BaseCommand):
         create: bool = False,
         source_branch: str = None,
     ) -> None:
-        """Switch to a different branch in the Agent Studio project."""
+        """Switch to a different branch in the Dialog Studio project."""
         import questionary
 
         from poly.output.console import console, error, flatten_branch_tree, plain, success, warning
@@ -877,7 +877,7 @@ class BranchCommand(BaseCommand):
 
     @classmethod
     def get_current_branch(cls, base_path: str, output_json: bool = False) -> None:
-        """Get the current branch of the Agent Studio project, and its parent if it has one."""
+        """Get the current branch of the Dialog Studio project, and its parent if it has one."""
         from poly.output.console import plain, warning
 
         project = load_project(base_path, output_json=output_json)
@@ -889,7 +889,7 @@ class BranchCommand(BaseCommand):
                 json_print({"current_branch": None, "parent_branch": None})
             else:
                 warning(
-                    "Current local branch does not exist in Agent Studio. "
+                    "Current local branch does not exist in Dialog Studio. "
                     "It may have been deleted or merged."
                 )
             return
@@ -923,7 +923,7 @@ class BranchCommand(BaseCommand):
         branch_name: Optional[str] = None,
         output_json: bool = False,
     ) -> None:
-        """Interactively select and delete a branch from the Agent Studio project.
+        """Interactively select and delete a branch from the Dialog Studio project.
 
         If branch_name is provided, delete that specific branch without an interactive prompt.
         """
@@ -1370,7 +1370,7 @@ class BranchCommand(BaseCommand):
                 "Merge conflicts detected. To resolve:\n"
                 "- Use 'poly branch merge -i <message>' to resolve conflicts interactively\n"
                 "- Use 'poly branch merge --resolutions <file.json> <message>' to provide pre-defined resolutions\n"
-                "- Merge manually on Agent Studio"
+                "- Merge manually on Dialog Studio"
             )
             sys.exit(1)
 
@@ -1700,7 +1700,7 @@ class BranchCommand(BaseCommand):
                 "Merge conflicts detected. To resolve:\n"
                 "- Use 'poly branch sync -i' to resolve conflicts interactively\n"
                 "- Use 'poly branch sync --resolutions <file.json>' to provide pre-defined resolutions\n"
-                "- Merge manually on Agent Studio"
+                "- Merge manually on Dialog Studio"
             )
             sys.exit(1)
 
@@ -1761,7 +1761,7 @@ class BranchCommand(BaseCommand):
         output_json: bool = False,
         limit: Optional[int] = None,
     ) -> None:
-        """Show the history of a branch in the Agent Studio project."""
+        """Show the history of a branch in the Dialog Studio project."""
         from poly.output.console import paged_output, plain, print_branch_history, warning
 
         project = load_project(base_path, output_json=output_json)
@@ -1810,7 +1810,7 @@ class BranchCommand(BaseCommand):
     def branch_rename(
         cls, base_path: str, new_branch_name: Optional[str] = None, output_json: bool = False
     ) -> None:
-        """Rename the current branch in the Agent Studio project."""
+        """Rename the current branch in the Dialog Studio project."""
         from poly.output.console import error, success, warning
 
         project = load_project(base_path, output_json=output_json)

@@ -1,4 +1,4 @@
-"""Handling and managing Agent Studio Keyphrase Boosting (ASR Keyphrases)
+"""Handling and managing Dialog Studio Keyphrase Boosting (ASR Keyphrases)
 
 Copyright PolyAI Limited
 """
@@ -40,7 +40,7 @@ def _as_text(value: object) -> str:
 def normalize_keyphrase(keyphrase: str) -> str:
     """Normalize a keyphrase for uniqueness comparison.
 
-    Mirrors Agent Studio's `normalizeKeyphrase` (trim + lowercase). The platform
+    Mirrors Dialog Studio's `normalizeKeyphrase` (trim + lowercase). The platform
     rejects a whole command batch when two keyphrases normalize the same, so the
     ADK has to agree about what counts as a duplicate.
     """
@@ -111,7 +111,7 @@ class KeyphraseBoosting(MultiResourceYamlResource):
     def _warn_about_duplicates(cls, keyphrases: dict[str, "KeyphraseBoosting"]) -> None:
         """Warn about keyphrases that normalize to the same phrase.
 
-        Projects created before Agent Studio enforced uniqueness can still hold
+        Projects created before Dialog Studio enforced uniqueness can still hold
         colliding entries. Pulling one must not fail, but the next push will, so
         flag them here while the original spellings are still visible.
         """
@@ -121,7 +121,7 @@ class KeyphraseBoosting(MultiResourceYamlResource):
             if len(spellings) > 1:
                 logger.warning(
                     "Keyphrases %s differ only by case or surrounding whitespace. "
-                    "Agent Studio treats them as one phrase and will reject a push "
+                    "Dialog Studio treats them as one phrase and will reject a push "
                     "that keeps both - remove the duplicates.",
                     " / ".join(repr(s) for s in sorted(spellings)),
                 )
@@ -204,7 +204,7 @@ class KeyphraseBoosting(MultiResourceYamlResource):
     ) -> None:
         """Reject keyphrases that collide once trimmed and lowercased.
 
-        Agent Studio enforces this server-side and fails the entire push with an
+        Dialog Studio enforces this server-side and fails the entire push with an
         opaque entity id, so catch it here where the offending phrase can be named.
         """
         groups = _group_by_normalized([r.keyphrase for r in resources.values()])

@@ -1,4 +1,4 @@
-"""Handling and managing an Agent Studio Variant Attributes
+"""Handling and managing an Dialog Studio Variant Attributes
 
 Copyright PolyAI Limited
 """

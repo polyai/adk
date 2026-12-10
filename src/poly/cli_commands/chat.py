@@ -279,7 +279,7 @@ class ChatCommand(BaseCommand):
                     json_print(json_output)
                 else:
                     error(
-                        f"Failed to push {project.account_id}/{project.project_id} to Agent Studio."
+                        f"Failed to push {project.account_id}/{project.project_id} to Dialog Studio."
                     )
                     plain(output)
                 sys.exit(1)

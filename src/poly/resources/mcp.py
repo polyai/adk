@@ -1,4 +1,4 @@
-"""Handling and managing Agent Studio MCP servers
+"""Handling and managing Dialog Studio MCP servers
 
 Copyright PolyAI Limited
 """
@@ -22,7 +22,7 @@ MCP_FILE = os.path.join("config", "mcp.yaml")
 
 URL_PATTERN = re.compile(r"^https?://[^\s/?#]+[^\s]*$")
 
-# Matches the range the Agent Studio UI and public API accept.
+# Matches the range the Dialog Studio UI and public API accept.
 MIN_TIMEOUT_SECONDS = 1
 MAX_TIMEOUT_SECONDS = 30
 
@@ -31,7 +31,7 @@ MAX_TIMEOUT_SECONDS = 30
 class MCPOAuth:
     """OAuth client-credentials settings for an MCP server.
 
-    client_secret_name names a secret stored in Agent Studio; the secret value
+    client_secret_name names a secret stored in Dialog Studio; the secret value
     never passes through the ADK.
     """
 
@@ -85,7 +85,7 @@ class MCPAuth:
     """How an MCP server authenticates: a secret sent in a header or query
     parameter, or OAuth.
 
-    secret_name names a secret stored in Agent Studio; the secret value never
+    secret_name names a secret stored in Dialog Studio; the secret value never
     passes through the ADK.
     """
 
@@ -188,7 +188,7 @@ class MCPServer(MultiResourceYamlResource):
     upsert, which would otherwise clear them.
 
     Saved MCP profiles are not synced: they hold the same settings as a server,
-    kept by Agent Studio so a disconnected provider can be reconnected.
+    kept by Dialog Studio so a disconnected provider can be reconnected.
     """
 
     url: str
@@ -246,7 +246,7 @@ class MCPServer(MultiResourceYamlResource):
         return {
             server_id: cls(
                 resource_id=server_id,
-                # Agent Studio shows a server without a provider under this key too.
+                # Dialog Studio shows a server without a provider under this key too.
                 name=server.get("providerId") or f"custom:{server_id}",
                 url=server.get("url", ""),
                 auth=server.get("auth"),

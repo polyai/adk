@@ -1,4 +1,4 @@
-"""Handling and managing Agent Studio Phrase Filters (Stop Keywords)
+"""Handling and managing Dialog Studio Phrase Filters (Stop Keywords)
 
 Copyright PolyAI Limited
 """
@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 @register_resource("phrase_filtering")
 @dataclass
 class PhraseFilter(MultiResourceYamlResource):
-    """Dataclass representing an Agent Studio Phrase Filter (Stop Keyword)"""
+    """Dataclass representing an Dialog Studio Phrase Filter (Stop Keyword)"""
 
     description: str
     regular_expressions: list[str]

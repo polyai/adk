@@ -891,7 +891,7 @@ class DeploymentsCommand(BaseCommand):
 
     @staticmethod
     def _default_experiment_name() -> str:
-        """Generate a default experiment name matching the Agent Studio UI format."""
+        """Generate a default experiment name matching the Dialog Studio UI format."""
         from datetime import datetime
 
         now = datetime.now()

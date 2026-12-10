@@ -1,4 +1,4 @@
-"""Agent Studio project management
+"""Dialog Studio project management
 
 Copyright PolyAI Limited
 """
@@ -444,7 +444,7 @@ def _build_metric_query(
 
 @dataclass
 class AgentStudioProject:
-    """Dataclass representing an Agent Studio Project"""
+    """Dataclass representing an Dialog Studio Project"""
 
     region: str
     account_id: str
@@ -498,7 +498,7 @@ class AgentStudioProject:
         if branch_id != self.branch_id:
             self.branch_id = branch_id
             if branch_id:
-                self.save_config()  # The branch changed, e.g. it was deleted in Agent Studio
+                self.save_config()  # The branch changed, e.g. it was deleted in Dialog Studio
         return self._api_handler
 
     def build_project_config(self) -> dict:
@@ -743,7 +743,7 @@ class AgentStudioProject:
         projection_json: Optional[dict[str, Any]] = None,
         on_save: Callable[[int, int], None] | None = None,
     ) -> tuple["AgentStudioProject", dict[str, Any]]:
-        """Get project from the Agent Studio Interactor
+        """Get project from the Dialog Studio Interactor
 
         Args:
             base_path (str): The base path where the project will be saved
@@ -857,7 +857,7 @@ class AgentStudioProject:
         preserve_not_loaded_resources: bool = False,
         projection_json: Optional[dict[str, Any]] = None,
     ) -> tuple[dict[str, list["Resource"]], dict[str, Any]]:
-        """Load the current state of project on Agent Studio into memory.
+        """Load the current state of project on Dialog Studio into memory.
 
         Pulls resources from the API (or a projection dict), updates in-memory
         state and the status file, but does **not** touch working-tree files.
@@ -971,7 +971,7 @@ class AgentStudioProject:
         projection_json: Optional[dict[str, Any]] = None,
         on_save: Callable[[int, int], None] | None = None,
     ) -> tuple[list[str], dict[str, Any]]:
-        """Pull the project configuration from the Agent Studio Interactor.
+        """Pull the project configuration from the Dialog Studio Interactor.
 
         If there are local changes, it will merge them with the incoming changes.
         If there are merge conflicts, it will return a list of files with conflicts.
@@ -1775,7 +1775,7 @@ class AgentStudioProject:
         projection_json: Optional[dict[str, Any]] = None,
         parent_projection_json: Optional[dict[str, Any]] = None,
     ) -> tuple[bool, str, list[Message]]:
-        """Push the project configuration to the Agent Studio Interactor.
+        """Push the project configuration to the Dialog Studio Interactor.
 
         Args:
             force (bool): If True, overwrite remote changes.
@@ -3575,7 +3575,7 @@ class AgentStudioProject:
 
     @property
     def studio_base_url(self) -> str:
-        """Base Agent Studio URL for this project's region."""
+        """Base Dialog Studio URL for this project's region."""
         region_link_map = {"uk-1": "uk", "euw-1": "eu", "us-1": "us", "studio": ""}
         short = region_link_map.get(self.region, self.region)
         domain = f"studio.{short}.poly.ai" if short else "studio.poly.ai"
@@ -4339,7 +4339,7 @@ class AgentStudioProject:
 
     @property
     def outbound_campaigns_enabled(self) -> bool:
-        """Whether outbound campaigns are turned on for this project in Agent Studio."""
+        """Whether outbound campaigns are turned on for this project in Dialog Studio."""
         return self.api_handler.feature_flag_enabled(
             key="outbound-campaigns",
             region=self.region,
