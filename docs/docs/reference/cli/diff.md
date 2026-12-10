@@ -16,7 +16,7 @@ poly diff --before hash1 --after hash2
 poly diff --files file1.yaml
 ~~~
 
-The optional `hash` positional is a shorthand for `--after`: `poly diff sandbox` compares the previous version against the `sandbox` deployment (`pre-release` and `live` are also accepted, as is a specific version hash). Passing only `--before` compares that version against the current local project; passing only `--after` compares it against its immediately preceding version; passing both compares the two named versions or branches directly.
+The optional `hash` positional is a shorthand for `--after`: `poly diff sandbox` compares the previous version against the `sandbox` deployment (`staging` and `live` are also accepted, as is a specific version hash). Passing only `--before` compares that version against the current local project; passing only `--after` compares it against its immediately preceding version; passing both compares the two named versions or branches directly.
 
 | Argument | Description |
 |---|---|
