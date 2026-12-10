@@ -19,7 +19,7 @@ Each directory contains `schema.json` and `data.json`.
 
 ## `poly rtc pull`
 
-Pull RTC from Agent Studio and write it to local files.
+Pull RTC from Dialog Studio and write it to local files.
 
 Examples:
 
@@ -53,7 +53,7 @@ poly rtc pull --env sandbox --schema
 
 ## `poly rtc push`
 
-Push RTC from local files to Agent Studio. `--env` is required — there is no default.
+Push RTC from local files to Dialog Studio. `--env` is required — there is no default.
 
 Examples:
 

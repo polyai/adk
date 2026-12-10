@@ -1,11 +1,11 @@
 ---
 title: Working locally
-description: Understand how the PolyAI ADK maps Agent Studio projects onto a local development workflow.
+description: Understand how the PolyAI ADK maps Dialog Studio projects onto a local development workflow.
 ---
 
 # Working locally
 
-With the ADK, you work on Agent Studio projects from your local machine instead of exclusively through the browser.
+With the ADK, you work on Dialog Studio projects from your local machine instead of exclusively through the browser.
 
 Your local filesystem becomes your primary editing surface. You can:
 
@@ -13,11 +13,11 @@ Your local filesystem becomes your primary editing surface. You can:
 - review changes with Git-style workflows
 - validate changes before pushing
 - work in **VS Code** or **Cursor** with the [PolyAI ADK extension](../tooling/editor-extension.md), or pair the ADK with [AI coding agents](../tooling/tooling.md#coding-agents) such as **Claude Code**
-- test and iterate before merging in Agent Studio
+- test and iterate before merging in Dialog Studio
 
 ## What a local project contains
 
-Each local ADK project represents an Agent Studio project.
+Each local ADK project represents a Dialog Studio project.
 
 A project can define a voice or webchat agent, and its runtime behavior is controlled by resources such as flows, functions, topics, settings, and configuration files.
 
@@ -63,7 +63,7 @@ A typical project structure looks like this:
 
 ## The development workflow
 
-The ADK does not replace Agent Studio. It acts as the local development layer around it: your local filesystem becomes the main editing surface, while Agent Studio remains the place where work is previewed, reviewed, and deployed.
+The ADK does not replace Dialog Studio. It acts as the local development layer around it: your local filesystem becomes the main editing surface, while Dialog Studio remains the place where work is previewed, reviewed, and deployed.
 
 A typical cycle looks like this:
 

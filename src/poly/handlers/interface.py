@@ -5,13 +5,10 @@ Copyright PolyAI Limited"""
 import json
 import uuid
 from datetime import datetime
-from typing import Any, Literal, NoReturn, Optional
-
-from google.protobuf.message import Message
+from typing import TYPE_CHECKING, Any, Literal, NoReturn, Optional
 
 from poly.handlers.platform_api import PlatformAPIError, PlatformAPIHandler
 from poly.handlers.posthog import PosthogHandler
-from poly.handlers.protobuf.commands_pb2 import Command
 from poly.handlers.sdk import SourcererAPIError
 from poly.handlers.sync_client import SyncClientHandler
 from poly.resources import (
@@ -35,6 +32,11 @@ from poly.resources import (
     Variant,
     VariantAttribute,
 )
+
+if TYPE_CHECKING:
+    from google.protobuf.message import Message
+
+    from poly.handlers.protobuf.commands_pb2 import Command
 
 REGIONS = [
     "us-1",
@@ -520,6 +522,8 @@ class AgentStudioInterface:
             list[Message]: A list of queued Command protobuf messages.
         """
         import requests
+
+        from poly.handlers.protobuf.commands_pb2 import Command
 
         try:
             metadata = self.sync_client.sdk.create_metadata()
@@ -1089,6 +1093,7 @@ class AgentStudioInterface:
         project_id: str,
         limit: Optional[int] = None,
         offset: Optional[int] = None,
+        status: Optional[str] = None,
     ) -> dict:
         """List experiments for a project.
 
@@ -1098,11 +1103,14 @@ class AgentStudioInterface:
             project_id: The project ID.
             limit: Maximum number of experiments to return.
             offset: Number of experiments to skip before collecting results.
+            status: ``"running"`` to list only experiments that have not ended.
 
         Returns:
             dict: Response containing an ``experiments`` list.
         """
-        return PlatformAPIHandler.list_experiments(region, account_id, project_id, limit, offset)
+        return PlatformAPIHandler.list_experiments(
+            region, account_id, project_id, limit, offset, status
+        )
 
     @staticmethod
     def get_experiment(
@@ -1131,6 +1139,7 @@ class AgentStudioInterface:
         project_id: str,
         experiment_id: str,
         chosen_branch_id: str,
+        acknowledge_active_experiment: bool = False,
     ) -> dict:
         """End an experiment and choose a winning branch.
 
@@ -1140,12 +1149,19 @@ class AgentStudioInterface:
             project_id: The project ID.
             experiment_id: The experiment ID.
             chosen_branch_id: ID of the branch to keep (control or variant).
+            acknowledge_active_experiment: Allow a variant win, which deploys to live,
+                while other experiments are running.
 
         Returns:
             dict: The ended experiment record.
         """
         return PlatformAPIHandler.end_experiment(
-            region, account_id, project_id, experiment_id, chosen_branch_id
+            region,
+            account_id,
+            project_id,
+            experiment_id,
+            chosen_branch_id,
+            acknowledge_active_experiment,
         )
 
     @staticmethod

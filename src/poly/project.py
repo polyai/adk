@@ -18,10 +18,8 @@ from enum import Enum
 from functools import cached_property
 from http import HTTPStatus
 from pathlib import PurePath
-from typing import Any, Literal, Optional, TypeAlias
+from typing import TYPE_CHECKING, Any, Literal, Optional, TypeAlias
 from zoneinfo import ZoneInfo
-
-from google.protobuf.message import Message
 
 import poly.resources.resource_utils as resource_utils
 import poly.utils as utils
@@ -58,6 +56,7 @@ from poly.migration_utils import (
     run_migrations,
 )
 from poly.resources import (
+    ApiIntegration,
     AsrSettings,
     BaseFlowStep,
     ChildTopic,
@@ -79,6 +78,7 @@ from poly.resources import (
     TestCase,
     Topic,
 )
+from poly.resources.api_integration import MCP_KIND
 from poly.resources.channel_settings import VoiceLLMSettings
 from poly.resources.outbound_campaign import (
     campaign_folder_of,
@@ -95,6 +95,9 @@ from poly.utils.commands import queue_set_default_commands
 from poly.utils.locked_file import open_locked, read_locked
 from poly.version import __version__ as ADK_VERSION
 
+if TYPE_CHECKING:
+    from google.protobuf.message import Message
+
 logger = logging.getLogger(__name__)
 
 
@@ -105,6 +108,8 @@ DECORATORS = ["func_parameter", "func_description", "func_latency_control"]
 MAX_TEST_RUN_NAME_LENGTH = 120
 
 AB_TEST_ACTIVE = "AB_TEST_ACTIVE"
+# The platform's limit on experiments running at once in a project.
+MAX_RUNNING_EXPERIMENTS = 8
 
 DiscoveredResourcePaths: TypeAlias = dict[ResourceType, list[str]]
 ResourceUpdatePair: TypeAlias = tuple[ResourceMap, ResourceMap]
@@ -2115,6 +2120,9 @@ class AgentStudioProject:
 
         If a function is new or updated and it references a variable, update the variable references.
 
+        An API integration whose kind changed has its old operations deleted, its kind updated,
+        and the file's operations and its test case mocks sent after that update.
+
         Args:
             state (ResourceMap): State of the project after pushes.
             new_resources (ResourceMap): New resources to be pushed.
@@ -2140,6 +2148,13 @@ class AgentStudioProject:
             queue_command=lambda command: self.api_handler.queue_command(command),
         )
         prepush.pair_renamed_test_cases(state, new_resources, updated_resources, deleted_resources)
+        prepush.create_operations_after_kind_change(
+            state,
+            new_resources,
+            updated_resources,
+            post_push_new_resources,
+            post_push_updated_resources,
+        )
         prepush.group_outbound_campaign_changes(
             state,
             new_resources,
@@ -2842,6 +2857,11 @@ class AgentStudioProject:
             additional_kwargs["known_published"] = bool(
                 saved_node and saved_node.campaign_published
             )
+
+        if resource_class == ApiIntegration and original_resource:
+            if not isinstance(original_resource, ApiIntegration):
+                raise TypeError(f"Original resource is not an ApiIntegration: {original_resource}")
+            additional_kwargs["known_kind"] = original_resource.kind
 
         if resource_class == MCPServer and original_resource:
             if not isinstance(original_resource, MCPServer):
@@ -3777,6 +3797,13 @@ class AgentStudioProject:
             # Functions check their calls to other functions against those functions' parameters
             if issubclass(resource_type, Function):
                 additional_kwargs["functions"] = resources_dict.get(Function, {})
+            # Test cases check an MCP tool's mocks against the tool result shape
+            if issubclass(resource_type, TestCase):
+                additional_kwargs["mcp_integrations"] = frozenset(
+                    integration.name
+                    for integration in resources_dict.get(ApiIntegration, {}).values()
+                    if integration.kind == MCP_KIND
+                )
             for resource_id, resource in resources.items():
                 try:
                     kwargs = {}
@@ -4832,7 +4859,9 @@ class AgentStudioProject:
         Raises:
             ValueError: If the name is empty, the traffic percentage is outside 1-99, or
                 the branch doesn't exist or isn't an eligible variant (the platform
-                rejects ``main``, child branches and diverged branches).
+                rejects ``main``, child branches, diverged branches and branches already
+                under test in a running experiment), or the project is already running
+                the maximum number of experiments.
         """
         if not name.strip():
             raise ValueError("Experiment name is required and cannot be empty.")
@@ -4860,6 +4889,21 @@ class AgentStudioProject:
                 f"Branch '{branch_name}' is diverged from its parent. Switch to it and run"
                 " 'poly branch sync' before testing it as a variant."
             )
+        running = self.get_running_experiments()
+        if len(running) >= MAX_RUNNING_EXPERIMENTS:
+            raise ValueError(
+                f"This project already has {MAX_RUNNING_EXPERIMENTS} running experiments."
+                " End one before starting another."
+            )
+        for experiment in running:
+            if any(
+                v.get("kind") != "control" and v.get("branch_id") == branch_id
+                for v in experiment.get("versions") or []
+            ):
+                raise ValueError(
+                    f"Branch '{branch_name}' is already under test in experiment"
+                    f" '{experiment.get('name')}'. End that experiment or choose another branch."
+                )
 
         return self.api_handler.create_experiment(
             region=self.region,
@@ -4870,12 +4914,15 @@ class AgentStudioProject:
             traffic_percentage=traffic_percentage,
         )
 
-    def list_experiments(self, limit: int | None = None, offset: int | None = None) -> list[dict]:
+    def list_experiments(
+        self, limit: int | None = None, offset: int | None = None, status: str | None = None
+    ) -> list[dict]:
         """List experiments for the project.
 
         Args:
             limit: Maximum number of experiments to return.
             offset: Number of experiments to skip before collecting results.
+            status: ``"running"`` to list only experiments that have not ended.
 
         Returns:
             list[dict]: A list of experiment records.
@@ -4886,6 +4933,7 @@ class AgentStudioProject:
             project_id=self.project_id,
             limit=limit,
             offset=offset,
+            status=status,
         )
         return result.get("experiments", [])
 
@@ -4905,21 +4953,20 @@ class AgentStudioProject:
             experiment_id=experiment_id,
         )
 
-    def get_active_experiment(self) -> dict:
-        """Get the active experiment for the project, if any.
-
-        Experiments are listed newest first and only one can be active, so
-        check the first.
+    def get_running_experiments(self) -> list[dict]:
+        """Get the experiments currently running for the project, newest first.
 
         Returns:
-            dict: The active experiment record, or empty dict if none.
+            list[dict]: The running experiment records, empty if none.
         """
-        page = self.list_experiments(limit=1)
-        if page and not page[0].get("ended_at"):
-            return page[0]
-        return {}
+        return self.list_experiments(status="running")
 
-    def end_experiment(self, experiment_id: str, chosen_branch_id: str) -> dict:
+    def end_experiment(
+        self,
+        experiment_id: str,
+        chosen_branch_id: str,
+        acknowledge_active_experiment: bool = False,
+    ) -> dict:
         """End an experiment and choose a winning branch.
 
         The platform redeploys the winning branch to live automatically as
@@ -4928,6 +4975,8 @@ class AgentStudioProject:
         Args:
             experiment_id: The experiment ID.
             chosen_branch_id: ID of the branch to keep (control or variant).
+            acknowledge_active_experiment: Allow a variant win, which deploys to live,
+                while other experiments are running and compare against that version.
 
         Returns:
             dict: The ended experiment record.
@@ -4938,6 +4987,7 @@ class AgentStudioProject:
             project_id=self.project_id,
             experiment_id=experiment_id,
             chosen_branch_id=chosen_branch_id,
+            acknowledge_active_experiment=acknowledge_active_experiment,
         )
 
     def update_experiment(

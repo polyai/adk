@@ -85,17 +85,17 @@ A blank value behaves differently depending on the kind, and the difference only
 
 If a prompt depends on a typed attribute, give it a value for every variant rather than leaving one blank.
 
-### Types that Agent Studio shows but does not store
+### Types that Dialog Studio shows but does not store
 
-Agent Studio's type picker offers three types that have no equivalent here, because the platform stores them as one of the five kinds above:
+Dialog Studio's type picker offers three types that have no equivalent here, because the platform stores them as one of the five kinds above:
 
-| Agent Studio type | Stored as | Value shape in `values` |
+| Dialog Studio type | Stored as | Value shape in `values` |
 |---|---|---|
 | Date & time | `string` | `2026-09-03 14:30` |
 | Opening hours | `string` | `Mon: 09:00-17:00; Tue: 09:00-17:00; Wed: Closed; Thu: ...` — all seven days, `Mon` to `Sun`, separated by `; ` |
 | Voice | `enum` | A voice ID, from `config.values` |
 
-They are editor choices, not stored types. Agent Studio re-detects "Date & time" and "Opening hours" by matching the value's exact shape, so editing one of those values here into a different shape silently drops the attribute back to a plain text editor in the UI. The value itself still works. "Voice" is indistinguishable from any other `enum` once saved.
+They are editor choices, not stored types. Dialog Studio re-detects "Date & time" and "Opening hours" by matching the value's exact shape, so editing one of those values here into a different shape silently drops the attribute back to a plain text editor in the UI. The value itself still works. "Voice" is indistinguishable from any other `enum` once saved.
 
 ## Example
 

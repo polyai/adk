@@ -4,6 +4,8 @@
 
 MCP (Model Context Protocol) servers give the agent tools hosted outside the project. The agent connects to each server, discovers its tools, and can call the ones you enable. Use them when a service already exposes its operations over MCP and you don't want to wrap each one in a [function](functions.md) or an [API integration](api_integrations.md).
 
+The agent's model chooses when to call these tools during a conversation. For functions and flows to call a server's tools themselves, declare it as an [API integration with `kind: mcp`](api_integrations.md#mcp-integrations) instead.
+
 ## Location
 
 `config/mcp.yaml`. Servers are listed under the `mcp_servers` key. The file is optional.

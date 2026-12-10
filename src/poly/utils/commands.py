@@ -3,24 +3,25 @@
 Copyright PolyAI Limited
 """
 
-from typing import Callable, TypeAlias
+from typing import TYPE_CHECKING, Callable, TypeAlias
 
-from poly.handlers.protobuf.channels_pb2 import (
-    Channel_UpdateStatus,
-    ChannelStatus,
-    WebChatChannel_UpdateStatus,
-)
-from poly.handlers.protobuf.commands_pb2 import Command
-from poly.handlers.protobuf.flows_pb2 import Flow_ClearStepSettings
-from poly.handlers.protobuf.handoff_pb2 import Handoff_SetDefault
-from poly.handlers.protobuf.variant_pb2 import Variant_SetDefaultVariant
 from poly.resources import Handoff, Resource, Variant
+
+if TYPE_CHECKING:
+    from poly.handlers.protobuf.commands_pb2 import Command
 
 ResourceMap: TypeAlias = dict[type[Resource], dict[str, Resource]]
 
 
 def create_command_webchat_channel_update_status(enabled: bool) -> Command:
     """Create a Channel_UpdateStatus command with the given status."""
+    from poly.handlers.protobuf.channels_pb2 import (
+        Channel_UpdateStatus,
+        ChannelStatus,
+        WebChatChannel_UpdateStatus,
+    )
+    from poly.handlers.protobuf.commands_pb2 import Command
+
     if enabled:
         status = ChannelStatus.CREATED
     else:
@@ -37,6 +38,9 @@ def create_command_clear_flow_settings(
     flow_id: str, step_id: str, cleared_fields: list[str]
 ) -> Command:
     """Create a command to clear flow settings."""
+    from poly.handlers.protobuf.commands_pb2 import Command
+    from poly.handlers.protobuf.flows_pb2 import Flow_ClearStepSettings
+
     return Command(
         type="clear_step_settings",
         clear_step_settings=Flow_ClearStepSettings(
@@ -49,6 +53,9 @@ def create_command_clear_flow_settings(
 
 def create_command_handoff_set_default(handoff_id: str) -> Command:
     """Create a command to make a handoff the default."""
+    from poly.handlers.protobuf.commands_pb2 import Command
+    from poly.handlers.protobuf.handoff_pb2 import Handoff_SetDefault
+
     return Command(
         type="handoff_set_default",
         handoff_set_default=Handoff_SetDefault(id=handoff_id),
@@ -57,6 +64,9 @@ def create_command_handoff_set_default(handoff_id: str) -> Command:
 
 def create_command_variant_set_default(variant_id: str) -> Command:
     """Create a command to make a variant the default."""
+    from poly.handlers.protobuf.commands_pb2 import Command
+    from poly.handlers.protobuf.variant_pb2 import Variant_SetDefaultVariant
+
     return Command(
         type="variant_set_default_variant",
         variant_set_default_variant=Variant_SetDefaultVariant(id=variant_id),

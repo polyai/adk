@@ -5,7 +5,7 @@ description: Reference for the `poly library` command.
 
 # `poly library`
 
-List the language models, ASR models and TTS voices Agent Studio offers. `poly library` requires a subcommand.
+List the language models, ASR models and TTS voices Dialog Studio offers. `poly library` requires a subcommand.
 
 Examples:
 
@@ -113,7 +113,7 @@ poly library voice list --owner account
 poly library voice list --name anne --json
 ~~~
 
-Voices are in Agent Studio's order: the shared library before imported voices, then featured voices, then the voices the most live projects use. The table pages through `less` when it's taller than the terminal, so `/` searches it and `&` filters it to matching rows.
+Voices are in Dialog Studio's order: the shared library before imported voices, then featured voices, then the voices the most live projects use. The table pages through `less` when it's taller than the terminal, so `/` searches it and `&` filters it to matching rows.
 
 | Flag | Description |
 |---|---|

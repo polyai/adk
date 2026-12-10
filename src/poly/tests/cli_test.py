@@ -4,8 +4,10 @@ Copyright PolyAI Limited
 """
 
 import dataclasses
+import importlib
 import json
 import os
+import pkgutil
 import shlex
 import subprocess
 import sys
@@ -24,13 +26,15 @@ import argcomplete
 import requests
 from rich.console import Console
 
-from poly.cli import AgentStudioCLI
+import poly.cli_commands
+from poly.cli import COMMAND_REGISTRY, AgentStudioCLI, _command_outcome, _run, invoked_command
 from poly.cli_commands import testing as testing_cli
 from poly.cli_commands.audio_cache import AudioCacheCommand
 from poly.cli_commands.base import (
     BUILDER_API_GROUP,
     COMMAND_GROUP_ORDER,
     OTHER_GROUP,
+    BaseCommand,
     GroupedHelpFormatter,
     add_grouped_subparsers,
     group_subcommands,
@@ -77,13 +81,16 @@ from poly.cli_commands.update import (
     display_update_message,
 )
 from poly.cli_commands.utils import CompletionCommand
+from poly.handlers import usage_data
 from poly.handlers.platform_api import PlatformAPIError
+from poly.handlers.posthog import TELEMETRY_OPT_OUT_ENV_VARS
 from poly.handlers.protobuf.commands_pb2 import CommandBatch
 from poly.library import Library
 from poly.output.console import console
 from poly.project import DeploymentMode
 from poly.tests.project_test import TEST_DIR
 from poly.tests.testing_utils import make_mock_response
+from poly.utils import install_method
 
 
 def _run_result(returncode: int, stdout: str = "", stderr: str = ""):
@@ -1037,7 +1044,7 @@ class BranchMergeTest(unittest.TestCase):
         self.proj = MagicMock()
         self.proj.using_simplified_deployments = True
         self.proj.experiments_enabled = True
-        self.proj.get_active_experiment.return_value = {}
+        self.proj.get_running_experiments.return_value = []
         self.proj.merge_branch.return_value = (True, [], [])
         self._set_current_branch("feature-a")
         self.mock_load.return_value = self.proj
@@ -1148,7 +1155,7 @@ class BranchMergeTest(unittest.TestCase):
 
     def _start_experiment(self) -> None:
         """Make the project report a running experiment."""
-        self.proj.get_active_experiment.return_value = {"id": "exp-1", "name": "Greeting test"}
+        self.proj.get_running_experiments.return_value = [{"id": "exp-1", "name": "Greeting test"}]
 
     @patch("questionary.confirm")
     @patch("poly.output.console.warning")
@@ -1163,6 +1170,25 @@ class BranchMergeTest(unittest.TestCase):
 
         self.assertIn("Greeting test", mock_warning.call_args_list[0][0][0])
         self.assertIn("experiment", mock_confirm.call_args[0][0])
+        self.proj.merge_branch.assert_called_once_with(
+            message="ship it", conflict_resolutions=None, acknowledge_active_experiment=True
+        )
+
+    @patch("questionary.confirm")
+    @patch("poly.output.console.warning")
+    def test_several_running_experiments_are_all_named(self, mock_warning, mock_confirm):
+        """With several experiments running, the prompt names each of them."""
+        self.proj.get_running_experiments.return_value = [
+            {"id": "exp-2", "name": "Closing test"},
+            {"id": "exp-1", "name": "Greeting test"},
+        ]
+        mock_confirm.return_value.ask.return_value = True
+
+        BranchCommand.branch_merge(TEST_DIR, message="ship it")
+
+        warning_text = mock_warning.call_args_list[0][0][0]
+        self.assertIn("Closing test", warning_text)
+        self.assertIn("Greeting test", warning_text)
         self.proj.merge_branch.assert_called_once_with(
             message="ship it", conflict_resolutions=None, acknowledge_active_experiment=True
         )
@@ -1186,7 +1212,7 @@ class BranchMergeTest(unittest.TestCase):
 
         BranchCommand.branch_merge(TEST_DIR, message="ship it", acknowledge_experiment=True)
 
-        self.proj.get_active_experiment.assert_not_called()
+        self.proj.get_running_experiments.assert_not_called()
         self.assertEqual(mock_confirm.call_args[0][0], "Confirm Deployment?")
         self.proj.merge_branch.assert_called_once_with(
             message="ship it", conflict_resolutions=None, acknowledge_active_experiment=True
@@ -5369,7 +5395,14 @@ class StartupImportsTest(unittest.TestCase):
 
     # Heavy modules that only some commands need. Each command imports them where it
     # uses them, so every other command, --help and shell completion skip the cost.
-    DEFERRED_MODULES = ["requests", "rich", "asyncio", "webbrowser", "dateutil"]
+    DEFERRED_MODULES = [
+        "requests",
+        "rich",
+        "asyncio",
+        "webbrowser",
+        "dateutil",
+        "google.protobuf",
+    ]
 
     def test_heavy_modules_are_not_imported_at_startup(self):
         script = (
@@ -5384,6 +5417,96 @@ class StartupImportsTest(unittest.TestCase):
             [sys.executable, "-c", script], capture_output=True, text=True, check=True
         )
         self.assertEqual(result.stdout.strip(), "", msg="imported at startup")
+
+
+class LazyCommandLoadingTest(unittest.TestCase):
+    """Tests for loading only the command that runs."""
+
+    def test_registry_matches_the_command_classes(self):
+        for entry in COMMAND_REGISTRY:
+            with self.subTest(command=entry.command):
+                command = entry.load()
+                self.assertEqual(command.command, entry.command)
+                self.assertEqual(command.group, entry.group)
+
+    def test_every_command_class_is_registered(self):
+        """A command class missing from COMMAND_REGISTRY could never run."""
+
+        def subclasses(cls):
+            for subclass in cls.__subclasses__():
+                yield subclass
+                yield from subclasses(subclass)
+
+        for module in pkgutil.iter_modules(poly.cli_commands.__path__):
+            importlib.import_module(f"poly.cli_commands.{module.name}")
+        command_classes = {
+            (cls.__module__.removeprefix("poly.cli_commands."), cls.__name__)
+            for cls in subclasses(BaseCommand)
+            if "command" in vars(cls)
+        }
+
+        self.assertEqual(
+            command_classes, {(entry.module, entry.class_name) for entry in COMMAND_REGISTRY}
+        )
+
+    def test_help_is_the_same_without_loading_commands(self):
+        """Placeholder subparsers render exactly like the real ones in `poly --help`."""
+        full = AgentStudioCLI()
+        full.register_commands()
+        lazy = AgentStudioCLI()
+        lazy.register_commands([])
+
+        self.assertEqual(
+            _format_help_at_fixed_width(lazy._create_parser()),
+            _format_help_at_fixed_width(full._create_parser()),
+        )
+
+    def test_invoked_command(self):
+        cases = [
+            (["pull", "--json"], "pull"),
+            (["--", "status"], "status"),
+            (["audio-cache", "list"], "audio-cache"),
+            (["--help"], None),
+            (["--version"], None),
+            ([], None),
+            (["not-a-command"], None),
+        ]
+        for argv, expected in cases:
+            with self.subTest(argv=argv):
+                self.assertEqual(invoked_command(argv), expected)
+
+    def test_main_loads_only_the_invoked_command(self):
+        cli = AgentStudioCLI()
+        with (
+            patch("poly.cli_commands.update.display_update_message"),
+            patch.object(CompletionCommand, "run") as run,
+        ):
+            cli.main(["completion", "bash"])
+
+        self.assertEqual(cli.commands, [CompletionCommand])
+        run.assert_called_once()
+
+    def test_main_loads_no_command_for_version(self):
+        cli = AgentStudioCLI()
+        with patch("sys.stdout", new_callable=StringIO), self.assertRaises(SystemExit):
+            cli.main(["--version"])
+
+        self.assertEqual(cli.commands, [])
+
+    def test_help_and_version_import_no_command_module(self):
+        script = (
+            "import sys\n"
+            "from poly.cli import AgentStudioCLI\n"
+            "cli = AgentStudioCLI()\n"
+            "cli.register_commands([])\n"
+            "cli._create_parser().format_help()\n"
+            "print(' '.join(m for m in sys.modules if m.startswith('poly.cli_commands.')"
+            " and m != 'poly.cli_commands.base'))\n"
+        )
+        result = subprocess.run(
+            [sys.executable, "-c", script], capture_output=True, text=True, check=True
+        )
+        self.assertEqual(result.stdout.strip(), "", msg="imported for --help")
 
 
 class GroupedHelpOutputTest(unittest.TestCase):
@@ -5755,7 +5878,7 @@ class _FakeDistribution:
 
 
 class EditableInstallDetectionTest(unittest.TestCase):
-    """Tests for UpdateCommand._is_editable_install (PEP 610 direct_url.json marker)."""
+    """Tests for is_editable_install (PEP 610 direct_url.json marker)."""
 
     def _is_editable_with_direct_url(self, direct_url_text: str | None) -> bool:
         """Run the editable check against a distribution shipping the given direct_url.json."""
@@ -5763,7 +5886,7 @@ class EditableInstallDetectionTest(unittest.TestCase):
             "importlib.metadata.distribution",
             return_value=_FakeDistribution(direct_url_text),
         ):
-            return UpdateCommand._is_editable_install()
+            return install_method.is_editable_install()
 
     def test_editable_flag_true_is_editable(self):
         """A 'pip install -e .' checkout records dir_info.editable = true."""
@@ -5799,28 +5922,28 @@ class EditableInstallDetectionTest(unittest.TestCase):
     def test_package_not_found_is_not_editable(self):
         """When polyai-adk has no installed distribution the check falls back to False."""
         with patch("importlib.metadata.distribution", side_effect=PackageNotFoundError):
-            self.assertFalse(UpdateCommand._is_editable_install())
+            self.assertFalse(install_method.is_editable_install())
 
 
 class InstallMethodDetectionTest(unittest.TestCase):
-    """Tests for UpdateCommand._detect_install_method across real-world sys.prefix values."""
+    """Tests for detect_install_method across real-world sys.prefix values."""
 
     def _detect(self, prefix: str, uv_on_path: bool = True) -> str:
         """Detect the install method for a sys.prefix, with the editable check ruled out."""
         with (
-            patch.object(UpdateCommand, "_is_editable_install", return_value=False),
+            patch("poly.utils.install_method.is_editable_install", return_value=False),
             patch("sys.prefix", prefix),
             patch("shutil.which", return_value="/usr/local/bin/uv" if uv_on_path else None),
         ):
-            return UpdateCommand._detect_install_method()
+            return install_method.detect_install_method()
 
     def test_editable_checkout_wins_over_prefix(self):
         """An editable install is reported as such even from a uv cache prefix."""
         with (
-            patch.object(UpdateCommand, "_is_editable_install", return_value=True),
+            patch("poly.utils.install_method.is_editable_install", return_value=True),
             patch("sys.prefix", "/Users/x/.cache/uv/archive-v0/QkiymbOgtpuIQfwx"),
         ):
-            self.assertEqual(UpdateCommand._detect_install_method(), "editable")
+            self.assertEqual(install_method.detect_install_method(), "editable")
 
     def test_uvx_archive_cache_is_ephemeral(self):
         """'uvx polyai-adk' runs from the versioned archive cache."""
@@ -5902,7 +6025,7 @@ class RefuseIfNotUpgradableTest(unittest.TestCase):
 
     def setUp(self):
         """Simulate a pip install on Windows, with the call extra installed."""
-        self.method = self._patch_update("_detect_install_method", return_value="pip")
+        self.method = self._patch("poly.cli_commands.update.detect_install_method", return_value="pip")
         self._patch_update("_package_spec", return_value="polyai-adk[call]")
         self._patch("sys.platform", new="win32")
         self._patch("sys.executable", new=self.WINDOWS_PYTHON)
@@ -6287,11 +6410,10 @@ class PerformUpdateFailureTest(unittest.TestCase):
 
         Off Windows, where poly update refuses before running the installer.
         """
-        for name, return_value in (
-            ("_detect_install_method", "uv-tool"),
-            ("_package_spec", "polyai-adk[call]"),
+        for patcher in (
+            patch("poly.cli_commands.update.detect_install_method", return_value="uv-tool"),
+            patch.object(UpdateCommand, "_package_spec", return_value="polyai-adk[call]"),
         ):
-            patcher = patch.object(UpdateCommand, name, return_value=return_value)
             patcher.start()
             self.addCleanup(patcher.stop)
         patcher = patch("sys.platform", new="linux")
@@ -6524,12 +6646,12 @@ UVX_CACHE_PREFIX = "/Users/x/.cache/uv/archive-v0/QkiymbOgtpuIQfwx"
 
 
 class ToolInstallMethodTest(unittest.TestCase):
-    """Tests for UpdateCommand.tool_install_method, the startup check's install-type gate."""
+    """Tests for tool_install_method, the startup check's install-type gate."""
 
     def _method_for_prefix(self, prefix: str) -> str | None:
         """Detect the tool install method for a given sys.prefix."""
         with patch("sys.prefix", prefix):
-            return UpdateCommand.tool_install_method()
+            return install_method.tool_install_method()
 
     def test_uv_tool_prefix_is_uv_tool(self):
         """'uv tool install polyai-adk' places the venv under uv/tools."""
@@ -6577,7 +6699,7 @@ class ToolInstallMethodTest(unittest.TestCase):
             patch("importlib.metadata.distribution", side_effect=AssertionError("read metadata")),
             patch("shutil.which", side_effect=AssertionError("scanned PATH")),
         ):
-            self.assertEqual(UpdateCommand.tool_install_method(), "uv-tool")
+            self.assertEqual(install_method.tool_install_method(), "uv-tool")
 
 
 class _FakeStdout:
@@ -8753,3 +8875,138 @@ class LibraryCommandTest(unittest.TestCase):
 
         self.assertIn("PolyAI", auto_row)
         self.assertNotIn("PolyAI", soniox_row)
+
+
+class RunningCommandTest(unittest.TestCase):
+    """Tests for naming the running command in X-Poly-Command."""
+
+    def test_every_real_command_fits_the_accepted_shape(self):
+        """Every command and subcommand fits the shape the platform accepts."""
+        cli = AgentStudioCLI()
+        cli.register_commands()
+        commands = next(
+            a for a in cli._create_parser()._actions if isinstance(a, _SubParsersAction)
+        ).choices
+        self.assertIn("pull", commands)
+        for name, parser in commands.items():
+            subparsers = [a for a in parser._actions if isinstance(a, _SubParsersAction)]
+            for sub in [None, *(subparsers[0].choices if subparsers else [])]:
+                value = f"{name} {sub}" if sub else name
+                self.assertRegex(value, r"^[a-z][a-z_ -]{0,39}$")
+
+    def test_command_is_named_while_it_runs_and_cleared_after_a_failure(self):
+        """The command and subcommand are current during run, and cleared even if it raises."""
+        from poly.utils.request_context import current_command
+
+        seen = []
+
+        class Failing(BaseCommand):
+            command = "branch"
+
+            @classmethod
+            def run(cls, args):
+                seen.append(current_command())
+                raise ValueError("bad")
+
+        cli = AgentStudioCLI()
+        cli.commands = [Failing]
+        with self.assertRaises(ValueError):
+            cli._run_command(Namespace(command="branch", branch_subcommand="list"))
+
+        self.assertEqual(seen, ["branch list"])
+        self.assertIsNone(current_command())
+
+
+class CommandOutcomeTest(unittest.TestCase):
+    """Tests for how a command's end becomes outcome properties."""
+
+    def test_outcomes(self):
+        response = MagicMock(status_code=403)
+        cases = [
+            (None, {"outcome": "success"}),
+            (KeyboardInterrupt(), {"outcome": "interrupted"}),
+            (SystemExit(0), {"outcome": "success"}),
+            (SystemExit(2), {"outcome": "error", "error_type": "SystemExit", "exit_code": 2}),
+            (SystemExit("msg"), {"outcome": "error", "error_type": "SystemExit", "exit_code": 1}),
+            (ValueError("/secret/path"), {"outcome": "error", "error_type": "ValueError"}),
+            (
+                requests.HTTPError("denied", response=response),
+                {"outcome": "error", "error_type": "HTTPError", "http_status": 403},
+            ),
+        ]
+        for exc, expected in cases:
+            with self.subTest(exc=exc):
+                self.assertEqual(_command_outcome(exc), expected)
+
+
+class RunAndReportTest(unittest.TestCase):
+    """Tests for the one usage event each command sends, and the first-run notice."""
+
+    def setUp(self):
+        self.spawn = patch.object(usage_data, "_spawn_sender").start()
+        patch.object(usage_data, "detect_install_method", return_value="uv-tool").start()
+        patch.dict(os.environ, {"CI": ""}).start()
+        self.addCleanup(patch.stopall)
+
+    def _run(self, run=None, command="pull", **args):
+        runner = MagicMock()
+        runner.run.side_effect = run
+        _run(runner, Namespace(command=command, **args))
+
+    def _sent(self) -> list[dict]:
+        self.spawn.assert_called_once()
+        return json.loads(self.spawn.call_args.args[0])
+
+    def test_success_sends_one_event_in_the_background(self):
+        """One event with the outcome and base properties, handed to the detached sender."""
+        self._run(region="studio", branch_subcommand="list")
+
+        (event,) = self._sent()
+        self.assertEqual(event["event"], "cli_command_completed")
+        self.assertEqual(event["groups"], {"cluster": "plg-us-1-prod"})
+        props = event["properties"]
+        self.assertEqual(
+            {k: props[k] for k in ("command", "subcommand", "outcome", "install_method", "ci")},
+            {
+                "command": "pull",
+                "subcommand": "list",
+                "outcome": "success",
+                "install_method": "uv-tool",
+                "ci": False,
+            },
+        )
+        self.assertIsInstance(props["duration_ms"], int)
+        self.assertTrue(event["distinct_id"].startswith("anon:"))
+
+    def test_failure_is_reported_without_its_message_and_reraised(self):
+        with self.assertRaises(ValueError):
+            self._run(ValueError("boom"))
+
+        (event,) = self._sent()
+        self.assertEqual(event["properties"]["error_type"], "ValueError")
+        self.assertNotIn("boom", json.dumps(event))
+
+    def test_completion_sends_nothing(self):
+        """Shell rc files run ``poly completion`` on every new terminal; it isn't usage."""
+        self._run(command="completion")
+        self.spawn.assert_not_called()
+
+    def test_off_sends_nothing(self):
+        """Either opt-out variable or ``poly telemetry disable`` stops the event."""
+        for name in TELEMETRY_OPT_OUT_ENV_VARS:
+            with self.subTest(name), patch.dict(os.environ, {name: "1"}):
+                self._run()
+        usage_data.set_telemetry_enabled(False)
+        self._run()
+        self.spawn.assert_not_called()
+
+    def test_first_run_notice_goes_to_stderr_once_and_not_for_telemetry(self):
+        with open(usage_data.TELEMETRY_FILE_PATH, "w", encoding="utf-8") as f:
+            json.dump({}, f)
+        with patch("poly.output.console.err_console.print") as notice:
+            self._run(command="telemetry", telemetry_subcommand="status")
+            notice.assert_not_called()
+            self._run()
+            self._run()
+        notice.assert_called_once()
+        self.assertIn("poly telemetry disable", notice.call_args.args[0])

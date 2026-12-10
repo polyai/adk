@@ -58,7 +58,7 @@ It demonstrates the end-to-end developer workflow and shows how the ADK fits alo
 
     ---
 
-    Understand what a local project contains and how it maps to Agent Studio.
+    Understand what a local project contains and how it maps to Dialog Studio.
     [Read working locally](../development/working-locally.md)
 
 </div>

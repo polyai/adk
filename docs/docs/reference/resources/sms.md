@@ -11,7 +11,7 @@ SMS templates define reusable text messages that the agent can send during a con
 
 !!! note "Enterprise feature"
 
-    SMS templates require an enterprise Agent Studio account.
+    SMS templates require an enterprise Dialog Studio account.
 
 Templates support dynamic content through variables stored in conversation state.
 

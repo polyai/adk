@@ -21,7 +21,7 @@ Outbound campaigns must be turned on for the project; otherwise every subcommand
 
 With `--json`, every `"success": false` result carries a short `error`. Once the project is loaded, it also carries `campaign`.
 
-Agent Studio lets two campaigns share a name, and a pull renames the newer one `{name} (1)` until a push sends that name. Until then, the shared name matches both: name the campaign by its new name or its folder.
+Dialog Studio lets two campaigns share a name, and a pull renames the newer one `{name} (1)` until a push sends that name. Until then, the shared name matches both: name the campaign by its new name or its folder.
 
 `--state` values are read as JSON when they parse as JSON, so `attempts=2`, `booked=true` and `note=null` give a number, a boolean and `null`. Any other value, such as `plan=gold`, is kept as a string. `--contact` and `--sample-outputs` take a JSON file. `--run` and `--last-send` take the JSON the previous step printed.
 
@@ -224,9 +224,9 @@ poly campaign resume 'Appointment reminders'
 }
 ~~~
 
-!!! info "Set up campaigns once in Agent Studio"
+!!! info "Set up campaigns once in Dialog Studio"
 
-    Publishing or resuming needs the project's campaigns to have been set up, which only Agent Studio can do. If the platform says the project is not set up yet, publish or resume a campaign once in Agent Studio, then try again.
+    Publishing or resuming needs the project's campaigns to have been set up, which only Dialog Studio can do. If the platform says the project is not set up yet, publish or resume a campaign once in Dialog Studio, then try again.
 
 ## `poly campaign archive`
 

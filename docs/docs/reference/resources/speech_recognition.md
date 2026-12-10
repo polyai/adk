@@ -62,11 +62,11 @@ voice/speech_recognition/asr_settings.yaml
 
 They hold the voice channel's speech recognition model and turn-taking settings, and apply to the whole voice channel. Individual flow steps can override barge-in, ASR provider, VAD, and LLM settings for a single turn — see [ASR override](./flows.md#asr-override) and [barge-in](./flows.md#barge-in) in the flows reference.
 
-`asr_model` is optional: left out, the voice channel uses Auto, and removing it resets it on the next push. Give the model's `name`, as [`poly library asr`](../cli/library.md#poly-library-asr) lists it. `poly pull` writes the `provider` and `model` IDs Agent Studio stores, instead of a name, when there's no saved list for the region, the list doesn't have the model, or more than one model in the list has its name. The IDs keep working.
+`asr_model` is optional: left out, the voice channel uses Auto, and removing it resets it on the next push. Give the model's `name`, as [`poly library asr`](../cli/library.md#poly-library-asr) lists it. `poly pull` writes the `provider` and `model` IDs Dialog Studio stores, instead of a name, when there's no saved list for the region, the list doesn't have the model, or more than one model in the list has its name. The IDs keep working.
 
 `speech_end_delay_ms` is optional: left out, it uses the platform default, and removing it resets it on the next push.
 
-`barge_in` is always in the file, and can't be removed: set `enabled: false` to turn barge-in off. Older projects that set barge-in with Agent Studio's earlier ASR setting pull `enabled` from that setting, and the first change you push to `barge_in` stores the whole section.
+`barge_in` is always in the file, and can't be removed: set `enabled: false` to turn barge-in off. Older projects that set barge-in with Dialog Studio's earlier ASR setting pull `enabled` from that setting, and the first change you push to `barge_in` stores the whole section.
 
 ### Fields
 
@@ -91,7 +91,7 @@ barge_in:
 ~~~
 
 !!! note "Projects with a managed voice configuration"
-    If PolyAI manages your project's voice configuration, `speech_end_delay_ms` is overwritten at runtime. It's still pulled and pushed, but has no effect. You can check on your project's **Voice › Model** page in Agent Studio, which shows a **Best defaults** tag when the configuration is managed.
+    If PolyAI manages your project's voice configuration, `speech_end_delay_ms` is overwritten at runtime. It's still pulled and pushed, but has no effect. You can check on your project's **Voice › Model** page in Dialog Studio, which shows a **Best defaults** tag when the configuration is managed.
 
 ## Keyphrase boosting
 
@@ -195,7 +195,7 @@ corrections:
 - `barge_in.max_per_call` can't be negative.
 - Keys inside a section must be ones listed above, so a misspelt key is an error rather than being ignored.
 - Each keyphrase must be non-empty, with a `level` of `default`, `boosted`, or `maximum`.
-- Keyphrases must be unique once trimmed and lowercased — Agent Studio treats `Infusion Sets` and `infusion sets` as the same phrase, and rejects a project that keeps both.
+- Keyphrases must be unique once trimmed and lowercased — Dialog Studio treats `Infusion Sets` and `infusion sets` as the same phrase, and rejects a project that keeps both.
 - Each transcript correction needs a unique `name` and at least one regex rule, and every rule needs a `regular_expression`.
 - `replacement_type` must be one of `full`, `partial`, or `substring`.
 

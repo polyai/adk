@@ -20,6 +20,7 @@ from poly.constants import (
     DATA_CLIENT_ENVS,
     DATA_LIST_OPS,
     DATA_RATE_LIMIT_PER_MINUTE,
+    PACKAGE_NAME,
     REGION_NAMES,
 )
 from poly.handlers.interface import REGIONS
@@ -32,7 +33,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-PACKAGE_NAME = "polyai-adk"
 # The optional extra carrying the voice calling (`poly call`) dependencies.
 CALL_EXTRA_SPEC = f"{PACKAGE_NAME}[call]"
 PYPI_JSON_URL = f"https://pypi.org/pypi/{PACKAGE_NAME}/json"

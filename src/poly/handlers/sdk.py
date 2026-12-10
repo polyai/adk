@@ -16,13 +16,14 @@ from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, Optional
 
 from poly.utils import retrieve_api_key
-
-from .protobuf.commands_pb2 import Command, CommandBatch
+from poly.utils.request_context import source_headers
 
 if TYPE_CHECKING:
     import requests
 
     from poly.handlers.platform_api import PlatformAPIError
+
+    from .protobuf.commands_pb2 import Command
 
 logger = logging.getLogger(__name__)
 
@@ -109,7 +110,7 @@ class SourcererSDK:
                 "Content-Type": "application/json",
                 "X-API-KEY": retrieve_api_key(self.region),
                 "X-PolyAI-Correlation-Id": correlation_id,
-                "X-Poly-Source": "adk",
+                **source_headers(),
             }
             if self.email:
                 headers["X-PolyAI-Email"] = self.email
@@ -715,6 +716,8 @@ class SourcererSDK:
         """
         import requests
 
+        from .protobuf.commands_pb2 import CommandBatch
+
         if not self._command_queue:
             raise SourcererAPIError("No commands in queue to send")
 
@@ -760,7 +763,7 @@ class SourcererSDK:
             headers = {
                 "X-API-KEY": retrieve_api_key(self.region),
                 "X-PolyAI-Correlation-Id": correlation_id,
-                "X-Poly-Source": "adk",
+                **source_headers(),
                 "Content-Type": "application/octet-stream",
             }
             if self.email:

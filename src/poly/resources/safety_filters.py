@@ -6,18 +6,20 @@ Copyright PolyAI Limited
 import logging
 import os
 from dataclasses import dataclass
-from typing import ClassVar, Optional
-
-from google.protobuf.message import Message
+from typing import TYPE_CHECKING, ClassVar, Optional
 
 import poly.resources.resource_utils as utils
-from poly.handlers.protobuf.channels_pb2 import Channel_UpdateSafetyFilters, ChannelType
-from poly.handlers.protobuf.content_filter_settings_pb2 import (
-    AzureContentFilter,
-    AzureContentFilterCategory,
-    ContentFilterSettings_UpdateContentFilterSettings,
-)
 from poly.resources.resource import ResourceMapping, YamlResource, register_resource
+
+if TYPE_CHECKING:
+    from google.protobuf.message import Message
+
+    from poly.handlers.protobuf.channels_pb2 import Channel_UpdateSafetyFilters
+    from poly.handlers.protobuf.content_filter_settings_pb2 import (
+        AzureContentFilter,
+        AzureContentFilterCategory,
+        ContentFilterSettings_UpdateContentFilterSettings,
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -69,6 +71,8 @@ class SafetyFilterCategory:
         }
 
     def to_proto(self) -> AzureContentFilterCategory:
+        from poly.handlers.protobuf.content_filter_settings_pb2 import AzureContentFilterCategory
+
         return AzureContentFilterCategory(
             is_active=self.enabled,
             precision=self.precision,
@@ -94,6 +98,8 @@ def parse_safety_filter_config(sf_config: dict) -> dict:
 
 
 def _build_azure_config(categories: dict) -> AzureContentFilter:
+    from poly.handlers.protobuf.content_filter_settings_pb2 import AzureContentFilter
+
     return AzureContentFilter(
         violence=categories["violence"].to_proto(),
         hate=categories["hate"].to_proto(),
@@ -105,6 +111,10 @@ def _build_azure_config(categories: dict) -> AzureContentFilter:
 def _build_update_content_filter_proto(
     enabled: bool, filter_type: str, categories: dict
 ) -> ContentFilterSettings_UpdateContentFilterSettings:
+    from poly.handlers.protobuf.content_filter_settings_pb2 import (
+        ContentFilterSettings_UpdateContentFilterSettings,
+    )
+
     return ContentFilterSettings_UpdateContentFilterSettings(
         type=filter_type,
         azure_config=_build_azure_config(categories),
@@ -313,7 +323,7 @@ class GeneralSafetyFilters(_BaseSafetyFilters):
 class ChannelSafetyFilters(_BaseSafetyFilters):
     """Base class for channel-level safety filter settings. Subclass for voice/chat."""
 
-    channel_type: ClassVar[ChannelType] = ChannelType.VOICE
+    channel_type: ClassVar[str] = "VOICE"
     channel_subpath: ClassVar[str] = "voice"
 
     @property
@@ -333,6 +343,8 @@ class ChannelSafetyFilters(_BaseSafetyFilters):
 
     def build_update_proto(self) -> Channel_UpdateSafetyFilters:
         """Create a proto for updating the resource."""
+        from poly.handlers.protobuf.channels_pb2 import Channel_UpdateSafetyFilters
+
         return Channel_UpdateSafetyFilters(
             channel_type=self.channel_type,
             safety_filters=_build_update_content_filter_proto(
@@ -362,7 +374,7 @@ class ChannelSafetyFilters(_BaseSafetyFilters):
 class VoiceSafetyFilters(ChannelSafetyFilters):
     """Voice channel safety filter settings."""
 
-    channel_type: ClassVar[ChannelType] = ChannelType.VOICE
+    channel_type: ClassVar[str] = "VOICE"
     channel_subpath: ClassVar[str] = "voice"
 
     @classmethod
@@ -393,7 +405,7 @@ class VoiceSafetyFilters(ChannelSafetyFilters):
 class ChatSafetyFilters(ChannelSafetyFilters):
     """Chat (web chat) channel safety filter settings."""
 
-    channel_type: ClassVar[ChannelType] = ChannelType.WEB_CHAT
+    channel_type: ClassVar[str] = "WEB_CHAT"
     channel_subpath: ClassVar[str] = "chat"
 
     @classmethod

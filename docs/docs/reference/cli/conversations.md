@@ -28,7 +28,7 @@ poly conversations list --limit 20 --offset 10
 poly conversations list --json
 ~~~
 
-The default table view shows conversation ID (rendered as a clickable Agent Studio link), start time, duration, caller number, channel, variant (when present), handoff status, and a short summary heading.
+The default table view shows conversation ID (rendered as a clickable Dialog Studio link), start time, duration, caller number, channel, variant (when present), handoff status, and a short summary heading.
 
 | Flag | Description |
 |---|---|
@@ -60,7 +60,7 @@ poly conversations search --filter conversation_id in id1,id2 --field call_summa
 poly conversations search --sort duration:desc --limit 5 --json
 ~~~
 
-The table shows conversation ID (as an Agent Studio link), start time, duration, then one column per `--field`. Free-text metric fields such as `call_summary`, `email_subject` and the `poly_score_*_summary` reasoning are PII: without PII read permission on the API key the search still succeeds, but those columns come back empty and the CLI says why.
+The table shows conversation ID (as a Dialog Studio link), start time, duration, then one column per `--field`. Free-text metric fields such as `call_summary`, `email_subject` and the `poly_score_*_summary` reasoning are PII: without PII read permission on the API key the search still succeeds, but those columns come back empty and the CLI says why.
 
 | Flag | Description |
 |---|---|

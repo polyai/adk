@@ -52,7 +52,7 @@ poly chat --conv-id <conversation_id> -m 'Follow-up message'
 
 #### Pushing before chatting
 
-Use `--push` to push the local project to Agent Studio before starting the chat session. This ensures local changes are live before testing without requiring a separate `poly push` step:
+Use `--push` to push the local project to Dialog Studio before starting the chat session. This ensures local changes are live before testing without requiring a separate `poly push` step:
 
 ~~~bash
 poly chat --push
