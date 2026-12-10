@@ -6364,10 +6364,14 @@ class UpgradeCommandTest(unittest.TestCase):
         self.assertEqual(command, ["uv", "tool", "upgrade", "polyai-adk"])
 
     def test_uv_tool_pinned_reinstalls_with_force(self):
-        """'uv tool upgrade' never moves backwards, so a pinned spec reinstalls instead."""
+        """'uv tool upgrade' never moves backwards, so a pinned spec reinstalls instead,
+        on the Python version running now."""
         command = UpdateCommand._upgrade_command("uv-tool", "0.52.0")
 
-        self.assertEqual(command, ["uv", "tool", "install", "--force", "polyai-adk==0.52.0"])
+        version = f"{sys.version_info.major}.{sys.version_info.minor}"
+        self.assertEqual(
+            command, ["uv", "tool", "install", "--force", "polyai-adk==0.52.0", "--python", version]
+        )
 
     def test_pipx_latest_upgrades_in_place(self):
         """Without a target version, a pipx install is upgraded to the latest."""
@@ -6453,7 +6457,10 @@ class UpgradeCommandWithCallExtraTest(unittest.TestCase):
         """A forced reinstall replaces uv's record of the extras, so the spec must carry it."""
         command = UpdateCommand._upgrade_command("uv-tool", "0.52.0")
 
-        self.assertEqual(command, ["uv", "tool", "install", "--force", "polyai-adk[call]==0.52.0"])
+        version = f"{sys.version_info.major}.{sys.version_info.minor}"
+        self.assertEqual(
+            command, ["uv", "tool", "install", "--force", "polyai-adk[call]==0.52.0", "--python", version]
+        )
 
     def test_pipx_latest_upgrades_by_tool_name(self):
         """'pipx upgrade' takes the tool name and reapplies the recorded extras itself."""

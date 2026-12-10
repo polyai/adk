@@ -336,7 +336,12 @@ class UpdateCommand(BaseCommand):
         # rule out downgrades.
         spec = f"{package_spec}=={target_version}"
         return {
-            "uv-tool": ["uv", "tool", "install", "--force", spec],
+            # uv would otherwise pick its default interpreter, which may be older than
+            # the ADK needs, so keep the Python version running now.
+            "uv-tool": [
+                *("uv", "tool", "install", "--force", spec),
+                *("--python", f"{sys.version_info.major}.{sys.version_info.minor}"),
+            ],
             "pipx": ["pipx", "install", "--force", spec],
             "uv-pip": ["uv", "pip", "install", "--python", sys.executable, spec],
             "pip": [sys.executable, "-m", "pip", "install", spec],

@@ -17,11 +17,15 @@ from typing import Optional
 from poly.cli_commands.base import PROJECT_SYNC_GROUP, BaseCommand, Parents
 from poly.cli_commands.shared import CALL_EXTRA_SPEC, load_project
 
+# uv picks its default interpreter, which may be older than the ADK needs, so the
+# uv commands pin the Python version running now.
+_PYTHON_VERSION = f"{sys.version_info.major}.{sys.version_info.minor}"
+
 # How to add the call extra, keyed by detect_install_method.
 _CALL_EXTRA_INSTALL_COMMANDS = {
     "editable": 'uv pip install -e ".[call]"',
-    "ephemeral": f'uvx --from "{CALL_EXTRA_SPEC}" poly call',
-    "uv-tool": f'uv tool install "{CALL_EXTRA_SPEC}"',
+    "ephemeral": f'uvx --python {_PYTHON_VERSION} --from "{CALL_EXTRA_SPEC}" poly call',
+    "uv-tool": f'uv tool install "{CALL_EXTRA_SPEC}" --python {_PYTHON_VERSION}',
     "pipx": f'pipx install --force "{CALL_EXTRA_SPEC}"',
     "uv-pip": f'uv pip install "{CALL_EXTRA_SPEC}"',
     "pip": f'pip install "{CALL_EXTRA_SPEC}"',
