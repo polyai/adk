@@ -309,8 +309,10 @@ class Library:
         try:
             data = json.loads(read_locked(library_path).decode("utf-8"))
             last_refreshed = datetime.fromisoformat(data.get("last_refreshed"))
-            if tts_last_refreshed is not None:
-                last_refreshed = max(last_refreshed, tts_last_refreshed)
+            if account_id is not None:
+                # The library is as old as its older file, and missing voices make it stale.
+                voices_refreshed = tts_last_refreshed or datetime.min.replace(tzinfo=timezone.utc)
+                last_refreshed = min(last_refreshed, voices_refreshed)
             return cls(
                 last_refreshed=last_refreshed,
                 region=region,

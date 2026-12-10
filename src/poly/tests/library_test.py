@@ -213,6 +213,27 @@ class LibraryStalenessTest(unittest.TestCase):
         """A library built just now isn't stale."""
         self.assertFalse(make_library().is_stale)
 
+    def test_missing_voices_file_is_stale(self):
+        """A fresh region file with no voices file for the account loads as stale."""
+        make_library().save_library()
+
+        self.assertTrue(Library.load_library_from_file("us-1", account_id="acct").is_stale)
+
+    def test_old_voices_beside_fresh_models_are_stale(self):
+        """Refreshing only the model lists doesn't make the account's old voices fresh."""
+        old = Library.build_library("us-1", [], [], [], account_id="acct")
+        old.last_refreshed = datetime.now(UTC) - REFRESH_INTERVAL - timedelta(minutes=1)
+        old.save_library()
+        make_library().save_library()
+
+        self.assertTrue(Library.load_library_from_file("us-1", account_id="acct").is_stale)
+
+    def test_fresh_voices_and_models_are_fresh(self):
+        """A library whose region and voices files are both new isn't stale."""
+        Library.build_library("us-1", [], [], [], account_id="acct").save_library()
+
+        self.assertFalse(Library.load_library_from_file("us-1", account_id="acct").is_stale)
+
 
 class RefreshLibraryTest(unittest.TestCase):
     """Tests for Library.load_library_from_api, which fetches both lists and saves them."""
