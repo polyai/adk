@@ -1,4 +1,4 @@
-"""Handling and managing Agent Studio Translations
+"""Handling and managing Dialog Studio Translations
 
 Copyright PolyAI Limited
 """
@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 @register_resource("translations")
 @dataclass
 class Translation(MultiResourceYamlResource):
-    """Dataclass representing an Agent Studio Translation"""
+    """Dataclass representing an Dialog Studio Translation"""
 
     translations: dict[str, str]
     top_level_name: ClassVar[str] = "translations"

@@ -22,7 +22,7 @@ from poly.project import AgentStudioProject
 
 
 class ProjectCommand(BaseCommand):
-    """Manage Agent Studio projects (list, create, delete, duplicate)."""
+    """Manage Dialog Studio projects (list, create, delete, duplicate)."""
 
     command = "project"
 
@@ -35,9 +35,9 @@ class ProjectCommand(BaseCommand):
         project_parser = subparsers.add_parser(
             "project",
             parents=[],
-            help="Manage Agent Studio projects.",
+            help="Manage Dialog Studio projects.",
             description=(
-                "Manage Agent Studio projects.\n\n"
+                "Manage Dialog Studio projects.\n\n"
                 "Examples:\n"
                 "  poly project list\n"
                 "  poly project create\n"
@@ -52,9 +52,9 @@ class ProjectCommand(BaseCommand):
         project_list_parser = project_subparsers.add_parser(
             "list",
             parents=[parents.verbose, parents.json, parents.debug],
-            help="List Agent Studio projects in an account.",
+            help="List Dialog Studio projects in an account.",
             description=(
-                "List Agent Studio projects in an account.\n\n"
+                "List Dialog Studio projects in an account.\n\n"
                 "Examples:\n"
                 "  poly project list\n"
                 "  poly project list --region us --account_id my-account\n"
@@ -65,21 +65,21 @@ class ProjectCommand(BaseCommand):
             "--region",
             type=region_type,
             choices=REGION_CHOICES,
-            help="Region for the Agent Studio project.",
+            help="Region for the Dialog Studio project.",
         )
         project_list_parser.add_argument(
             "--account_id",
             type=str,
-            help="Account ID for the Agent Studio project.",
+            help="Account ID for the Dialog Studio project.",
         )
 
         # PROJECT CREATE
         project_create_parser = project_subparsers.add_parser(
             "create",
             parents=[parents.verbose, parents.json, parents.debug],
-            help="Create a new Agent Studio project under an account.",
+            help="Create a new Dialog Studio project under an account.",
             description=(
-                "Create a new Agent Studio project under an interactively selected account.\n\n"
+                "Create a new Dialog Studio project under an interactively selected account.\n\n"
                 "Examples:\n"
                 "  poly project create\n"
                 "  poly project create --region us --account_id my-account --name my-project\n"
@@ -96,12 +96,12 @@ class ProjectCommand(BaseCommand):
             "--region",
             type=region_type,
             choices=REGION_CHOICES,
-            help="Region for the Agent Studio project.",
+            help="Region for the Dialog Studio project.",
         )
         project_create_parser.add_argument(
             "--account_id",
             type=str,
-            help="Account ID for the Agent Studio project.",
+            help="Account ID for the Dialog Studio project.",
         )
         project_create_parser.add_argument(
             "--name",
@@ -133,9 +133,9 @@ class ProjectCommand(BaseCommand):
         project_delete_parser = project_subparsers.add_parser(
             "delete",
             parents=[parents.verbose, parents.json, parents.debug],
-            help="Delete an Agent Studio project.",
+            help="Delete an Dialog Studio project.",
             description=(
-                "Delete an Agent Studio project.\n\n"
+                "Delete an Dialog Studio project.\n\n"
                 "Examples:\n"
                 "  poly project delete\n"
                 "  poly project delete --region us --account_id my-account"
@@ -147,12 +147,12 @@ class ProjectCommand(BaseCommand):
             "--region",
             type=region_type,
             choices=REGION_CHOICES,
-            help="Region for the Agent Studio project.",
+            help="Region for the Dialog Studio project.",
         )
         project_delete_parser.add_argument(
             "--account_id",
             type=str,
-            help="Account ID for the Agent Studio project.",
+            help="Account ID for the Dialog Studio project.",
         )
         project_delete_parser.add_argument(
             "--project_id",
@@ -171,9 +171,9 @@ class ProjectCommand(BaseCommand):
         project_duplicate_parser = project_subparsers.add_parser(
             "duplicate",
             parents=[parents.verbose, parents.json, parents.debug],
-            help="Duplicate an Agent Studio project.",
+            help="Duplicate an Dialog Studio project.",
             description=(
-                "Duplicate an Agent Studio project.\n\n"
+                "Duplicate an Dialog Studio project.\n\n"
                 "Examples:\n"
                 "  poly project duplicate\n"
                 "  poly project duplicate --region us --account_id my-account"
@@ -185,12 +185,12 @@ class ProjectCommand(BaseCommand):
             "--region",
             type=region_type,
             choices=REGION_CHOICES,
-            help="Region for the Agent Studio project.",
+            help="Region for the Dialog Studio project.",
         )
         project_duplicate_parser.add_argument(
             "--account_id",
             type=str,
-            help="Account ID for the Agent Studio project.",
+            help="Account ID for the Dialog Studio project.",
         )
         project_duplicate_parser.add_argument(
             "--project_id",
@@ -262,7 +262,7 @@ class ProjectCommand(BaseCommand):
         voice_id: str = None,
         output_json: bool = False,
     ) -> None:
-        """Create a new Agent Studio project under an interactively selected account."""
+        """Create a new Dialog Studio project under an interactively selected account."""
         import questionary
 
         from poly.output.console import console, error, info, success, warning
@@ -415,7 +415,7 @@ class ProjectCommand(BaseCommand):
         account_id: str = None,
         output_json: bool = False,
     ) -> None:
-        """List Agent Studio projects in an account."""
+        """List Dialog Studio projects in an account."""
         import questionary
 
         from poly.output.console import console, error, info, print_agents, warning
@@ -523,7 +523,7 @@ class ProjectCommand(BaseCommand):
         force: bool = False,
         output_json: bool = False,
     ) -> None:
-        """Delete an Agent Studio project."""
+        """Delete an Dialog Studio project."""
         import questionary
 
         from poly.output.console import console, error, info, success, warning
@@ -676,7 +676,7 @@ class ProjectCommand(BaseCommand):
         new_project_id: str = None,
         output_json: bool = False,
     ) -> None:
-        """Duplicate an Agent Studio project."""
+        """Duplicate an Dialog Studio project."""
         import questionary
 
         from poly.output.console import console, error, info, success, warning
@@ -847,7 +847,7 @@ class ProjectCommand(BaseCommand):
             if deployment_mode_error:
                 warning(
                     f"Could not copy the deployment mode to {new_id}: {deployment_mode_error}\n"
-                    "Set it in Agent Studio."
+                    "Set it in Dialog Studio."
                 )
 
     @staticmethod
@@ -880,7 +880,7 @@ class ProjectCommand(BaseCommand):
 
 
 class InitCommand(BaseCommand):
-    """Initialize a new Agent Studio project."""
+    """Initialize a new Dialog Studio project."""
 
     command = "init"
 
@@ -892,8 +892,8 @@ class InitCommand(BaseCommand):
         init_parser = subparsers.add_parser(
             "init",
             parents=[parents.verbose, parents.json, parents.debug],
-            help="Initialize a new Agent Studio project.",
-            description="Initialize a new Agent Studio project.\n\nExamples:\n  poly init --region eu --account_id 123 --project_id my_project\n  poly init  # (interactive selection)",
+            help="Initialize a new Dialog Studio project.",
+            description="Initialize a new Dialog Studio project.\n\nExamples:\n  poly init --region eu --account_id 123 --project_id my_project\n  poly init  # (interactive selection)",
             formatter_class=RawTextHelpFormatter,
         )
         init_parser.add_argument(
@@ -906,17 +906,17 @@ class InitCommand(BaseCommand):
             "--region",
             type=region_type,
             choices=REGION_CHOICES,
-            help="Region for the Agent Studio project.",
+            help="Region for the Dialog Studio project.",
         )
         init_parser.add_argument(
             "--account_id",
             type=str,
-            help="Account ID for the Agent Studio project.",
+            help="Account ID for the Dialog Studio project.",
         )
         init_parser.add_argument(
             "--project_id",
             type=str,
-            help="Project ID for the Agent Studio project.",
+            help="Project ID for the Dialog Studio project.",
         )
         init_parser.add_argument(
             "--format", action="store_true", help="Format resources after init."
@@ -961,7 +961,7 @@ class InitCommand(BaseCommand):
         output_json: bool = False,
         output_json_projection: bool = False,
     ) -> None:
-        """Initialize a new Agent Studio project."""
+        """Initialize a new Dialog Studio project."""
         import questionary
 
         from poly.output.console import console, error, info, success, warning
@@ -1152,7 +1152,7 @@ class InitCommand(BaseCommand):
 
 
 class StudioCommand(BaseCommand):
-    """Open the current project in Agent Studio (web)."""
+    """Open the current project in Dialog Studio (web)."""
 
     command = "studio"
 
@@ -1164,9 +1164,9 @@ class StudioCommand(BaseCommand):
         studio_parser = subparsers.add_parser(
             "studio",
             parents=[parents.verbose, parents.json],
-            help="Open the current project in Agent Studio (web).",
+            help="Open the current project in Dialog Studio (web).",
             description=(
-                "Open the project in the Agent Studio web application using the default browser."
+                "Open the project in the Dialog Studio web application using the default browser."
             ),
             formatter_class=RawTextHelpFormatter,
         )
@@ -1184,7 +1184,7 @@ class StudioCommand(BaseCommand):
 
     @classmethod
     def open_agent_studio(cls, base_path: str = "", output_json: bool = False) -> None:
-        """Open the current project in the Agent Studio web UI."""
+        """Open the current project in the Dialog Studio web UI."""
         import webbrowser
 
         from poly.output.console import info

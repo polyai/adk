@@ -47,7 +47,7 @@ from poly.utils.env_profile import (
 
 DEFAULT_KEY_NAME = "cli-generated-key"
 # Key types, and the API groups each asks the platform for. None leaves `api_groups` out of
-# the request, which gives a key for every API ("All APIs" in Agent Studio).
+# the request, which gives a key for every API ("All APIs" in Dialog Studio).
 KEY_TYPE_API_GROUPS: dict[str, list[str] | None] = {"agent": None, "model": ["models"]}
 KEY_TYPE_STUDIO_LABELS = {"agent": "All APIs", "model": "Model API"}
 DEFAULT_KEY_TYPE = "agent"
@@ -621,9 +621,9 @@ class ApiKeyCommand(BaseCommand):
             default=None,
             help=(
                 f"Kind of key. Defaults to '{DEFAULT_KEY_TYPE}'. 'agent' can call every API,"
-                " including what the ADK needs ('All APIs' in Agent Studio), and is exported"
+                " including what the ADK needs ('All APIs' in Dialog Studio), and is exported"
                 " as POLY_API_KEY. 'model' can call only the Models / realtime API ('Model"
-                " API' in Agent Studio) and is exported as POLY_MODEL_API_KEY instead, never"
+                " API' in Dialog Studio) and is exported as POLY_MODEL_API_KEY instead, never"
                 " replacing POLY_API_KEY or the ADK credential. Each type is reused and"
                 " replaced on its own, and a model key gets its own default name."
             ),

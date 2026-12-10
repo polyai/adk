@@ -147,7 +147,7 @@ CAMPAIGN_TRIGGER_CODE = "def map_contacts(contacts, outbound_campaign):\n    ret
 
 
 def campaign_function(name: str, code: str = "", description: str = "") -> dict:
-    """Return a campaign node's function as Agent Studio's projection holds it."""
+    """Return a campaign node's function as Dialog Studio's projection holds it."""
     return {
         "name": name,
         "description": description,
@@ -168,7 +168,7 @@ def campaign_entity(
     settings: Optional[dict] = None,
     **fields,
 ) -> dict:
-    """Return an outbound campaign as Agent Studio's projection holds it.
+    """Return an outbound campaign as Dialog Studio's projection holds it.
 
     By default it has a trigger routing to a call, which routes to an end node. `fields` are
     set on the campaign as they are.
