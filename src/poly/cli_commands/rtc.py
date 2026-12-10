@@ -159,9 +159,9 @@ class RTCCommand(BaseCommand):
         rtc_pull_parser = rtc_subparsers.add_parser(
             "pull",
             parents=[parents.path, parents.json, parents.verbose, parents.debug],
-            help="Pull RTC from Agent Studio and write to local files.",
+            help="Pull RTC from Dialog Studio and write to local files.",
             description=(
-                "Pull Real-Time Configuration from Agent Studio and write to local files.\n\n"
+                "Pull Real-Time Configuration from Dialog Studio and write to local files.\n\n"
                 "Examples:\n"
                 "  poly rtc pull\n"
                 "  poly rtc pull --env draft\n"
@@ -192,9 +192,9 @@ class RTCCommand(BaseCommand):
         rtc_push_parser = rtc_subparsers.add_parser(
             "push",
             parents=[parents.path, parents.json, parents.verbose, parents.debug],
-            help="Push RTC from local files to Agent Studio.",
+            help="Push RTC from local files to Dialog Studio.",
             description=(
-                "Push Real-Time Configuration from local files to Agent Studio.\n\n"
+                "Push Real-Time Configuration from local files to Dialog Studio.\n\n"
                 "Examples:\n"
                 "  poly rtc push --env draft\n"
                 "  poly rtc push --env draft --schema\n"
@@ -273,7 +273,7 @@ class RTCCommand(BaseCommand):
             parents=[parents.path, parents.json, parents.verbose, parents.debug],
             help="Show differences between local and remote RTC config.",
             description=(
-                "Compare local RTC files against the remote Agent Studio config.\n\n"
+                "Compare local RTC files against the remote Dialog Studio config.\n\n"
                 "Examples:\n"
                 "  poly rtc diff --env draft\n"
                 "  poly rtc diff --env all\n"
@@ -397,7 +397,7 @@ class RTCCommand(BaseCommand):
         schema_only: bool = False,
         data_only: bool = False,
     ) -> dict:
-        """Pull RTC from Agent Studio and write to local files.
+        """Pull RTC from Dialog Studio and write to local files.
 
         Returns:
             dict: Result with success status and files_written list.
@@ -435,7 +435,7 @@ class RTCCommand(BaseCommand):
         data_only: bool = False,
         skip_validation: bool = False,
     ) -> Optional[dict]:
-        """Push RTC from local files to Agent Studio.
+        """Push RTC from local files to Dialog Studio.
 
         Returns:
             dict with success status, or None if the user cancelled interactively.

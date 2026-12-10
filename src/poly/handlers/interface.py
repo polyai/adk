@@ -1,4 +1,4 @@
-"""API Handler Interface for Agent Studio
+"""API Handler Interface for Dialog Studio
 
 Copyright PolyAI Limited"""
 
@@ -49,7 +49,7 @@ REGIONS = [
 
 
 class AgentStudioInterface:
-    """Interface for the Agent Studio API"""
+    """Interface for the Dialog Studio API"""
 
     region: Optional[str] = None
     account_id: Optional[str] = None

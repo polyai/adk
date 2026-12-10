@@ -4277,7 +4277,7 @@ class DuplicateProjectDeploymentModeTest(unittest.TestCase):
         warning_message = mock_warning.call_args[0][0]
         self.assertIn(self.DUPLICATE_ID, warning_message)
         self.assertIn("Forbidden", warning_message)
-        self.assertIn("Agent Studio", warning_message)
+        self.assertIn("Dialog Studio", warning_message)
 
     @patch("poly.output.console.warning")
     def test_successful_copy_prints_no_warning(self, mock_warning):
@@ -7639,7 +7639,7 @@ class CampaignCommandTest(unittest.TestCase):
             412,
             "CAMPAIGNS_KEY_MISSING",
             f"[command 1: outboundCampaignResume ({self.CAMPAIGN_ID})] This project isn’t set "
-            "up to run campaigns yet. Publish or resume a campaign once in Agent Studio, then "
+            "up to run campaigns yet. Publish or resume a campaign once in Dialog Studio, then "
             "try again",
         )
 
@@ -7648,7 +7648,7 @@ class CampaignCommandTest(unittest.TestCase):
 
         error = self._output()["error"]
         self.assertIn(f"Could not resume campaign '{self.CAMPAIGN}'", error)
-        self.assertEqual(error.count("in Agent Studio"), 1)
+        self.assertEqual(error.count("in Dialog Studio"), 1)
         self.assertEqual(error.count("set up to run campaigns"), 1)
         self.assertNotIn(self.CAMPAIGN_ID, error)
 
@@ -7724,7 +7724,7 @@ class CampaignCommandTest(unittest.TestCase):
         campaigns[namesake.resource_id] = namesake
 
     def test_campaigns_sharing_a_name_in_agent_studio_are_listed_by_folder(self):
-        """A name two campaigns share in Agent Studio is refused with the folders to use."""
+        """A name two campaigns share in Dialog Studio is refused with the folders to use."""
         self._add_namesake()
 
         with self.assertRaises(SystemExit):
@@ -8855,7 +8855,7 @@ class LibraryCommandTest(unittest.TestCase):
         self.assertNotIn("PolyAI", rows[-1])
 
     def test_asr_table_tags_polyai_models(self):
-        """The table tags ASR models that Agent Studio counts as PolyAI's."""
+        """The table tags ASR models that Dialog Studio counts as PolyAI's."""
         with console.capture() as capture:
             LibraryCommand.list_asr_models(TEST_DIR, None)
         output = capture.get()

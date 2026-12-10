@@ -1,4 +1,4 @@
-"""Handling and managing an Agent Studio Handoff
+"""Handling and managing a Dialog Studio Handoff
 
 Copyright PolyAI Limited
 """
