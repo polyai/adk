@@ -143,31 +143,17 @@ class PlatformAPIHandler:
         "studio": "https://api.studio.poly.ai",
     }
 
-    jupiter_region_to_base_url = {
-        "euw-1": "https://jupiter-api.euw-1.platform.polyai.app",
-        "uk-1": "https://jupiter-api.uk-1.platform.polyai.app",
-        "us-1": "https://jupiter-api.us-1.platform.polyai.app",
-        "dev": "https://jupiter-api.dev.polyai.app",
-        "staging": "https://jupiter-api.staging.polyai.app",
-        "studio": "https://jupiter-api.plg-us-1-prod.polyai.app",
-    }
-
     @staticmethod
-    def get_base_url(region: str, use_jupiter_api: bool = False) -> str:
+    def get_base_url(region: str) -> str:
         """Get the base URL for the Platform API based on the region.
 
         Args:
             region (str): The region name
-            use_jupiter_api (bool): Whether to use the Jupiter API
         Returns:
             str: The base URL for the Platform API
         """
-        if use_jupiter_api:
-            if base_url := PlatformAPIHandler.jupiter_region_to_base_url.get(region):
-                return base_url
-        else:
-            if base_url := PlatformAPIHandler.region_to_base_url.get(region):
-                return base_url
+        if base_url := PlatformAPIHandler.region_to_base_url.get(region):
+            return base_url
         raise ValueError(f"Unknown region: {region}")
 
     @staticmethod
@@ -271,7 +257,6 @@ class PlatformAPIHandler:
         headers: ty.Optional[dict] = None,
         files: ty.Optional[dict] = None,
         response_format: str = "json",
-        use_jupiter_api: bool = False,
         timeout: ty.Optional[ty.Union[float, tuple[float, float]]] = None,
         sensitive: bool = False,
     ) -> dict:
@@ -289,7 +274,6 @@ class PlatformAPIHandler:
                 the multipart boundary automatically.
             response_format (str): How to parse the response. "json" (default)
                 or "yaml".
-            use_jupiter_api (bool): Whether to use the Jupiter API.
             timeout (float | tuple[float, float] | None): Seconds to wait for the server to
                 connect and to send data, or a (connect, read) pair. None waits forever.
             sensitive (bool): Suppress payload logs and redact errors for secrets.
@@ -299,7 +283,7 @@ class PlatformAPIHandler:
         """
         import requests
 
-        url = PlatformAPIHandler.get_base_url(region, use_jupiter_api) + endpoint
+        url = PlatformAPIHandler.get_base_url(region) + endpoint
         correlation_id = f"adk-{uuid.uuid4()}"
 
         if headers is None:
@@ -1254,7 +1238,6 @@ class PlatformAPIHandler:
             "/jupiter/v1/authorise",
             "GET",
             headers=PlatformAPIHandler._jwt_headers(jwt_token),
-            use_jupiter_api=True,
         )
 
     @staticmethod
@@ -1273,7 +1256,6 @@ class PlatformAPIHandler:
             "/jupiter/v2/pats",
             "GET",
             headers=PlatformAPIHandler._jwt_headers(jwt_token),
-            use_jupiter_api=True,
         )
 
     @staticmethod
@@ -1294,7 +1276,6 @@ class PlatformAPIHandler:
             "POST",
             data={"name": name},
             headers=PlatformAPIHandler._jwt_headers(jwt_token),
-            use_jupiter_api=True,
         )
         return response.get("key")
 
@@ -1318,7 +1299,6 @@ class PlatformAPIHandler:
             "/jupiter/v2/accounts",
             "GET",
             headers=PlatformAPIHandler._jwt_headers(jwt_token, source=source),
-            use_jupiter_api=True,
         )
 
     @staticmethod
@@ -1358,7 +1338,6 @@ class PlatformAPIHandler:
             "POST",
             data=body,
             headers=PlatformAPIHandler._jwt_headers(jwt_token, source=source),
-            use_jupiter_api=True,
         )
 
     @staticmethod
@@ -1383,7 +1362,6 @@ class PlatformAPIHandler:
             f"/jupiter/v2/accounts/{account_id}/api-keys",
             "GET",
             headers=PlatformAPIHandler._jwt_headers(jwt_token, source=source),
-            use_jupiter_api=True,
         )
 
     @staticmethod

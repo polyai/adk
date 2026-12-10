@@ -34,7 +34,6 @@ class JwtAuthedAccountAndKeyCalls(unittest.TestCase):
         self.assertEqual(args[2], "GET")
         self.assertEqual(kwargs["headers"]["Authorization"], "Bearer jwt-token")
         self.assertEqual(kwargs["headers"]["X-Poly-Source"], "adk")
-        self.assertTrue(kwargs["use_jupiter_api"])
 
     @patch("poly.handlers.platform_api.PlatformAPIHandler.make_request")
     def test_get_accounts_internal_hits_expected_url(self, mock_make_request):
@@ -49,7 +48,6 @@ class JwtAuthedAccountAndKeyCalls(unittest.TestCase):
         self.assertEqual(args[2], "GET")
         self.assertEqual(kwargs["headers"]["Authorization"], "Bearer jwt-token")
         self.assertEqual(kwargs["headers"]["X-Poly-Source"], "adk")
-        self.assertTrue(kwargs["use_jupiter_api"])
         self.assertEqual(result, [{"id": "acc-1"}])
 
     @patch("poly.handlers.platform_api.PlatformAPIHandler.make_request")
@@ -75,7 +73,6 @@ class JwtAuthedAccountAndKeyCalls(unittest.TestCase):
         self.assertEqual(args[2], "POST")
         self.assertEqual(kwargs["data"], {"name": "cli-generated-key"})
         self.assertEqual(kwargs["headers"]["Authorization"], "Bearer jwt-token")
-        self.assertTrue(kwargs["use_jupiter_api"])
         self.assertEqual(result, {"key": "sk-new", "name": ""})
 
     @patch("poly.handlers.platform_api.PlatformAPIHandler.make_request")
@@ -119,7 +116,6 @@ class JwtAuthedAccountAndKeyCalls(unittest.TestCase):
         self.assertEqual(args[1:], ("/jupiter/v2/accounts/acc-1/api-keys", "GET"))
         self.assertEqual(kwargs["headers"]["Authorization"], "Bearer jwt-token")
         self.assertEqual(kwargs["headers"]["X-Poly-Source"], "apikey")
-        self.assertTrue(kwargs["use_jupiter_api"])
         self.assertEqual(result, [{"key_prefix": "sk-a", "key_suffix": "7890"}])
 
     @patch("poly.handlers.platform_api.PlatformAPIHandler.make_request")
@@ -149,28 +145,10 @@ class GetBaseUrl(unittest.TestCase):
         for region, url in expected.items():
             self.assertEqual(PlatformAPIHandler.get_base_url(region), url)
 
-    def test_jupiter_regions_map_to_expected_urls(self):
-        """Each known region resolves to its Jupiter API base URL."""
-        expected = {
-            "euw-1": "https://jupiter-api.euw-1.platform.polyai.app",
-            "uk-1": "https://jupiter-api.uk-1.platform.polyai.app",
-            "us-1": "https://jupiter-api.us-1.platform.polyai.app",
-            "dev": "https://jupiter-api.dev.polyai.app",
-            "staging": "https://jupiter-api.staging.polyai.app",
-            "studio": "https://jupiter-api.plg-us-1-prod.polyai.app",
-        }
-        for region, url in expected.items():
-            self.assertEqual(PlatformAPIHandler.get_base_url(region, use_jupiter_api=True), url)
-
     def test_unknown_region_raises_value_error(self):
         """An unrecognised region raises ValueError."""
         with self.assertRaises(ValueError):
             PlatformAPIHandler.get_base_url("mars-1")
-
-    def test_unknown_jupiter_region_raises_value_error(self):
-        """An unrecognised region raises ValueError even for the Jupiter map."""
-        with self.assertRaises(ValueError):
-            PlatformAPIHandler.get_base_url("mars-1", use_jupiter_api=True)
 
     def test_call_bridge_url_is_on_the_regional_api_host(self):
         self.assertEqual(
