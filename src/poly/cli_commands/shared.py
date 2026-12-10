@@ -74,6 +74,68 @@ def region_type(value: str) -> str:
     return region
 
 
+# Advertised environment names, mapped to the names the platform uses. `staging` is
+# the platform's `pre-release`. For RTC, `draft` is `sandbox`: the configuration
+# branch chats and test runs read.
+ENV_NAMES = {"staging": "pre-release"}
+RTC_ENV_NAMES = {"draft": "sandbox", "staging": "pre-release"}
+ENV_NAMES_BY_PLATFORM = {platform: name for name, platform in ENV_NAMES.items()}
+RTC_ENV_NAMES_BY_PLATFORM = {platform: name for name, platform in RTC_ENV_NAMES.items()}
+
+
+def env_label(env: str) -> str:
+    """The advertised name for a platform environment, for human-readable output."""
+    return ENV_NAMES_BY_PLATFORM.get(env, env)
+
+
+def rtc_env_label(env: str) -> str:
+    """The advertised name for a platform RTC environment, for human-readable output."""
+    return RTC_ENV_NAMES_BY_PLATFORM.get(env, env)
+
+
+class EnvChoices(list):
+    """argparse ``choices`` for an environment flag.
+
+    Lists the advertised names, so ``--help`` and shell completion show only those.
+    Membership also accepts ``hidden`` names, which keep working without being
+    advertised, since argparse checks ``choices`` after ``type`` has mapped an
+    advertised name to the platform's.
+    """
+
+    def __init__(self, advertised: list[str], hidden: tuple[str, ...] = ()):
+        super().__init__(advertised)
+        self.hidden = frozenset(hidden)
+
+    def __contains__(self, item: object) -> bool:
+        return item in self.hidden or super().__contains__(item)
+
+
+def env_type(value: str) -> str:
+    """argparse ``type=`` for an environment flag: ``staging`` to ``pre-release``."""
+    name = value.lower()
+    return ENV_NAMES.get(name, name)
+
+
+def rtc_env_type(value: str) -> str:
+    """argparse ``type=`` for an RTC environment flag: ``draft`` and ``staging`` to theirs."""
+    name = value.lower()
+    return RTC_ENV_NAMES.get(name, name)
+
+
+# Deployed environments a branch can start from or a deployment be read from.
+DEPLOYED_ENV_CHOICES = EnvChoices(["staging", "live"], hidden=("sandbox", "pre-release"))
+# RTC environments, and the same with `all` for commands that cover every one.
+RTC_ENV_CHOICES = EnvChoices(["draft", "staging", "live"], hidden=("sandbox", "pre-release"))
+RTC_ENV_OR_ALL_CHOICES = EnvChoices(
+    ["draft", "staging", "live", "all"], hidden=("sandbox", "pre-release")
+)
+# Environments conversations and metrics are recorded under.
+DATA_ENV_CHOICES = EnvChoices(
+    [ENV_NAMES_BY_PLATFORM.get(env, env) for env in DATA_CLIENT_ENVS],
+    hidden=tuple(DATA_CLIENT_ENVS),
+)
+
+
 def read_project_config(base_path: str) -> AgentStudioProject | None:
     """Read the project configuration from base_path, recursing into parents.
 
@@ -626,9 +688,10 @@ def add_cohort_arguments(parser: ArgumentParser, *, deployments: bool = True) ->
     parser.add_argument(
         "--env",
         action="append",
-        choices=DATA_CLIENT_ENVS,
+        type=env_type,
+        choices=DATA_ENV_CHOICES,
         default=None,
-        help="Restrict to an environment (pre-release is Staging). Repeatable.",
+        help="Restrict to an environment. Repeatable.",
     )
     if deployments:
         parser.add_argument(
