@@ -14,11 +14,13 @@ from typing import Any, Optional
 
 from poly.cli_commands.base import PROJECT_SYNC_GROUP, BaseCommand, Parents
 from poly.cli_commands.shared import (
+    RTC_ENV_CHOICES,
     compute_diff,
     fail,
     load_project,
     parse_from_projection_json,
     print_project_file_changes,
+    rtc_env_type,
 )
 from poly.output.json_output import commands_to_dicts, json_print
 
@@ -345,14 +347,14 @@ class PushCommand(BaseCommand):
             "--include-rtc",
             action="store_true",
             default=False,
-            help="Also push Real-Time Configuration. Defaults to sandbox; use --rtc-env to override.",
+            help="Also push Real-Time Configuration. Defaults to draft; use --rtc-env to override.",
         )
         push_parser.add_argument(
             "--rtc-env",
-            type=str,
+            type=rtc_env_type,
             default=None,
-            choices=["sandbox", "pre-release", "live"],
-            help="RTC environment to push to. Requires --include-rtc. Defaults to sandbox.",
+            choices=RTC_ENV_CHOICES,
+            help="RTC environment to push to. Requires --include-rtc. Defaults to draft.",
         )
 
     @classmethod
@@ -611,7 +613,7 @@ class DiffCommand(BaseCommand):
             "diff",
             parents=[parents.verbose, parents.json],
             help="Show the changes made to the project.",
-            description="Show the changes made to the project.\n\nExamples:\n  poly diff\n  poly diff sandbox\n  poly diff --before hash1 --after hash2\n  poly diff --files file1.yaml",
+            description="Show the changes made to the project.\n\nExamples:\n  poly diff\n  poly diff live\n  poly diff --before hash1 --after hash2\n  poly diff --files file1.yaml",
             formatter_class=RawTextHelpFormatter,
         )
         diff_parser.add_argument(

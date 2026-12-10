@@ -21,6 +21,9 @@ from poly.cli_commands.base import (
     group_subcommands,
 )
 from poly.cli_commands.shared import (
+    DEPLOYED_ENV_CHOICES,
+    env_label,
+    env_type,
     load_project,
     parse_from_projection_json,
     read_project_config,
@@ -241,15 +244,6 @@ class BranchCommand(BaseCommand):
             "branch_name", nargs="?", help="Name of the branch to create."
         )
         branch_create_parser.add_argument(
-            "--env",
-            "--environment",
-            type=str,
-            choices=["sandbox", "pre-release", "live"],
-            default=None,
-            dest="environment",
-            help="Initiate the new branch from this environment instead of sandbox (main).",
-        )
-        branch_create_parser.add_argument(
             "--from",
             type=str,
             default=None,
@@ -324,6 +318,16 @@ class BranchCommand(BaseCommand):
             default=False,
         )
         branch_switch_parser.set_defaults(branch_subcommand="switch")
+
+        branch_create_parser.add_argument(
+            "--env",
+            "--environment",
+            type=env_type,
+            choices=DEPLOYED_ENV_CHOICES,
+            default=None,
+            dest="environment",
+            help="Start the new branch from this deployed environment instead of main.",
+        )
 
         # -- current --
         branch_current_parser = branch_subparsers.add_parser(
@@ -751,7 +755,7 @@ class BranchCommand(BaseCommand):
                 format=False,
             )
             if not push_ok:
-                error(f"Failed to push the {env} state to '{branch_name}'.")
+                error(f"Failed to push the {env_label(env)} state to '{branch_name}'.")
                 plain(escape(output))
                 sys.exit(1)
 
