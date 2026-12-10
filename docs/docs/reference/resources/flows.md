@@ -300,7 +300,7 @@ Python should be used for:
 
 !!! warning "Do not put deterministic branching logic into prompts"
 
-    Do not encode logic like “If $x == 0 do A, else do B” in prompts. Put that logic in Python and transition to the correct step explicitly.
+    Do not encode logic like “If {{vrbl:x}} is 0 do A, else do B” in prompts. Put that logic in Python and transition to the correct step explicitly.
 
 ### Prompt tips
 

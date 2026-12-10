@@ -73,7 +73,7 @@ content: |-
   The booking link is available by SMS.
 actions: |-
   ## If the caller's number is available
-  Tell the caller you can send the link to the number ending in the last four digits of $caller_number.
+  Tell the caller you can send the link to the number ending in the last four digits of {{vrbl:caller_number}}.
   Ask them to confirm or provide a different number.
   Use {{fn:caller_number_confirmed}} once they respond.
 
@@ -84,7 +84,7 @@ actions: |-
 
 !!! warning "Prose conditionals and empty variables"
 
-    The topic actions above use a natural-language conditional on `$caller_number`. This works when the variable is populated, but can behave unreliably if the variable is always empty (for example, in chat). If you need strict branching, move the presence check into `caller_number_confirmed` and call it unconditionally from the topic action.
+    The topic actions above use a natural-language conditional on `{{vrbl:caller_number}}`. This works when the variable is populated, but can behave unreliably if the variable is always empty (for example, in chat). If you need strict branching, move the presence check into `caller_number_confirmed` and call it unconditionally from the topic action.
 
 ## SMS template (config/sms_templates.yaml)
 
