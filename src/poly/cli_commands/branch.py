@@ -326,7 +326,7 @@ class BranchCommand(BaseCommand):
             choices=DEPLOYED_ENV_CHOICES,
             default=None,
             dest="environment",
-            help="Start the new branch from this deployed environment instead of main.",
+            help="Start the new branch from this deployed environment instead of the current branch.",
         )
 
         # -- current --
