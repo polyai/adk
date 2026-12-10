@@ -51,6 +51,8 @@ def goodbye_and_hang_up(conv: Conversation):
     }
 ~~~
 
+`conv.variant` holds the current variant's attributes as a dictionary that also allows attribute access, so `conv.variant.closing_message` reads the same value. It is `None` when the project has no variants, and `.get()` returns `None` for an attribute the project doesn't define, so the function falls back to the default in both cases.
+
 ## rules.txt
 
 Add one line to `agent_settings/rules.txt`:

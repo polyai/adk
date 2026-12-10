@@ -191,7 +191,7 @@ Variants let one agent behave differently in different contexts without duplicat
 Use `{{attr:attribute_name}}` in supported text fields such as:
 
 - flow step prompts
-- [topic](./topics.md) actions (not in `content` or `example_queries`)
+- [topic](./topics.md) `content` and `actions` (not `example_queries`)
 - rules (`rules.txt`)
 - persona (`persona.txt`)
 - greeting (`welcome_message`)
@@ -264,7 +264,7 @@ Common uses include:
 
     ---
 
-    See how variant attributes are used in topic actions.
+    See how variant attributes are used in topic content and actions.
     [Open topics](./topics.md)
 
 -   **Voice settings**

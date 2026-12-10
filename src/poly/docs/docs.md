@@ -71,7 +71,7 @@ Each project defines an AI voice or webchat agent. Resources in the project (flo
 |---------|-------------|
 | `poly init` | Initialize a new project (interactive or with `--region`, `--account_id`, `--project_id`) |
 | `poly pull` | Pull remote config into local project (`-f` to force overwrite) |
-| `poly push` | Push local changes to Dialog Studio (`-f` to force, `--dry-run` to preview, `--skip-validation`) |
+| `poly push` | Push local changes to Dialog Studio (`--dry-run` to preview; `-f` overwrites remote changes, including edits made in Dialog Studio; `--skip-validation` skips the local checks) |
 | `poly status` | List changed files |
 | `poly diff` | Show full diffs (optionally for specific files, deployment hashes or between versions with `--before`/`--after`) |
 | `poly revert` | Revert local changes (all by default, or specific files) |
@@ -91,7 +91,7 @@ Use `poly -h` and `poly {command} -h` for more detailed information
 The standard CLI workflow is the following:
 1. (If not already) Initialise the agent on the local machine using `poly init`. The Agent must exist on Dialog Studio first. This will create the project in `account_id/project_id`
 2. Get latest version of project using `poly pull`. To override all local changes use the `--force` flag.
-3. Start a new branch `poly branch create {name}`. This must be done from the `main` branch. You can navigate between branches using `poly branch switch {name}` and check your current branch using `poly branch current` and existing branches with `poly branch list`
+3. Start a new branch `poly branch create {name}`. The new branch starts from your current branch; use `--from {branch}` to start it from another one. You can navigate between branches using `poly branch switch {name}` and check your current branch using `poly branch current` and existing branches with `poly branch list`
 4. Edit files locally, use `poly diff` and `poly status` to track changes.
 5. Validate your changes are valid with Dialog Studio using `poly validate`
 6. Push changes with `poly push`
@@ -109,13 +109,14 @@ These placeholders can be used in prompts, rules, topics, and other text fields 
 
 | Syntax | Resolves to | Usable in |
 |--------|-------------|-----------|
-| `{{fn:function_name}}` | Global function | Rules, topics (actions), advanced step prompts |
+| `{{fn:function_name}}` | Global function | Rules, topic actions, advanced step prompts |
 | `{{ft:function_name}}` | Flow transition function | Advanced step prompts (same flow only) |
 | `{{entity:entity_name}}` | Collected entity value | Flow step prompts |
-| `{{attr:attribute_name}}` | Variant attribute | Rules, prompts, topics (actions), greeting, disclaimer |
-| `{{twilio_sms:template_name}}` | SMS template | Rules, topics (actions) |
-| `{{ho:handoff_name}}` | Handoff destination | Rules |
-| `{{vrbl:variable_name}}` | State variable | Prompts, topic actions, SMS templates |
+| `{{attr:attribute_name}}` | Variant attribute | Rules, persona, flow step prompts, topics, greeting, disclaimer |
+| `{{twilio_sms:template_name}}` | SMS template | Rules, topic actions, advanced step prompts |
+| `{{ho:handoff_name}}` | Handoff destination | Rules, topic actions, advanced step prompts |
+| `{{vrbl:variable_name}}` | State variable | Rules, persona, flow step prompts, topics, greeting, disclaimer, SMS templates, handoff wording |
+| `{{tn:translation_key}}` | Translation | Rules, topics, greeting, disclaimer, SMS templates (not flow step prompts) |
 
 ## Documentation
 

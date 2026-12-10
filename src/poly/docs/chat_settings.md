@@ -28,8 +28,8 @@ llm:
 The first message the agent sends when a chat session starts.
 
 ### Fields
-- **welcome_message**: Text of the greeting. Can be empty. Supports `{{attr:...}}` and `{{vrbl:...}}` references.
-- **language_code** (required): BCP-47 language code (e.g. `en-GB`, `en-US`).
+- **welcome_message**: Text of the greeting. Can be empty. Supports `{{attr:...}}`, `{{vrbl:...}}` and `{{tn:...}}` references.
+- **language_code** (optional, default `en-GB`): BCP-47 language code (e.g. `en-GB`, `en-US`). Can't be empty when set.
 
 ### Example
 ```yaml

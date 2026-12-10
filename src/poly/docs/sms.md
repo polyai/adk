@@ -12,7 +12,7 @@ SMS templates define text messages the agent can send during a conversation (e.g
 
 Each template has:
 - **name**: Identifier, unique within the file. Referenced in prompts as `{{twilio_sms:template_name}}`.
-- **text**: Message body. Use `{{vrbl:variable_name}}` for dynamic values from `conv.state`.
+- **text**: Message body. Use `{{vrbl:variable_name}}` for dynamic values from `conv.state` and `{{tn:translation_key}}` for a translation. No other reference type is allowed.
 - **env_phone_numbers** (optional): Per-environment sender phone numbers:
   - **sandbox**: Phone number used when you chat with or test a branch
   - **pre_release**: Phone number for staging

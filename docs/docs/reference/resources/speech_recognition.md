@@ -158,7 +158,7 @@ Each regex rule can include:
 | Field | Required | Description |
 |---|---|---|
 | `regular_expression` | Yes | Pattern to match |
-| `replacement` | Yes | Replacement text (supports capture groups like `\1`) |
+| `replacement` | No | Replacement text (supports capture groups like `\1`). Defaults to `""`. |
 | `replacement_type` | No | `full` or `partial` / `substring`. Default: `full`. |
 
 ### Example

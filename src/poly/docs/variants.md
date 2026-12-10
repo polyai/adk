@@ -121,7 +121,7 @@ Ensure the YAML is formatted correctly, for example variant names with special c
 ### In prompts and resource files
 Use `{{attr:attribute_name}}` in:
 - Flow step prompts
-- Topic actions (not in content or example_queries)
+- Topic content and actions (not example_queries)
 - Rules (`rules.txt`)
 - Greeting (`welcome_message`)
 - Disclaimer message

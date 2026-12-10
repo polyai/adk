@@ -18,8 +18,8 @@ Each topic has five fields, plus optional tags:
 - **enabled** (bool): Whether the topic is active. Default: `true`.
 - **tags** (optional list of strings): Labels for grouping and filtering topics in Dialog Studio. See Tags below.
 - **example_queries**: List of example user inputs that should trigger this topic.
-- **content**: Factual information retrieved via RAG. No function calls or variable references allowed here.
-- **actions**: Behavioral instructions for the agent when the topic is triggered. This is where you use references.
+- **content**: Factual information retrieved via RAG. It may use `{{attr:...}}`, `{{tn:...}}` and `{{vrbl:...}}` references, but nothing that triggers behaviour.
+- **actions**: Behavioral instructions for the agent when the topic is triggered. This is where you reference functions, SMS templates and handoffs.
 
 ## Example
 ```yaml
@@ -67,17 +67,20 @@ actions: |-
 
 ## Content
 - Factual information only. This is what gets retrieved via RAG.
-- **No** `{{fn:...}}`, `{{ft:...}}`, `{{vrbl:...}}`, or `{{attr:...}}` references in content.
+- `{{attr:...}}`, `{{tn:...}}` and `{{vrbl:...}}` references are fine: they just substitute a value.
+- Don't trigger behaviour from content: no `{{fn:...}}`, `{{twilio_sms:...}}` or `{{ho:...}}`.
+- `{{ft:...}}` and `{{entity:...}}` are refused anywhere in a topic (content or actions).
 - Use multi-line (`|-`) for longer content.
 
 ## Actions
 - Behavioral instructions: what to say, when to call functions, how to branch.
-- **This is the only place** where you can use references in a topic:
+- References you can use in actions:
   - `{{fn:function_name}}` - call a global function
   - `{{fn:function_name}}('arg')` - call with an argument
   - `{{attr:attribute_name}}` - variant attribute
   - `{{twilio_sms:template_name}}` - SMS template
   - `{{ho:handoff_name}}` - handoff
+  - `{{tn:translation_key}}` - translation
   - `{{vrbl:variable}}` - state variable
 - **Branching**: Use markdown headers (`##`, `###`) for conditional sections.
 - Keep actions clear and scannable; avoid one long paragraph with mixed conditions.

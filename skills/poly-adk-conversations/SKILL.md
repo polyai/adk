@@ -108,6 +108,6 @@ The test for both: would this line help answer a question you can imagine being 
 
 ## When debugging a specific call
 
-1. `poly conversations get <id>` — read the metadata, logs and transcript; `poly transcripts get <id>` for the timestamped transcript alone. If you only have a phrase the caller used, find the ID with `poly transcripts search "<phrase>"`.
+1. `poly conversations get <id>` — read the metadata and transcript; `poly transcripts get <id>` for the timestamped transcript alone. Neither shows `conv.log` lines from the call; to see a function's logs, reproduce the call with `poly chat --functions --json`, which includes each function call's `logs`. If you only have a phrase the caller used, find the ID with `poly transcripts search "<phrase>"`.
 2. If the wording is right but the *audio* is wrong, it's a channel-settings problem, not a prompt problem: mishearing → `voice/speech_recognition/` (keyphrase boosting, transcript corrections); mispronunciation → `voice/response_control/` (pronunciations). See `poly docs speech_recognition response_control`.
 3. Reproduce with `poly chat` (simulate SIP headers, variant, language — see `poly-adk-testing`), then encode the fix's verification as a test case.

@@ -17,7 +17,7 @@ For first-time onboarding, [`poly setup`](./setup.md) runs this same sign-in flo
 
 Dialog Studio shows a personal access token's secret only when it is created, so signing in on another machine creates another token. Each user can hold two per region. If you already have two and `poly login` needs a new one, it stops and asks you to delete one in the **Personal Access Token** tab of your Dialog Studio account.
 
-On an enterprise region (`us-1`, `uk-1`, `euw-1`) your account must already be provisioned by PolyAI. If it isn't, the command stops with a message saying so; `studio` is the self-serve region, where signing in creates your workspace.
+On an enterprise region (`us`, `eu`, `uk`) your account must already be provisioned by PolyAI. If it isn't, the command stops with a message saying so; `studio` is the self-serve region, where signing in creates your workspace.
 
 Run `poly login` once per region you need access to — credentials for multiple regions are stored side by side in the credential file.
 

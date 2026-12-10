@@ -412,7 +412,7 @@ class BranchCommand(BaseCommand):
                 "JSON should be an array of objects, each representing a conflict resolution:\n"
                 '- path: List of strings representing the path to the conflicted field (e.g., ["users", "1", "name"])\n'
                 '- strategy: Resolution strategy - "ours", "theirs", or "base"\n'
-                '- value: Optional custom value (use "theirs" strategy)'
+                "- value: Optional custom value, used whatever the strategy"
             ),
         )
         branch_merge_parser.add_argument(
@@ -449,7 +449,7 @@ class BranchCommand(BaseCommand):
                 "JSON should be an array of objects, each representing a conflict resolution:\n"
                 '- path: List of strings representing the path to the conflicted field (e.g., ["users", "1", "name"])\n'
                 '- strategy: Resolution strategy - "ours", "theirs", or "base"\n'
-                '- value: Optional custom value (use "theirs" strategy)'
+                "- value: Optional custom value, used whatever the strategy"
             ),
         )
         branch_sync_parser.set_defaults(branch_subcommand="sync")

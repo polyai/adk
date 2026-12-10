@@ -178,7 +178,7 @@ class DeploymentsCommand(BaseCommand):
             help="Roll live back to a previous version.",
             description=(
                 "Roll live back to a previous version.\n\n"
-                "Examples:\n  poly deployments rollback --to <deployment_id>\n"
+                "Examples:\n  poly deployments rollback --to <version_hash>\n"
             ),
             formatter_class=RawTextHelpFormatter,
         )

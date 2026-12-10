@@ -226,7 +226,7 @@ Function call assertions verify that the agent invoked a specific function with 
 
 Each function call assertion has:
 
-- **name**: Function name - must be a valid global function in the project.
+- **name**: Function name - must be a global function (`functions/`) or a flow function (`flows/<flow>/functions/`) in the project, or `builtin_handoff` to assert a handoff in a project with handoff reasons.
 - **arguments**: List of parameter assertions, each with:
   - **parameter_name**: Function parameter to check.
   - **expected_value**: Expected value for that parameter. When set, it must not be blank and must read as its `value_type`.

@@ -13,7 +13,7 @@ Your local filesystem becomes your primary editing surface. You can:
 - review changes with Git-style workflows
 - validate changes before pushing
 - work in **VS Code** or **Cursor** with the [PolyAI ADK extension](../tooling/editor-extension.md), or pair the ADK with [AI coding agents](../tooling/tooling.md#coding-agents) such as **Claude Code**
-- test and iterate before merging in Dialog Studio
+- test and iterate on a branch before you merge it into live
 
 ## What a local project contains
 
@@ -59,12 +59,12 @@ A typical project structure looks like this:
 
 ## The development workflow
 
-The ADK does not replace Dialog Studio. It acts as the local development layer around it: your local filesystem becomes the main editing surface, while Dialog Studio remains the place where work is previewed, reviewed, and deployed.
+The ADK does not replace Dialog Studio. It acts as the local development layer around it: your local filesystem becomes the main editing surface, and Dialog Studio hosts your branches and runs the agent. `poly push` updates a branch; merging a branch into `main`, from the CLI or in Dialog Studio, is what deploys it.
 
 A typical cycle looks like this:
 
 1. **Start on `main`** and pull the latest state — `poly pull`
-2. **Create a branch** — `poly branch create <branch_name>`. You cannot work on `main`; every change is made on a branch.
+2. **Create a branch** — `poly branch create <branch_name>`. Every change is made on a branch. If you push while on `main`, the push creates a branch with a generated name for you.
 3. **Edit resources** on disk, in whichever editor you prefer
 4. **Inspect your local edits** — `poly status` and `poly diff`
 5. **Validate** — `poly validate`
@@ -72,7 +72,7 @@ A typical cycle looks like this:
 7. **Test the agent** — `poly chat` to talk to it, `poly call` to call it (mic + speaker), or `poly test run` for the simulated conversation tests in `test_suite/`
 8. **Iterate** — repeat steps 3–7
 9. **Review the whole branch** — `poly branch status` and `poly branch diff` show every change since the branch was created; share them with `poly branch review` if you want a second pair of eyes
-10. **Merge** — [`poly branch merge`](../reference/cli/branch.md#poly-branch-merge) `'<message>'`
+10. **Merge** — [`poly branch merge`](../reference/cli/branch.md#poly-branch-merge) `'<message>'`, which deploys the branch to live
 
 Both `poly chat` and `poly test run` run against the last pushed state, so push before you test — or use `poly chat --push` and `poly test run --push` to do both in one step.
 

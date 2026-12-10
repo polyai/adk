@@ -57,7 +57,7 @@ poly docs flows functions topics
 poly branch create my-feature
 ~~~
 
-Pushes now go to `my-feature`, and `main` stays as it is until you merge. Merging into `main` deploys to live, so make every change on a branch. If you push while on `main`, `poly push` creates a branch for you.
+Pushes now go to `my-feature`, and `main` stays as it is until you merge. Merging into `main` deploys to live, so make every change on a branch. You can't push to `main`: if you push while on it, `poly push` creates a branch with a generated name, such as `ADK-12345-ab12`, and switches you to it.
 
 See [Branches, push, and pull](../development/branches-push-pull.md) for how branches work, and [`poly branch`](../reference/cli/branch.md) for every subcommand.
 
@@ -126,7 +126,7 @@ Make test calls, read the transcripts, adjust prompts, flows, and functions, the
 Merging deploys to live, so check everything on the branch before you merge, not only your latest edits:
 
 ~~~bash
-poly branch status    # what changed on the branch, and whether it merges cleanly
+poly branch status    # what changed on the branch, and whether main has moved on
 poly branch diff      # those changes in detail
 ~~~
 
@@ -140,23 +140,30 @@ This creates a GitHub Gist of the branch's changes since it was created. To comp
 
 ## Step 8 — Optional: try it in staging
 
-To try a branch in the staging environment before it goes live, tag it:
+Staging runs one tagged branch, so you and others can test it end to end before it reaches live callers. A typical sequence:
 
-~~~bash
-poly branch tag
-~~~
+1. Tag the branch, which deploys it to staging:
 
-This puts the `staging` tag on the current branch and deploys it to staging. To chat with it:
+    ~~~bash
+    poly branch tag
+    ~~~
 
-~~~bash
-poly chat --environment staging
-~~~
+2. Test it. Chat with staging:
 
-Staging also takes real calls. Set a phone number's environment to Staging in Dialog Studio, under **Integrations › Telephony**, and calls to it reach the tagged branch, so you can test it end to end by phone before it reaches live callers. See [manage numbers](https://docs.poly.ai/integrations/voice/manage-numbers){ target="_blank" rel="noopener" }.
+    ~~~bash
+    poly chat --environment staging
+    ~~~
 
-- Only a branch created directly from `main` can be tagged, and only one branch per project can have the tag.
-- A tagged branch is read-only, so pushes to it are rejected. To change it, run `poly branch create <name>` while on it, push to the new branch, and merge that back into the tagged branch. To bring in newer changes from `main`, run `poly branch sync` on the tagged branch.
-- `poly branch untag` removes the tag.
+    Staging also takes real calls. Set a phone number's environment to Staging in Dialog Studio, under **Integrations › Telephony**, and calls to it reach the tagged branch. See [manage numbers](https://docs.poly.ai/integrations/voice/manage-numbers){ target="_blank" rel="noopener" }.
+
+3. To fix something, change it on a sub-branch. A tagged branch is read-only, so pushes to it are rejected. While on the tagged branch, run `poly branch create <name>`, push your fix to the new branch, then merge that into the tagged branch with `poly branch merge`. Each merge redeploys staging.
+4. Merge the tagged branch into `main` with `poly branch merge '<message>'` to deploy it to live, as in Step 9.
+
+Staging follows a few rules:
+
+- Only a branch created directly from `main` can be tagged, and only one branch per project can have the tag. Tagging a branch takes the tag from whichever branch had it.
+- To bring in newer changes from `main`, run `poly branch sync` on the tagged branch.
+- Merging the tagged branch into `main` archives it. Merging it, or removing the tag with `poly branch untag`, leaves staging empty until you tag another branch, so numbers set to Staging have no agent behind them until then.
 
 See [`poly branch tag`](../reference/cli/branch.md#poly-branch-tag) for the command, and [environments and deployment](../development/environments-and-deployment.md) for how the environments fit together.
 
@@ -166,16 +173,19 @@ See [`poly branch tag`](../reference/cli/branch.md#poly-branch-tag) for the comm
 poly branch merge 'Add booking flow'
 ~~~
 
-Merging into `main` deploys the change straight to live, and the command asks you to confirm first. You can also merge in Dialog Studio: switch to the branch and click **Merge**. Both give the same result. Afterwards, your local checkout switches back to `main`. If the merge has conflicts, see [`poly branch merge`](../reference/cli/branch.md#conflicts).
+Merging into `main` deploys the change straight to live, and the command asks you to confirm first. Afterwards, your local checkout switches back to `main`. If the merge has conflicts, see [`poly branch merge`](../reference/cli/branch.md#conflicts).
 
-If a merge causes problems, roll live back to an earlier version:
+You can also merge in Dialog Studio: switch to the branch and click **Publish**. The merge is the same, but Dialog Studio makes you sync a branch that is behind `main` first, and while experiments are running it also syncs the change into each variant branch.
+
+If a merge causes problems, roll live back to an earlier version. Find its version hash with `poly deployments list`, and check the rollback with `--dry-run` first:
 
 ~~~bash
 poly deployments list
-poly deployments rollback --to <deployment_id>
+poly deployments rollback --to <version_hash> --dry-run
+poly deployments rollback --to <version_hash>
 ~~~
 
-See [`poly deployments`](../reference/cli/deployments.md#poly-deployments-rollback) for the rollback flags.
+A rollback sets `main` to that version too, so run `poly branch sync` on any branch you made before it. You can't roll back while an experiment is running. See [`poly deployments`](../reference/cli/deployments.md#poly-deployments-rollback) for the rollback flags.
 
 ## Step 10 — Monitor performance
 

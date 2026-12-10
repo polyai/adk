@@ -27,7 +27,9 @@ flows/
         └── {function_name}.py
 ~~~
 
-The flow directory name is derived from the flow's `name` field, converted to lowercase snake_case. A flow named `Booking Flow` must live in `flows/booking_flow/`. If the directory name does not match, the ADK will not recognize the flow.
+The flow directory name is derived from the flow's `name` field, converted to lowercase snake_case. A flow named `Booking Flow` must live in `flows/booking_flow/`; a directory name that doesn't match raises a validation error.
+
+Step files are named the same way: a step named `Collect Details` is stored as `steps/collect_details.yaml`. A function step's file is named after its Python function, so `def check_availability(...)` lives in `function_steps/check_availability.py`.
 
 ## What flows are for
 
@@ -96,7 +98,7 @@ Each flow includes a `flow_config.yaml` file that defines the flow itself.
 
 | Field | Required | Description |
 |---|---|---|
-| `name` | No | Human-readable flow name |
+| `name` | Yes | Human-readable flow name. The flow's directory is this name in lowercase snake_case. |
 | `description` | No | What the flow does. Can be empty. |
 | `start_step` | Yes | The step to enter when the flow starts |
 
@@ -281,7 +283,7 @@ Raising reasoning effort on a step that has to weigh several conditions can impr
 
 ### Clearing a settings block
 
-Removing a block from the step file clears that override on the next push — but only for `asr`, `vad`, `barge_in`, and `llm`. `asr_biasing` and `dtmf_config` deep-merge into their platform-side values instead, so to turn those off set `is_enabled: false` rather than deleting the block.
+Removing a block from the step file clears that override on the next push. For `asr_biasing` and `dtmf_config`, a missing block is pushed as disabled, the same as `is_enabled: false`.
 
 ## Step prompt design
 
@@ -391,6 +393,8 @@ Logic reused across flows is usually better placed in global functions.
 
 ## Validation
 
+- `flow_config.yaml` needs a `name`, and the flow's directory must be that name in lowercase snake_case.
+- A step `name` may contain letters (including accented letters), numbers, spaces and `_ & , / . -`.
 - A step `name` must be unique within its flow, across step types.
 - A condition `name` must be 1 to 50 characters and unique within its step.
 - A condition's `child_step` must be a step in the same flow.
@@ -472,7 +476,7 @@ Using it after the agent asks a question produces awkward control flow, because 
 
     ---
 
-    See how topics trigger flow entry via `conv.goto_flow` in their actions.
+    See how a topic's actions reference a `{{fn:...}}` function that calls `conv.goto_flow` to enter a flow.
     [Open topics](./topics.md)
 
 -   **Entities**

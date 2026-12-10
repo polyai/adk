@@ -5,7 +5,7 @@ description: Documentation for the PolyAI Agent Development Kit.
 
 ![PolyAI ADK](assets/poly-ai-adk.png)
 
-Build and edit Dialog Studio projects locally with the **PolyAI ADK**, then push them back to Dialog Studio to review and deploy.
+Build and edit Dialog Studio projects locally with the **PolyAI ADK**, push your changes to a branch in Dialog Studio to try them, and merge the branch to deploy it.
 
 The ADK gives you a local, Git-like workflow for Dialog Studio projects: pull, edit with standard tooling, validate, and push.
 
@@ -47,12 +47,15 @@ Open your project:
 cd <account_id>/<project_id>
 ```
 
-Begin making changes and use the CLI to sync changes back to Dialog Studio
+Create a branch, make your changes, and use the CLI to push them to that branch in Dialog Studio:
 ```bash
-poly diff # See changes made
-poly push # Push changes back to Dialog Studio
-poly chat # Test changes by chatting against your agent
+poly branch create <name> # Work on a branch, not main
+poly diff                 # See changes made
+poly push                 # Push changes to your branch
+poly chat                 # Test changes by chatting with your agent
 ```
+
+When the branch works, `poly branch merge '<message>'` merges it into `main`, which deploys it to live.
 
 See [Getting started](get-started/get-started.md) for the full walkthrough.
 

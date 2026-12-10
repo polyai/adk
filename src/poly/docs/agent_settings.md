@@ -37,6 +37,7 @@ Plain-text behavioral instructions the agent follows on every turn. This is a ke
 - `{{ho:handoff_name}}` - handoffs
 - `{{attr:attribute_name}}` - variant attributes
 - `{{vrbl:variable_name}}` - variables
+- `{{tn:translation_key}}` - translations
 
 ### Example
 ```text

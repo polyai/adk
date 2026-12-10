@@ -255,7 +255,7 @@ Each function call assertion checks that a function was called and, optionally, 
 
 | Field | Description |
 |---|---|
-| `name` | Function name. Must match a global function in `functions/` or a flow function in `flows/<flow>/functions/`. |
+| `name` | Function name. Must match a global function in `functions/` or a flow function in `flows/<flow>/functions/`, or be `builtin_handoff` to assert a handoff in a project with handoff reasons. |
 | `arguments` | List of argument assertions. May be empty to check only that the function was called. |
 
 Argument assertion fields:

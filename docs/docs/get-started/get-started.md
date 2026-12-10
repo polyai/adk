@@ -5,7 +5,7 @@ description: Go from zero to a working local agent project in minutes using the 
 
 # Getting started
 
-Two steps — install the ADK, then run `poly setup` — take you from an empty machine to a local project you can edit, push, and deploy.
+Three steps — install the ADK, run `poly setup`, and create or connect a project — take you from an empty machine to a local project you can edit, push, and deploy. `poly setup` can do the third step for you.
 
 ---
 
@@ -114,9 +114,9 @@ If you work across multiple regions, you can set region-scoped environment varia
 
 | Region | Environment variable |
 |---|---|
-| `us-1` | `POLY_ADK_KEY_US` |
-| `euw-1` | `POLY_ADK_KEY_EUW` |
-| `uk-1` | `POLY_ADK_KEY_UK` |
+| `us` | `POLY_ADK_KEY_US` |
+| `eu` | `POLY_ADK_KEY_EUW` |
+| `uk` | `POLY_ADK_KEY_UK` |
 | `studio` | `POLY_ADK_KEY_STUDIO` |
 
 ```bash
@@ -149,15 +149,15 @@ cd <account_id>/<project_id>
 From inside your project directory, the core workflow is:
 
 ```bash
-poly status              # see what's changed
-poly diff                # inspect changes in detail
-poly branch create dev   # work on a branch
-poly push                # push changes to Dialog Studio
-poly chat                # talk to your agent
-poly branch merge        # merge branch back into main
+poly branch create my-feature          # work on a branch
+poly status                            # see what's changed
+poly diff                              # inspect changes in detail
+poly push                              # push changes to your branch
+poly chat                              # talk to your agent
+poly branch merge 'Describe the change'  # merge into main, which deploys to live
 ```
 
-Edit flows, functions, topics, and other resources in your editor of choice — they're just YAML and Python files. Push when you're ready to test in Dialog Studio.
+Create the branch before you edit. Then edit flows, functions, topics, and other resources in your editor of choice — they're just YAML and Python files — and push when you're ready to test. Merging into `main` needs a message and deploys the change to live, so test on the branch first.
 
 ---
 
@@ -174,7 +174,7 @@ poly template load <name>   # load a specific template
 You can also load a template when you first create a project — `poly project create` offers it once the project exists.
 
 !!! warning "Loading a template overwrites local resources"
-    `poly template load` replaces your local project resources with the template contents. Back up or commit to git any local work you want to keep before loading. The next `poly push` then replaces what's on your branch with the template.
+    `poly template load` replaces your local project resources with the template contents. Push your work or copy the project folder before loading if you want to keep it. The next `poly push` then replaces what's on your branch with the template.
 
 ---
 

@@ -46,6 +46,8 @@ Two ways to change what an entry plays:
 
 Uploaded audio must be WAV and at most 6MB.
 
+The cache isn't split by environment: branches, staging and live all play the same entries. Replacing or deleting an entry changes what callers on live hear straight away, with no push or merge.
+
 Deleting an entry is how you get back to generated audio: the next time the phrase is needed, it is synthesized again with the agent's current voice settings and cached. Each entry is tied to its exact text, provider, voice, model and language, so switching to a different voice generates fresh audio on its own. Tuning settings such as speed or stability are not part of that match, so after retuning a voice, delete any entry you want to reflect it. Uploaded audio keeps playing even if the model changes, until you delete it.
 
 ~~~bash

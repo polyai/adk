@@ -30,8 +30,8 @@ so the ASR model and speech end delay in `asr_settings.yaml` can't be set with o
 The first message the agent speaks when a call starts.
 
 ### Fields
-- **welcome_message**: Text of the greeting. Can be empty. Supports `{{attr:...}}` and `{{vrbl:...}}` references.
-- **language_code** (required): BCP-47 language code (e.g. `en-GB`, `en-US`).
+- **welcome_message**: Text of the greeting. Can be empty. Supports `{{attr:...}}`, `{{vrbl:...}}` and `{{tn:...}}` references.
+- **language_code** (optional, default `en-GB`): BCP-47 language code (e.g. `en-GB`, `en-US`). Can't be empty when set.
 
 ### Example
 ```yaml
@@ -58,9 +58,9 @@ style_prompt:
 An optional disclaimer played at the start of a voice call before the greeting (e.g. "This call may be recorded").
 
 ### Fields
-- **message**: Disclaimer text. Supports `{{attr:...}}` and `{{vrbl:...}}` references.
+- **message**: Disclaimer text. Supports `{{attr:...}}`, `{{vrbl:...}}` and `{{tn:...}}` references.
 - **enabled**: Boolean to toggle the disclaimer on/off.
-- **language_code**: BCP-47 language code.
+- **language_code** (optional, default `en-GB`): BCP-47 language code.
 
 ### Example
 ```yaml

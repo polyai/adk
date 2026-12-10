@@ -55,7 +55,7 @@ class TestingCommand(BaseCommand):
                 "  poly test run --files test1.yaml test2.yaml\n"
                 '  poly test run --files "booking_*"\n'
                 "  poly test run --tag smoke\n"
-                '  poly test run --tag smoke --name "Pre-release check · booking flow"\n'
+                '  poly test run --tag smoke --name "Smoke tests · booking flow"\n'
             ),
             formatter_class=RawTextHelpFormatter,
         )

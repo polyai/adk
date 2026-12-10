@@ -21,13 +21,13 @@ flows/
         └── {function_name}.py      # transition functions (called from advanced steps)
 ```
 
-Directory and file names are cleaned to lowercase snake_case.
+Directory and step file names are cleaned to lowercase snake_case: a flow named `Booking Flow` lives in `flows/booking_flow/`, and a step named `Collect Details` in `steps/collect_details.yaml`. A function step's file is named after its Python function (`function_steps/check_availability.py`).
 
 ## Flow config (`flow_config.yaml`)
 Information about the flow.
 
 Fields:
-- **name**: Human-readable flow name
+- **name** (required): Human-readable flow name. The flow's directory must be this name in lowercase snake_case; a mismatch fails validation.
 - **description**: What this flow does. Can be empty.
 - **start_step** (required): Name of the step to enter when the flow is triggered. Must match a real step name.
 
@@ -41,7 +41,7 @@ start_step: Collect Details
 ## Flow Steps
 A step represents the agent's current position in the flow. There are 3 types of steps: default steps (no code), advanced steps, and function steps.
 
-A step name must be unique within its flow, across step types.
+A step name must be unique within its flow, across step types. It may contain letters (including accented letters), numbers, spaces and `_ & , / . -`.
 
 ### Default Steps (`steps/*.yaml`)
 These steps use only LLM logic to process data and transition to other steps. They can define conditions for how to do this.
@@ -147,10 +147,9 @@ IDs keep working.
 `asr`, `vad`, `barge_in` and `llm` are removed by deleting the section from the file; the step
 then inherits the project default again.
 
-`asr_biasing` and `dtmf_config` behave differently — the platform merges them rather than
-replacing them, so they cannot be removed. Turn them off with `is_enabled: false` instead. A
-disabled `asr_biasing` or `dtmf_config` is written back out as an absent section, so after a
-`poly pull` a disabled section will not appear in the file.
+`asr_biasing` and `dtmf_config` are removed the same way: a missing section is pushed as
+disabled, the same as `is_enabled: false`. A disabled section is written back out as an absent
+section, so after a `poly pull` a disabled section will not appear in the file.
 
 ### Step prompts
 Tips:
@@ -172,9 +171,9 @@ For more information, look at the `functions` docs.
 Tips:
 - **Entities**: Read using `conv.entities.entity_name.value`; check with `if conv.entities.entity_name: ...`
 - **State**: `conv.state.variable_name = value` (use `{{vrbl:variable_name}}` in prompts)
-- **Flow control**: Must call `flow.goto_step('Step Name', 'Reason')` or `conv.exit_flow()`
+- **Flow control**: Must call `flow.goto_step('Step Name')` or `conv.exit_flow()`
 - **Return**: Optional string used as LLM context (what happened and what to tell the user)
-- **Errors**: try/except; log; `flow.goto_step('error_step', 'Reason')` and return context string
+- **Errors**: try/except; log; `flow.goto_step('error_step')` and return context string
 - **Logging/metrics**: `conv.log.info/warning/error(...)`, `conv.write_metric("NAME", value)`
 
 ## Transition functions (`functions/*.py`)
