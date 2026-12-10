@@ -20,17 +20,12 @@ Free-text description of who the agent is, and the single field that defines the
 - `{{attr:attribute_name}}` — variant attributes
 - `{{vrbl:variable_name}}` — variables
 
-The same two the personality and role settings accepted. Behavioral references such as `{{fn:...}}` and `{{ho:...}}` belong in `rules.txt`.
+These let the persona vary per variant or per call. Behavioral references such as `{{fn:...}}` and `{{ho:...}}` belong in `rules.txt`.
 
 ### Example
 ```text
 You are a calm and polite concierge for {{vrbl:hotel_name}}. Keep answers short.
 ```
-
-### Notes
-- The persona replaced the older personality and role settings, which are no longer surfaced in Dialog Studio and are no longer pulled or pushed. Any `personality.yaml` / `role.yaml` left in a project from an earlier version is deleted the next time the project is loaded.
-- For projects that predate the persona and have never authored one, the pulled content is **derived** server-side from the old personality and role. Nothing is stored until someone edits it, and `poly push` sends nothing while the file is untouched.
-- Editing `persona.txt` and pushing authors a real persona. From that point the content is fixed and no longer derived.
 
 ## Rules (`rules.txt`)
 

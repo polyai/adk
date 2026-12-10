@@ -125,8 +125,7 @@ Use `{{attr:attribute_name}}` in:
 - Rules (`rules.txt`)
 - Greeting (`welcome_message`)
 - Disclaimer message
-- Personality (`custom`)
-- Role (`custom`)
+- Persona (`persona.txt`)
 
 ```
 Our office number is {{attr:office_phone}}. We're open {{attr:office_hours}}.
