@@ -35,7 +35,7 @@ flows/{flow_name}/
   This function is the entry point for the file when called by the LLM.
 - Only the main function requires `@func_` decorators to define how it's run and shown to the LLM
 - Use `from _gen import *  # <AUTO GENERATED>` in your function to match the imports used when function is run by the agent.
-  This line is not pushed to Agent Studio, and must match this exact pattern.
+  This line is not pushed to Dialog Studio, and must match this exact pattern.
 
 ## Decorators
 
@@ -121,7 +121,7 @@ If a function file isn't intended to be called by the LLM, it still needs a main
 `conv.state` is preserved between turns. Use it to set variables for future logic or to be used in prompts
 - **Set**: `conv.state.variable_name = value`
 - **Read**: `conv.state.variable_name` (returns `None` if not set)
-- **In prompts**: `$variable` or `{{vrbl:variable}}` (not `conv.state.variable`). No `$var.attribute` - stringify in Python first.
+- **In prompts**: `{{vrbl:variable}}` (not `conv.state.variable`). A reference can't reach into attributes - stringify in Python first.
 
 ### Counters
 Use `conv.state.counter` (initialize and increment) to avoid infinite retries. After a limit (e.g. 3), hand off or exit.
@@ -138,7 +138,7 @@ Use `conv.state.counter` (initialize and increment) to avoid infinite retries. A
 
 | Task | Code |
 |------|------|
-| State in prompt | `$variable` or `{{vrbl:variable}}`|
+| State in prompt | `{{vrbl:variable}}` |
 | State in code | `conv.state.variable` |
 | Persist data | `conv.state.variable = value` |
 | Track event | `conv.write_metric("NAME", value)` |

@@ -13,7 +13,7 @@ The model that runs the agent in web chat, in `llm`.
 
 ### Fields
 - **name** (str): The model's name, as `poly library llm` lists it. It must work in web chat, and
-  only one model in the list may have it. A model is pulled as the `model_id` Agent Studio
+  only one model in the list may have it. A model is pulled as the `model_id` Dialog Studio
   stores when there's no saved list, the list doesn't have it, or more than one model has its
   name.
 
@@ -40,7 +40,7 @@ greeting:
 
 ## Style Prompt
 
-Channel-specific instructions that shape how the agent writes. Separate from personality - use this for chat-specific guidance (e.g. "keep responses concise", "use bullet points for lists").
+Channel-specific instructions that shape how the agent writes. Separate from the persona - use this for chat-specific guidance (e.g. "keep responses concise", "use bullet points for lists").
 
 ### Fields
 - **prompt**: Free-text style instructions. No resource references allowed.

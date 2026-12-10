@@ -14,11 +14,11 @@ outbound_campaigns/
       {node_name}.py     # code of that node's function, only when it has code
 ```
 
-The folder name is the campaign's name, lowercased with punctuation replaced by `_`. Campaign names must be unique ignoring case and punctuation: when Agent Studio has two the same, the oldest keeps its name and a pull renames the other `{name} (1)`, numbered on, with a warning, so a pull followed by a push sends the new name.
+The folder name is the campaign's name, lowercased with punctuation replaced by `_`. Campaign names must be unique ignoring case and punctuation: when Dialog Studio has two the same, the oldest keeps its name and a pull renames the other `{name} (1)`, numbered on, with a warning, so a pull followed by a push sends the new name.
 
 Renaming a campaign means changing `name` and renaming the folder to match. The campaign keeps its identity when its nodes keep their names and types (the trigger may be renamed too). Otherwise the push deletes the old campaign and creates a new one, with a new id. A published campaign can't be deleted: pause it, then archive it (`poly campaign pause`, `poly campaign archive`).
 
-A campaign renamed in Agent Studio moves folder on pull, and edits to its saved nodes and code move with it, as for a renamed flow. Nodes and function files added since the last pull stay in the old folder: move them across by hand. When two campaigns swap names in Agent Studio, or one is deleted and another renamed to its name, edits made in that folder before the pull apply to the campaign that now has the name, and the next push sends them to it. Pull before editing after such changes.
+A campaign renamed in Dialog Studio moves folder on pull, and edits to its saved nodes and code move with it, as for a renamed flow. Nodes and function files added since the last pull stay in the old folder: move them across by hand. When two campaigns swap names in Dialog Studio, or one is deleted and another renamed to its name, edits made in that folder before the pull apply to the campaign that now has the name, and the next push sends them to it. Pull before editing after such changes.
 
 ## campaign.yaml
 
@@ -35,8 +35,8 @@ A campaign renamed in Agent Studio moves folder on pull, and edits to its saved 
   - **voice_dispatch_limits**, **sms_dispatch_limits**: `max_concurrent`, `per_hour`, `per_day`. Left out when no cap is set.
   - **default_timezone**: IANA time zone, used when a contact has none.
   - **contact_window**: `days_of_week` (at least one of `monday` .. `sunday`), `start_time` and `end_time` as `"HH:mm"` in the contact's time zone, ending after it starts.
-  - Settings the ADK doesn't know yet are kept as pulled, but can't be sent. A settings change replaces them all, so a push that changes the settings of a campaign that has any, or creates a campaign with any, fails validation: change those settings in Agent Studio, or update the ADK.
-- **nodes**: Optional list of nodes, in any order. Each has a **name**, unique in the campaign, a **type**, and that type's fields (below). Nodes refer to each other by name. Names are compared ignoring case and punctuation, so when Agent Studio has nodes named `Call` and `call`, a pull numbers the second one, as in `call 2`. A node Agent Studio has with no name, or with a name another node has, is named on pull and shows as changed until your next push sends that name. Positions on the Agent Studio canvas are not in the file: a node keeps its position, and a new node is placed next to the node that routes to it.
+  - Settings the ADK doesn't know yet are kept as pulled, but can't be sent. A settings change replaces them all, so a push that changes the settings of a campaign that has any, or creates a campaign with any, fails validation: change those settings in Dialog Studio, or update the ADK.
+- **nodes**: Optional list of nodes, in any order. Each has a **name**, unique in the campaign, a **type**, and that type's fields (below). Nodes refer to each other by name. Names are compared ignoring case and punctuation, so when Dialog Studio has nodes named `Call` and `call`, a pull numbers the second one, as in `call 2`. A node Dialog Studio has with no name, or with a name another node has, is named on pull and shows as changed until your next push sends that name. Positions on the Dialog Studio canvas are not in the file: a node keeps its position, and a new node is placed next to the node that routes to it.
 
 A node's name is its identity. A campaign has one trigger, so renaming or replacing it keeps its id and history. Renaming any other node, or changing its `type`, deletes it and creates a new one with a new id and history; rename its `.py` file to match.
 
@@ -52,7 +52,7 @@ A node's name is its identity. A campaign has one trigger, so renaming or replac
 | `writeback` | `target` (`api`, `csv`), `function`, `next` |
 | `end` | `exit_reason`, `writeback_enabled`, `function` (optional) |
 
-`next`, `default_next` and `default_route` name the node a contact moves to; they are checked on a node that is new, changes type or whose routes change. A call or text always moves to its `default_route`; put a `conditional` after it to branch on how it went. Flow fields hold a flow's name. At most one node is a `trigger`. A campaign that has a trigger in Agent Studio must keep one: rename or replace it rather than delete it. The trigger changes type only when another node becomes the trigger in the same push, and a published campaign's trigger keeps its `source_type`.
+`next`, `default_next` and `default_route` name the node a contact moves to; they are checked on a node that is new, changes type or whose routes change. A call or text always moves to its `default_route`; put a `conditional` after it to branch on how it went. Flow fields hold a flow's name. At most one node is a `trigger`. A campaign that has a trigger in Dialog Studio must keep one: rename or replace it rather than delete it. The trigger changes type only when another node becomes the trigger in the same push, and a published campaign's trigger keeps its `source_type`.
 
 ### Functions
 
