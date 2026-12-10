@@ -116,9 +116,7 @@ nav:
       - Build a restaurant booking agent: tutorials/restaurant-booking-agent.md
       - Examples:
           - Examples: examples/index.md
-          - Confirm caller ID before SMS: examples/confirm-caller-id-before-sms.md
           - Venue-specific goodbye: examples/venue-specific-goodbye.md
-          - SMS link with transfer fallback: examples/sms-or-transfer-fallback.md
 
   - Reference:
       - CLI reference:

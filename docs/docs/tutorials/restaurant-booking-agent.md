@@ -16,8 +16,8 @@ You will use the ADK to define the agent, test it on a branch, and merge it to l
 The agent handles calls to **Maison**, a fictional restaurant. When a caller asks to make a reservation, the agent:
 
 1. Enters a booking flow and collects the caller's name, party size, and preferred date and time
-2. Confirms the details back to the caller
-3. Stores the booking on the conversation state
+2. Confirms the booking back to the caller
+3. Records that the booking is confirmed on the conversation state
 
 ## What you will learn
 
@@ -76,7 +76,7 @@ Open `agent_settings/persona.txt` and describe who the agent is. This is the fre
 
 ~~~text
 You are the reservations agent for Maison, an upscale French restaurant.
-You are polite, calm, and warm, and you keep answers short.
+You are polite, calm, and warm.
 ~~~
 
 The persona says who the agent is; instructions about what it should do go in `rules.txt` below. The persona accepts `{{attr:...}}` and `{{vrbl:...}}` references, so it can vary per [variant](../reference/resources/variants.md) or per call, but not behavioral references such as `{{fn:...}}` or `{{ho:...}}`.
@@ -86,9 +86,9 @@ The persona says who the agent is; instructions about what it should do go in `r
 Open `agent_settings/rules.txt`. Rules give the agent standing instructions that apply across every turn. Add the following:
 
 ~~~text
-Always be warm and welcoming.
 When a caller wants to make a reservation, use {{fn:start_booking_flow}} to begin the booking process.
 Never tell the caller their reservation is confirmed until the booking flow has completed.
+Today is {{vrbl:current_date}}.
 ~~~
 
 `{{fn:start_booking_flow}}` references a global function you will define later. The model uses these references to understand when to call them. `{{fn:...}}` only reaches functions in the top-level `functions/` directory; function steps inside a flow run when the flow reaches them.
@@ -281,16 +281,20 @@ This is what `{{fn:start_booking_flow}}` in your rules resolves to. When the mod
 
 ## Part 6 — Add a start function
 
-The start function runs once at the beginning of every call, before the first user input. Use it to initialize state.
+The start function runs once at the beginning of every call, before the first user input. Use it to initialize state. The date entity accepts relative dates such as "this Saturday", so the start function also stores today's date, which `rules.txt` gives the agent as `{{vrbl:current_date}}`.
 
 Create or update `functions/start_function.py`:
 
 ~~~python
+from zoneinfo import ZoneInfo
+
 from _gen import *  # <AUTO GENERATED>
 
 
 def start_function(conv: Conversation):
     """Initialize conversation state at call start."""
+    now = conv.clock.now().astimezone(ZoneInfo("Europe/Paris"))  # the restaurant's timezone
+    conv.state.current_date = now.strftime("%A %d %B %Y")
     conv.state.booking_confirmed = False
 ~~~
 
@@ -324,32 +328,22 @@ Create `voice/speech_recognition/keyphrase_boosting.yaml`:
 keyphrases:
   - keyphrase: Maison
     level: maximum
-  - keyphrase: reservation
-    level: boosted
-  - keyphrase: party of
-    level: boosted
 ~~~
 
-The recognizer biases toward these phrases when it is uncertain. Boost the brand name at `maximum` so the agent never mis-hears it, and apply lighter boosts to the phrases that disambiguate booking intent.
+The recognizer biases toward these phrases when it is uncertain. Boost names and uncommon words the recognizer might miss, such as the restaurant's name, rather than everyday words.
 
 ### Transcript corrections
 
-Spoken times and numbers often come through in forms that are hard to parse. Create `voice/speech_recognition/transcript_corrections.yaml`:
+Use corrections for names the recognizer keeps getting wrong. Spoken dates and times don't need them, because the date and time entities already understand them. Create `voice/speech_recognition/transcript_corrections.yaml`:
 
 ~~~yaml
 corrections:
-  - name: Time normalization
-    description: Collapse common spoken time forms
+  - name: Restaurant name
+    description: Fix common mis-hearings of Maison
     regular_expressions:
-      - regular_expression: half past (\d{1,2})
-        replacement: \1:30
-        replacement_type: partial
-      - regular_expression: quarter past (\d{1,2})
-        replacement: \1:15
-        replacement_type: partial
-      - regular_expression: quarter to (\d{1,2})
-        replacement: \1:45
-        replacement_type: partial
+      - regular_expression: \b(may son|mason)\b
+        replacement: Maison
+        replacement_type: full
 ~~~
 
 These rules are applied after the recognizer returns text but before the model sees it. They only touch the transcript — the caller's audio is unaffected.
@@ -402,6 +396,7 @@ New files:
   /Users/yourname/maison/<account_id>/<project_id>/voice/speech_recognition/transcript_corrections.yaml
   /Users/yourname/maison/<account_id>/<project_id>/voice/response_control/pronunciations.yaml
   /Users/yourname/maison/<account_id>/<project_id>/variables/booking_confirmed
+  /Users/yourname/maison/<account_id>/<project_id>/variables/current_date
 ~~~
 
 The `variables/` entries are the `conv.state.*` names the ADK found in your function code. They are tracked as variables but have no files on disk, so there is nothing to create or manage.
@@ -449,11 +444,7 @@ Agent: Perfect. And what time were you thinking for Saturday?
 
 You: Around 7:30 in the evening
 
-Agent: Wonderful. Let me confirm that — a table for 2 under Sarah Chen this Saturday at 7:30pm. Does that sound right?
-
-You: Yes, that's perfect
-
-Agent: Your reservation is confirmed. We look forward to welcoming you to Maison on Saturday. Is there anything else I can help you with?
+Agent: Wonderful. Your table for 2 under Sarah Chen this Saturday at 7:30pm is confirmed. We look forward to welcoming you to Maison on Saturday. Is there anything else I can help you with?
 ~~~
 
 These `poly chat` flags help while you iterate:
@@ -493,7 +484,7 @@ Then chat against live to see the merged agent in action:
 poly chat --environment live
 ~~~
 
-If something is wrong, `poly deployments rollback` returns live to the previous version.
+If something is wrong, `poly deployments rollback --to <deployment_id>` returns live to an earlier version.
 
 ## What to explore next
 
@@ -505,11 +496,11 @@ This tutorial covered a single flow with four steps. From here you can extend th
 
 **Handling cancellations**: Add a second topic and flow for callers who want to cancel or modify a reservation. The flow structure is similar — collect a name or reference, confirm the record, then update state.
 
-**External API calls**: Replace the stub booking logic in `confirm_booking.py` with a real HTTP call to your reservation system. Function steps are the right place for this — they run deterministically and can store results in `conv.state` for the model to reference.
+**Your booking system**: Declare your reservation system's API in `config/api_integrations.yaml`, then call it from `confirm_booking.py` with `conv.api.<integration>.<operation>(...)`. Function steps run deterministically and can store results in `conv.state` for the model to reference. See [API integrations](../reference/resources/api_integrations.md).
 
-**Richer error paths**: Add an explicit error step to the flow for when the booking cannot be completed. Route to it from `confirm_booking.py` using `flow.goto_step("Error")` and return a context string explaining what happened.
+**Failed bookings**: When the booking can't be made, have `confirm_booking.py` say so instead of confirming: ask for a different time if the slot is taken, or hand the call to a person if the booking system is down.
 
-**Call handoffs**: Define SIP transfer destinations in `config/handoffs.yaml` and trigger them from code with `conv.call_handoff(...)`. See the [handoffs reference](../reference/resources/handoffs.md).
+**Call handoffs**: Define where calls can be transferred, and the reasons for transferring, in `config/handoffs.yaml`. The agent hands off when one of the reasons applies. See the [handoffs reference](../reference/resources/handoffs.md).
 
 ## Related pages
 
