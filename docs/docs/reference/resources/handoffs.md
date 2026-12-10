@@ -9,10 +9,6 @@ description: Configure SIP call transfers, handoff reasons and the default trans
 Handoffs configure SIP call transfers for voice agents. They define how and where a call should be transferred, or whether it should be ended.
 </p>
 
-!!! note "Enterprise feature"
-
-    Handoffs require an enterprise Dialog Studio account.
-
 Handoffs are used when an agent needs to escalate, transfer, or terminate a voice interaction in a controlled way.
 
 ## Location
@@ -61,7 +57,7 @@ A handoff uses one of three SIP methods:
 
 ## What a reason contains
 
-A reason tells the agent when to hand off, and what to do on each channel. When a project has reasons, the agent hands off by reason, and the reason's outcome for the conversation's channel decides what happens. A project without reasons keeps handing off to destinations as before.
+A reason tells the agent when to hand off, and what to do on each channel. When a project has reasons, the agent hands off by reason, and the reason's outcome for the conversation's channel decides what happens. A project without reasons hands off directly to destinations.
 
 | Field | Required | Description |
 |---|---|---|
@@ -236,10 +232,6 @@ Use {{fn:transfer_call}} when the user needs to be transferred to a specialist.
 - keep `sip_headers` minimal
 - only add custom SIP headers when the receiving system actually requires them
 - write a reason's `description` as the situation the agent should recognise, not as an instruction to transfer
-
-!!! tip "One purpose per handoff"
-
-    Avoid reusing a single handoff for multiple destinations or business cases. Clear handoff names make rules and code easier to understand.
 
 ## Related pages
 

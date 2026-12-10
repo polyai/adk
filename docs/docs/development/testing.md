@@ -49,17 +49,12 @@ Like `poly chat`, tests run against the last pushed state rather than your local
 
 For the test-case format, the available assertions, and worked examples, see the [tests reference](../reference/resources/tests.md). For every `poly test` flag, see the [CLI reference](../reference/cli/test.md).
 
-!!! tip "Cover the paths you cannot easily reach by hand"
-
-    Interactive chat is good at the common path and bad at the awkward ones — an unavailable API, a caller who changes their mind, a variant that only applies to one site. Those are worth encoding as test cases precisely because reaching them manually is tedious.
-
-    For the "unavailable API" case specifically, `api_mocks` lets a test case force a named [API integration](../reference/resources/api_integrations.md) operation to return a given response, so a flow that branches on it runs deterministically instead of depending on a real (and possibly flaky) external call. See [API mocks](../reference/resources/tests.md#api-mocks).
-
+Test cases are most useful for the paths that are tedious to reach in chat, such as an unavailable API, a caller who changes their mind, or a variant that applies to one site. For an API, `api_mocks` makes a test case force a named [API integration](../reference/resources/api_integrations.md) operation to return a given response, so a flow that branches on it runs deterministically. See [API mocks](../reference/resources/tests.md#api-mocks).
 
 ## How this fits the workflow
 
 Validation, chat, and voice calls belong in the edit loop, tests belong before you merge, and conversation inspection happens after release and feeds back into the next change.
 
-Deployed environments matter here too — you can chat against and run tests against `sandbox`, `pre-release`, or `live`, so a change can be verified again after each promotion. See [environments and deployment](./environments-and-deployment.md).
+`poly test run` always runs against the current branch, so run your tests before you merge, because merging deploys to live. `poly chat --environment` can also chat with `staging` or `live`. See [environments and deployment](./environments-and-deployment.md).
 
 Every flag for these commands is in the [CLI reference](../reference/cli.md).

@@ -33,10 +33,6 @@ Each command also supports its own help output. For example:
 poly push --help
 ~~~
 
-!!! tip "Use help output as the source of truth"
-
-    The installed CLI is the fastest way to confirm the commands and flags available in your local environment.
-
 ## Commands
 
 ### Setting up
@@ -86,7 +82,7 @@ poly push --help
 
 | Command | Purpose |
 |---|---|
-| [`poly deployments`](./cli/deployments.md) | List, promote, and roll back deployments |
+| [`poly deployments`](./cli/deployments.md) | List, inspect, and roll back deployments |
 | [`poly rtc`](./cli/rtc.md) | Manage per-environment Real-Time Configuration |
 | [`poly audio-cache`](./cli/audio-cache.md) | Inspect and replace cached TTS audio |
 | [`poly functions`](./cli/functions.md) | Run and validate Functions via the REST API |
@@ -104,10 +100,6 @@ Most commands accept the same four flags:
 | `--json` | Print a single JSON object on stdout, for scripting. See below. |
 | `--verbose` | Show full error tracebacks. |
 | `--debug` | Display debug logs. |
-
-!!! tip "Run commands from the project folder"
-
-    ADK commands are expected to be run from within your local project directory. If needed, use `--path` to point to a project explicitly.
 
 ## Regions
 
@@ -147,7 +139,6 @@ poly chat --json -m 'Hello'
 poly chat --json --input-file ./script.txt
 poly deployments show abc123def --json
 poly deployments list --json
-poly deployments promote --from <id> --to pre-release --force --json
 poly deployments rollback --to <id> --force --json
 poly metrics list --json
 poly metrics export --json
@@ -182,14 +173,6 @@ When `--json` is used:
 - error responses always include `{ "success": false, "error": "...", "traceback": "..." }`
 
 The exact top-level keys vary by command — each command's page documents its own output shape.
-
-!!! info "`--interactive` and `--json` cannot be used together"
-
-    `poly branch merge --interactive` requires a terminal for its conflict-resolution prompts and is incompatible with `--json`.
-
-!!! info "`--json` implies `--force` for deployments commands"
-
-    When `--json` is used with `poly deployments promote` or `poly deployments rollback`, the confirmation prompt is automatically skipped (equivalent to passing `--force`).
 
 ### Advanced JSON-driven workflows
 

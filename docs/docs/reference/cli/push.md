@@ -28,12 +28,8 @@ If Dialog Studio rejects the push, the command prints the reason it gave.
 | `--skip-validation` | Skip validation of the project before pushing. |
 | `--dry-run` | Perform a dry run of the push without actually sending changes. |
 | `--format` | Run [`poly format`](./format.md) over the project before pushing. |
-| `--include-rtc` | Also push [Real-Time Configuration](./rtc.md). Defaults to the `sandbox` environment; use `--rtc-env` to override. |
-| `--rtc-env` | RTC environment to push to. Requires `--include-rtc`. Choices: `sandbox`, `pre-release`, `live`. Defaults to `sandbox`. |
-
-!!! info "`--rtc-env` without `--include-rtc`"
-
-    Passing `--rtc-env` without `--include-rtc` has no effect — the CLI prints a warning and pushes normally without touching RTC.
+| `--include-rtc` | Also push [Real-Time Configuration](./rtc.md). Defaults to `draft`, the configuration your branches use; use `--rtc-env` to override. |
+| `--rtc-env` | RTC environment to push to. Choices: `draft`, `staging`, `live`. Defaults to `draft`. Only used with `--include-rtc`; on its own it is ignored with a warning. |
 
 `--json` output shape:
 

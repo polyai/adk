@@ -26,7 +26,7 @@ Examples:
 poly review create
 poly review create version-hash-1
 poly review create --before main --after feature-branch
-poly review create --before sandbox --after live
+poly review create --before live --after feature-branch
 poly review create --before version-hash-1 --after version-hash-2
 ~~~
 
@@ -66,11 +66,7 @@ Examples:
 poly review list
 ~~~
 
-!!! info "`--json` skips the browser prompt"
-
-    With `--json`, the gist list is printed instead of opening the interactive picker.
-
-`--json` output shape is a JSON array (not an object) of gist entries:
+With `--json`, the command prints the gists instead of opening the picker. The output is a JSON array (not an object) of gist entries:
 
 ~~~json
 [

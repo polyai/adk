@@ -117,7 +117,7 @@ This is the material that gets retrieved via RAG and made available to the agent
 
 - keep it factual
 - do not trigger behavior from content — no [`{{fn:...}}`](./functions.md)/[`{{ft:...}}`](./functions.md) function calls, no [`{{twilio_sms:...}}`](./sms.md) sends, no [`{{ho:...}}`](./handoffs.md) handoffs
-- references to factual resources are fine — [`{{attr:...}}`](./variants.md), [`{{tn:...}}`](./translations.md), and [`{{vrbl:...}}`/`$variable`](./variables.md) just substitute a value, so they're safe to use in content
+- references to factual resources are fine — [`{{attr:...}}`](./variants.md), [`{{tn:...}}`](./translations.md), and [`{{vrbl:...}}`](./variables.md) just substitute a value, so they're safe to use in content
 - use multi-line YAML (`|-`) for longer content
 
 ## Actions
@@ -136,7 +136,7 @@ This is the only place inside a topic where you should use references and behavi
 | `{{twilio_sms:template_name}}` | Reference an [SMS template](./sms.md) |
 | `{{ho:handoff_name}}` | Reference a [handoff](./handoffs.md) |
 | `{{tn:translation_key}}` | Reference a [translation](./translations.md) |
-| `$variable` | Reference a [state variable](./variables.md) |
+| `{{vrbl:variable}}` | Reference a [state variable](./variables.md) |
 
 ### Writing good actions
 
@@ -174,10 +174,7 @@ Use markdown headers like `##` and `###` to break up branches or conditions.
 - split large topics when they become too broad
 - prefer structured `##` branches in actions
 - disable topics with `enabled: false` during development instead of deleting them
-
-!!! tip "Tell, don't script"
-
-    Prefer instructions like "Tell the user that ..." over hard-coded dialog such as `Say: '...'`. This lets the agent vary phrasing naturally, especially across languages.
+- write "Tell the user that ..." rather than `Say: '...'`, so the agent can vary its phrasing, especially across languages
 
 ## Related pages
 

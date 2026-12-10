@@ -101,7 +101,7 @@ Run `poly --help` to see all available commands and options. Each command also s
 
 ### `poly init`
 
-Initialize a new Agent Studio project locally. Runs interactively by default, prompting for region, account, and project. You can also pass these directly:
+Initialize a new Dialog Studio project locally. Runs interactively by default, prompting for region, account, and project. You can also pass these directly:
 
 ```bash
 poly init
@@ -112,7 +112,7 @@ poly init --format   # format resources after init
 
 ### `poly pull`
 
-Pull the latest project configuration from Agent Studio:
+Pull the latest project configuration from Dialog Studio:
 
 ```bash
 poly pull
@@ -122,7 +122,7 @@ poly pull --format    # format resources after pulling
 
 ### `poly push`
 
-Push local changes to Agent Studio:
+Push local changes to Dialog Studio:
 
 ```bash
 poly push
@@ -226,7 +226,7 @@ poly review delete                                        # delete all review gi
 List deployment history for the project:
 
 ```bash
-poly deployments                          # last 10 sandbox deployments
+poly deployments                          # last 10 live deployments
 poly deployments --env live               # live environment
 poly deployments --limit 20 --offset 10   # pagination
 poly deployments --hash abc1234           # start from a specific version

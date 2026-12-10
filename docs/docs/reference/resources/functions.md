@@ -94,6 +94,8 @@ from _gen import *  # <AUTO GENERATED>
 Do not modify this line. The ADK matches it exactly when reading function files.
 This line gives you type hinting when editing the file and matches the imports automatically given to all functions at runtime.
 
+Don't add `from __future__ import annotations`. It turns annotations into strings, so the platform can't resolve the `Conversation` and `Flow` parameters and the function fails when it is called. Validation doesn't catch it, and AI coding assistants often add it, so remove it if it appears.
+
 ## Decorators
 
 Global and transition functions use decorators to describe themselves to the model.
@@ -133,21 +135,22 @@ Adding this decorator to a function enables latency control for it. It accepts:
 
 ## Validation
 
-!!! warning "Never add `from __future__ import annotations`"
-
-    This import (PEP 563) makes type annotations evaluate as strings instead of live objects. The platform resolves `Conversation` and `Flow` parameters by inspecting the actual annotation at runtime, so a deferred annotation fails to resolve and the function errors at call time with a cryptic type error. AI coding assistants often add this import automatically whenever they see type hints — remove it if it appears in a function file.
-
-!!! warning "All parameters must have a type annotation and no default value"
-
-    Every parameter decorated with `@func_parameter` must have a Python type annotation (for example, `booking_ref: str`). Parameters without an annotation, or with an unsupported annotation such as `Optional[str]`, will raise a `ValueError` when the function is processed. Only the types listed in the table below are supported.
-
-    Default values are also not permitted. The ADK validates the function by constructing the expected signature string — `def name(conv: Conversation, param: type)` — and checking it appears literally in the code. A default value such as `param: str = ""` breaks this check and causes push to fail with `Function definition '...' not found in code`. If a parameter is logically optional, pass an explicit empty string or zero from the LLM call site instead.
-
+- Every `@func_parameter` needs a type annotation from [Parameter types](#parameter-types), such as `booking_ref: str`. A missing annotation, or one like `Optional[str]`, is rejected.
+- Parameters can't have default values. The signature must appear in the code exactly as `def name(conv: Conversation, param: type)`, so `param: str = ""` fails with `Function definition '...' not found in code`. For an optional value, have the model pass an empty string or zero.
 - Function and `@func_parameter` names use only letters, digits and underscores, don't start with a digit, and aren't Python reserved words.
 - Global and transition functions must have a non-empty `@func_description`, and the description text can't have leading or trailing whitespace — both raise a `ValueError` on push.
 - Every `@func_parameter` needs a description.
 - A `conv.functions.<name>(...)` call must name a global function, and a `flow.functions.<name>(...)` call a function in the same flow. Its arguments must match that function's parameters after `conv` (and `flow`).
 - `delay_before_responses_start` and `silence_after_each_response` (`@func_latency_control`) must each be an integer between 0 and 10, and `delay_responses` cannot be empty once latency control is enabled — all three raise a `ValueError` on push otherwise.
+
+!!! warning "Platform-generated functions can fail validation"
+
+    Projects built with Quick Agent Setup can include functions that Dialog Studio generated, such as `handoff.py` or `hangup.py`, whose signatures leave out `conv: Conversation`. `poly validate` rejects them, and so does `poly push`. Add the parameter to the signature to fix it:
+
+    ~~~python
+    def handoff(conv: Conversation):
+        ...
+    ~~~
 
 ## Parameter types
 
@@ -207,11 +210,7 @@ Functions can influence the conversation in several ways.
 | `conv.call_handoff(destination="...", reason="...")` | Transfers the call |
 | `return {"hangup": True}` | Ends the call |
 | `return {"transition": {"goto_flow": "...", "goto_step": "..."}}` | Navigates via a returned transition dict |
-| `return {"utterance": "...", "end_turn": False}` | Speaks and immediately continues |
-
-!!! warning "Use `end_turn=False` carefully"
-
-    Only use `end_turn=False` when the agent must continue immediately in the same turn. Do not use it when the user is expected to answer.
+| `return {"utterance": "...", "end_turn": False}` | Speaks and continues in the same turn, without waiting for the user. Don't use it when the user is expected to answer. |
 
 ## Calling other functions
 

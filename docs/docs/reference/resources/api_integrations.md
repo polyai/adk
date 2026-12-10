@@ -53,7 +53,7 @@ All integrations for the project live in this one file, listed under the `api_in
 
 ### Environments
 
-Each integration configures `sandbox`, `pre-release`, and `live` separately, so you can point at a staging API in sandbox and promote to production without touching code:
+Each integration configures `sandbox`, `pre-release`, and `live` separately. `sandbox` is what your branches call when you chat with or test them, `pre-release` is staging, and `live` is what callers reach. A branch can call a test API while live calls production, without any change to your code:
 
 | Field | Description |
 |---|---|
