@@ -147,6 +147,7 @@ Adding this decorator to a function enables latency control for it. It accepts:
 - Global and transition functions must have a non-empty `@func_description`, and the description text can't have leading or trailing whitespace — both raise a `ValueError` on push.
 - Every `@func_parameter` needs a description.
 - A `conv.functions.<name>(...)` call must name a global function, and a `flow.functions.<name>(...)` call a function in the same flow. Its arguments must match that function's parameters after `conv` (and `flow`).
+- A `conv.signal_outbound_campaign.update_journey_state(...)` call written with literal arguments must pass a dict as `state`, a `result` of `answered`, `voicemail`, `wrong_number` or `replied`, or both. A string first argument is taken as `state`, so pass a result by name. The runtime refuses any other call with a `ValueError`.
 - `delay_before_responses_start` and `silence_after_each_response` (`@func_latency_control`) must each be an integer between 0 and 10, and `delay_responses` cannot be empty once latency control is enabled — all three raise a `ValueError` on push otherwise.
 
 ## Parameter types

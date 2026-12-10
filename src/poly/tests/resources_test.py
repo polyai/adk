@@ -1219,6 +1219,40 @@ def test_code(conv: Conversation, test_param: int):
                     func.validate(resource_mappings=mappings, functions=functions)
                 self.assertIn("calls a function that does not exist", str(cm.exception))
 
+    def test_validate_journey_state_calls_the_runtime_accepts_pass(self):
+        """Calls with a dict state, a known result or variables are not refused."""
+        signals = "conv.signal_outbound_campaign"
+        for call in [
+            f"{signals}.update_journey_state(result='answered')",
+            f"{signals}.update_journey_state(result=' voicemail ')",
+            f"{signals}.update_journey_state({{'booked': True}}, 'wrong_number')",
+            f"{signals}.update_journey_state(state={{'booked': True}})",
+            f"{signals}.update_journey_state(state=facts, result=outcome)",
+            f"{signals}.update_journey_state(**kwargs)",
+            "x = 'update_journey_state(result=\"answerd\")'",
+        ]:
+            with self.subTest(call=call):
+                func = self._calling(call)
+                self.assertIsNone(func.validate())
+
+    def test_validate_journey_state_call_the_runtime_refuses_raises(self):
+        """A string or non-dict state, an unknown result, or neither is refused."""
+        signals = "conv.signal_outbound_campaign"
+        for call, reason in [
+            (f"{signals}.update_journey_state('answered')", "is given a string as state"),
+            (f"{signals}.update_journey_state(state=['a'])", "is given a state that is not a dict"),
+            (f"{signals}.update_journey_state(result='answerd')", "is given result 'answerd'"),
+            (f"{signals}.update_journey_state(result=1)", "is given result 1"),
+            (f"{signals}.update_journey_state()", "is given neither a state nor a result"),
+            (f"{signals}.update_journey_state(state={{}})", "is given neither a state nor"),
+            (f"{signals}.update_journey_state({{}}, 'answered', 1)", "too many positional"),
+        ]:
+            with self.subTest(call=call):
+                func = self._calling(call)
+                with self.assertRaises(ValueError) as cm:
+                    func.validate()
+                self.assertIn(f"{signals}.update_journey_state(...) {reason}", str(cm.exception))
+
     def test_validate_ascii_function_and_parameter_names_pass(self):
         """ASCII identifiers are accepted for the function and its parameters."""
         func = self._global_function(
