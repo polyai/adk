@@ -67,7 +67,7 @@ actions: |-
 
 ## Content
 - Factual information only. This is what gets retrieved via RAG.
-- **No** `{{fn:...}}`, `{{ft:...}}`, `$variable`, or `{{attr:...}}` references in content.
+- **No** `{{fn:...}}`, `{{ft:...}}`, `{{vrbl:...}}`, or `{{attr:...}}` references in content.
 - Use multi-line (`|-`) for longer content.
 
 ## Actions
@@ -78,7 +78,7 @@ actions: |-
   - `{{attr:attribute_name}}` - variant attribute
   - `{{twilio_sms:template_name}}` - SMS template
   - `{{ho:handoff_name}}` - handoff
-  - `$variable` - state variable
+  - `{{vrbl:variable}}` - state variable
 - **Branching**: Use markdown headers (`##`, `###`) for conditional sections.
 - Keep actions clear and scannable; avoid one long paragraph with mixed conditions.
 
