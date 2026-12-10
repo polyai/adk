@@ -149,6 +149,15 @@ Adding this decorator to a function enables latency control for it. It accepts:
 - A `conv.functions.<name>(...)` call must name a global function, and a `flow.functions.<name>(...)` call a function in the same flow. Its arguments must match that function's parameters after `conv` (and `flow`).
 - `delay_before_responses_start` and `silence_after_each_response` (`@func_latency_control`) must each be an integer between 0 and 10, and `delay_responses` cannot be empty once latency control is enabled — all three raise a `ValueError` on push otherwise.
 
+!!! warning "Platform-generated functions can fail validation"
+
+    Projects built with Quick Agent Setup can include functions that Dialog Studio generated, such as `handoff.py` or `hangup.py`, whose signatures leave out `conv: Conversation`. `poly validate` rejects them, and so does `poly push`. Add the parameter to the signature to fix it:
+
+    ~~~python
+    def handoff(conv: Conversation):
+        ...
+    ~~~
+
 ## Parameter types
 
 Supported parameter types map to schema types as follows:

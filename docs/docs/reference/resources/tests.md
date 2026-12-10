@@ -6,7 +6,7 @@ description: Write and manage simulated conversation test cases in the PolyAI AD
 # Tests
 
 <p class="lead">
-Dialog Studio test cases are simulated conversations that run your agent end-to-end in the sandbox environment. They are managed locally as YAML files under <code>test_suite/</code> and pushed to Dialog Studio with <code>poly push</code>.
+Dialog Studio test cases are simulated conversations that run your agent end-to-end against the current branch's last pushed state. They are managed locally as YAML files under <code>test_suite/</code> and pushed to Dialog Studio with <code>poly push</code>.
 </p>
 
 Each test case describes a scenario for a simulated user and a set of assertions to evaluate against the resulting conversation. Then, the tests run inside Dialog Studio against the pushed branch.

@@ -93,7 +93,7 @@ Buckets are labelled in the timezone they were bucketed in: UTC, or `--timezone`
 | `--any` | Match conversations that satisfy any `--filter` instead of all. |
 | `--having AGG OP VALUE` | Keep only buckets where the aggregate passes the threshold, e.g. `--having avg gte 4`. Repeatable. |
 | `--channel` | Restrict to a channel: `VOICE-SIP`, `CHAT`, `WEBCHAT`, `SMS`, `RCS`. Repeatable. |
-| `--env` | Restrict to an environment: `test`, `sandbox`, `pre-release` (Staging), `live`, `scenarios`. Repeatable. |
+| `--env` | Restrict to an environment: `test`, `sandbox`, `staging`, `live`, `scenarios`. Repeatable. |
 | `--deployment`, `--variant` | Restrict to deployment or variant IDs. Repeatable. |
 | `--sort FIELD[:asc\|desc]` | Secondary sort on a `--by` dimension or an aggregation. |
 | `--limit`, `--offset` | Rows per page (1 to 100, default 20) and rows to skip (up to 1000). Checked locally before the request. |

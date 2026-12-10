@@ -26,7 +26,7 @@ Examples:
 poly review create
 poly review create version-hash-1
 poly review create --before main --after feature-branch
-poly review create --before sandbox --after live
+poly review create --before live --after feature-branch
 poly review create --before version-hash-1 --after version-hash-2
 ~~~
 

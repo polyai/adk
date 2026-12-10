@@ -109,7 +109,7 @@ The agent should end each session with the closing message configured for that v
 
 !!! info "`--variant` resolves against the deployed environment"
 
-    `--variant` looks up the variant name in the environment you are chatting against (default: `main` in sandbox). If you pushed `variant_attributes.yaml` on a feature branch but have not merged it yet, the variant names will not exist in sandbox and the flag will have no effect. Merge the branch first — with [`poly branch merge`](../reference/cli/branch.md#poly-branch-merge) or through Dialog Studio — then run `poly chat --variant <name>`.
+    `--variant` looks up the variant name in the environment you are chatting against, which by default is the last pushed state of your current branch. If you changed `variant_attributes.yaml`, push it first, or the new variant names won't exist yet and the flag will have no effect. `poly chat --push --variant <name>` does both.
 
 ## Related pages
 

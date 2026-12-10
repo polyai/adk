@@ -24,7 +24,7 @@ By default shows all deployments. Pass `--limit` to cap the number of entries sh
 
 | Flag | Description |
 |---|---|
-| `--env`, `-e` | Environment to list. Choices: `sandbox`, `pre-release`, `live`. Defaults to `live` for projects using simplified deployments, otherwise `sandbox`. |
+| `--env`, `-e` | Environment to list. Choices: `staging`, `live`. Defaults to `live`. |
 | `--limit` | Maximum number of versions to show. Shows all by default. |
 | `--offset` | Number of versions to skip. Defaults to `0`. |
 | `--hash` | Hash of the version to start listing from. Overrides `--offset`. |
@@ -60,13 +60,9 @@ poly deployments show abc123def --env live
 
 | Flag | Description |
 |---|---|
-| `--env`, `-e` | Environment to query. Choices: `sandbox`, `pre-release`, `live`. Defaults to `sandbox`|
+| `--env`, `-e` | Environment to query. Choices: `staging`, `live`. Defaults to `live`. |
 
-Sandbox is the source of truth for the linear version history — pre-release and live promotions carry the same version hashes forward.
-
-When Dialog Studio has written a change summary for the deployment, it is printed under the message: a one-line headline, then the changes grouped by area, such as Flows or Knowledge base. A summary covering one area lists its changes without the area. Dialog Studio writes the summary shortly after a publish or promotion, by comparing the version with the one the environment served before. First deployments, rollbacks and versions from before summaries have none. `poly deployments list --details` prints the same summary for each deployment. In `--json` output, it is `deployment.deployment_metadata.change_summary`.
-
-When you set an `--env` other than sandbox, it shows the included deployments between that deployment and the previous one. Use this for auditing what changes were included.
+If Dialog Studio has written a summary of what the version changed, it is printed under the message, grouped by area such as Flows. First deployments and rollbacks have none. `poly deployments list --details` prints the same summary for each deployment, and `--json` output has it in `deployment.deployment_metadata.change_summary`.
 
 `--json` output shape:
 
@@ -80,50 +76,9 @@ When you set an `--env` other than sandbox, it shows the included deployments be
 }
 ~~~
 
-## `poly deployments promote`
-
-Promote a deployment to the next environment (`pre-release` or `live`).
-
-Deployments must go up the chain. `sandbox` -> `pre-release` -> `live`
-
-Examples:
-
-~~~bash
-poly deployments promote --from <deployment_id> --to pre-release
-poly deployments promote --from sandbox --to live --message "Release notes here"
-poly deployments promote --from <deployment_id> --to pre-release --dry-run
-poly deployments promote --from <deployment_id> --to live --force
-~~~
-
-| Flag | Description |
-|---|---|
-| `--from` | ID or environment name of the deployment to promote. Required. |
-| `--to` | Target environment. Choices: `pre-release`, `live`. Required. |
-| `--message`, `-m` | Optional message to include with the promotion (e.g. release notes or changelog). If not specified, the existing deployment message is used. |
-| `--force` | Skip the confirmation prompt. When used without `--message`, the existing deployment message is kept. This is the default in non-interactive mode (e.g. when `--json` is used). |
-| `--dry-run` | Show what would be promoted without actually promoting. Displays the deployment hash, target environment, and included changes. |
-
-When promoting to `live`, the command searches for the deployment in `pre-release` and uses sandbox as the linear history source for computing included changes. When promoting to `pre-release`, it searches sandbox.
-
-Without `--force`, the command prompts for confirmation before proceeding and optionally allows you to enter or override the deployment message interactively.
-
-`--json` output shape:
-
-~~~json
-{
-  "success": true,
-  "to_env": "pre-release",
-  "from_hash": "abc123def...",
-  "message": "",
-  "included_deployments": []
-}
-~~~
-
-Adds `"dry_run": true` instead of pushing changes when `--dry-run` is passed.
-
 ## `poly deployments rollback`
 
-Roll back to a previous deployment version in the `sandbox` environment.
+Roll back `live` to a previous deployment version.
 
 Examples:
 
@@ -271,7 +226,7 @@ poly deployments experiment update --experiment 'v2 test' --traffic 30
 
 ### `poly deployments experiment end`
 
-End a running experiment and choose which branch wins. The winner must be the experiment's control or variant, and it takes all `live` traffic immediately: the platform redeploys it to `live` itself, with no separate promotion step. Asks for confirmation unless `--force` or `--json` is passed.
+End a running experiment and choose which branch wins. The winner must be the experiment's control or variant, and it takes all `live` traffic immediately: the platform redeploys it to `live` itself, with nothing to merge. Asks for confirmation unless `--force` or `--json` is passed.
 
 If the variant wins while other experiments are running, deploying it to `live` changes the version they compare against. The confirmation prompt warns about this, and answering yes acknowledges it. With `--force` or `--json`, pass `--acknowledge-experiment` instead, or the command fails.
 
@@ -305,4 +260,4 @@ poly deployments experiment end --experiment 'v2 test' --chosen-branch my-branch
 
 ## Related pages
 
-- [Environments and deployment](../../development/environments-and-deployment.md) — the sandbox → pre-release → live ladder these commands move a project through
+- [Environments and deployment](../../development/environments-and-deployment.md) — how merging, staging and rollback fit together

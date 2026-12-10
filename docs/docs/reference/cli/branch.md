@@ -84,11 +84,11 @@ poly branch create my-feature --from other-branch
 
 | Flag | Description |
 |---|---|
-| `--env`, `--environment` | Source the new branch from a deployed environment snapshot instead of `main`. Choices: `sandbox`, `pre-release`, `live`. |
+| `--env`, `--environment` | Source the new branch from a deployed environment snapshot instead of `main`. Choices: `staging`, `live`. |
 | `--from BRANCH` | Source the new branch from a different existing branch instead of your current one. In the standard deployment mode, `main` is the only valid value. |
 | `--force`, `-f` | Create the branch even if there are uncommitted local changes on `main`. |
 
-When `--env live` or `--env pre-release` is specified:
+When `--env live` or `--env staging` is specified:
 
 - the version of the deployed environment is pulled into your local workspace
 - the new branch is created
@@ -341,6 +341,46 @@ The checkout must have no unpushed changes. If the sync has no conflicts, it com
 On conflict or error, `"conflicts"` and/or `"errors"` arrays are added and the process exits non-zero.
 
 If the parent and the branch changed the same fields, the command prints the conflict table and exits non-zero. Resolve the conflicts the same way as for [`poly branch merge`](#conflicts): `"ours"` keeps the parent's value and `"theirs"` keeps the branch's.
+
+## `poly branch tag`
+
+Tag the current branch with the `staging` tag, which deploys it to the staging environment.
+
+Examples:
+
+~~~bash
+poly branch switch release-candidate
+poly branch tag
+~~~
+
+- Only a branch created directly from `main` can be tagged, and only one branch per project holds the tag at a time. `main` itself can't be tagged.
+- A tagged branch is read-only: pushes to it are rejected. To change it, create a branch from it, push there, and merge that branch in. Each merge redeploys staging.
+- [`poly branch sync`](#poly-branch-sync) on the tagged branch brings in changes from `main` and redeploys staging.
+- Merging the tagged branch into `main` deploys it to live.
+
+`poly chat --environment staging` chats with the tagged branch.
+
+`--json` output shape:
+
+~~~json
+{ "success": true }
+~~~
+
+## `poly branch untag`
+
+Remove the tag from the current branch. The branch stays, and becomes writable again.
+
+Examples:
+
+~~~bash
+poly branch untag
+~~~
+
+`--json` output shape:
+
+~~~json
+{ "success": true }
+~~~
 
 ## `poly branch diff`
 

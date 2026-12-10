@@ -21,7 +21,7 @@ poly test run --files "booking_*"
 poly test run --dry-run
 poly test run --dont-poll
 poly test run --push
-poly test run --tag smoke --name "Pre-release check · booking flow"
+poly test run --tag smoke --name "Staging check · booking flow"
 ~~~
 
 After triggering, the CLI polls for results every 5 seconds and displays a live-updating table. For projects with 20 or fewer tests the full table is shown; for larger suites a compact rolling view is used instead. Both views update in place until the run completes.

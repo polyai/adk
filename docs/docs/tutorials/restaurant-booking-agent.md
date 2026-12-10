@@ -9,7 +9,7 @@ description: A complete walkthrough building a voice agent that takes table rese
 This tutorial builds a complete voice agent for a restaurant. By the end you will have a working agent that greets callers, collects a reservation, and confirms the details.
 </p>
 
-You will use the ADK to define the agent, iterate on it, and push it for testing. Merging and deployment still happen in Dialog Studio.
+You will use the ADK to define the agent, test it on a branch, and merge it to live.
 
 ## What you will build
 
@@ -387,73 +387,7 @@ pronunciations:
 
 You can add entries for any word or phrase the TTS mispronounces. See the [response control reference](../reference/resources/response_control.md) for the full field list, including phrase filtering.
 
-## Part 10 — (Optional) Send an SMS confirmation
-
-!!! note "SMS is an enterprise feature"
-
-    SMS templates require an enterprise Dialog Studio account. Skip this part if you're on a self-serve account.
-
-!!! info "Skip this part if you are only testing via chat"
-
-    `conv.send_sms_template` needs `conv.caller_number`, which is only populated on the voice channel. In `poly chat`, the template won't actually be dispatched — but the code path is wired the same way and will fire the moment a real call comes in.
-
-### Define the template
-
-Create `config/sms_templates.yaml`:
-
-~~~yaml
-sms_templates:
-  - name: booking_confirmation
-    text: >-
-      Hi {{vrbl:booking_name}}, your table for {{vrbl:booking_size}} at Maison
-      is confirmed for {{vrbl:booking_date}} at {{vrbl:booking_time}}.
-      We look forward to seeing you.
-    env_phone_numbers:
-      sandbox: ""
-      pre_release: ""
-      live: "+15551234567"
-~~~
-
-The `{{vrbl:...}}` placeholders pull from `conv.state` values — so the function step has to set them before sending.
-
-### Send it from the function step
-
-Replace the body of `flows/booking_flow/function_steps/confirm_booking.py` with:
-
-~~~python
-from _gen import *  # <AUTO GENERATED>
-
-
-def confirm_booking(conv: Conversation, flow: Flow):
-    """Confirm the reservation, store details on state, and send an SMS."""
-    name = conv.entities.customer_name.value if conv.entities.customer_name else "Guest"
-    size = conv.entities.party_size.value if conv.entities.party_size else "?"
-    date = conv.entities.reservation_date.value if conv.entities.reservation_date else "?"
-    time = conv.entities.reservation_time.value if conv.entities.reservation_time else "?"
-
-    # Populate the variables the SMS template consumes
-    conv.state.booking_name = name
-    conv.state.booking_size = str(size)
-    conv.state.booking_date = str(date)
-    conv.state.booking_time = str(time)
-    conv.state.booking_confirmed = True
-
-    # Send the SMS if we have a caller number (voice channel only)
-    if conv.caller_number:
-        conv.send_sms_template(
-            to_number=conv.caller_number,
-            template="booking_confirmation",
-        )
-
-    conv.exit_flow()
-    return f"Booking confirmed: table for {size} under {name} on {date} at {time}."
-~~~
-
-Because the decision to send happens in Python, the model doesn't need to resolve `{{twilio_sms:...}}` at all.
-
-See the [SMS templates reference](../reference/resources/sms.md) for the full field list, environment-specific sender numbers, and the `conv.send_sms` helper for free-form messages.
-
-## Part 11 — Review your changes
+## Part 10 — Review your changes
 
 ~~~bash
 poly status
@@ -493,7 +427,7 @@ New files:
 
 Run `poly diff` to see the exact content difference for any file before pushing.
 
-## Part 12 — Push to Dialog Studio
+## Part 11 — Push to Dialog Studio
 
 ~~~bash
 poly push
@@ -501,12 +435,12 @@ poly push
 
 ~~~text
 Pushing local changes for <account_id>/<project_id>...
-Pushed <account_id>/<project_id> to Agent Studio.
+Pushed <account_id>/<project_id> to Dialog Studio.
 ~~~
 
-The agent is now deployed to the `booking-flow` branch. Sandbox remains on `main` and is unaffected.
+The agent is now deployed to the `booking-flow` branch. Live still runs `main` and is unaffected.
 
-## Part 13 — Test on the branch
+## Part 12 — Test on the branch
 
 `poly chat` defaults to `--environment branch`, which chats against your current branch's last pushed state — exactly what you just pushed, without touching `main`:
 
@@ -553,7 +487,9 @@ Agent: Your reservation is confirmed. We look forward to welcoming you to Maison
 
 Keep editing, pushing, and chatting against the branch until you're happy with the behavior. Only merge once it works the way you want.
 
-## Part 14 — Merge to main
+## Part 13 — Merge to main
+
+Merging into `main` deploys the agent to live, so callers reach it straight away. `poly branch merge` asks you to confirm before it does.
 
 Merge from the CLI with `poly branch merge '<commit message>'` (run from the `booking-flow` branch), or open the project in Dialog Studio, switch to the `booking-flow` branch, and merge through the web UI:
 
@@ -563,29 +499,29 @@ poly branch merge 'Add restaurant booking flow'
 
 See [`poly branch merge`](../reference/cli/branch.md#poly-branch-merge) for the full conflict-resolution flow, including `--interactive` and `--resolutions`.
 
-## Part 15 — After the merge
+## Part 14 — After the merge
 
 `poly branch merge` switches you back to `main` locally and pulls the merged state automatically — there's no separate `poly branch switch` or `poly pull` needed.
 
-Merging into `main` also deploys to sandbox automatically, so there's no separate deploy step either. To confirm:
+To confirm the merge deployed to live:
 
 ~~~bash
 poly deployments list
 ~~~
 
-Then chat against sandbox to see the merged agent in action:
+Then chat against live to see the merged agent in action:
 
 ~~~bash
-poly chat --environment sandbox
+poly chat --environment live
 ~~~
 
-!!! info "YAML key order changes after a round-trip"
-
-    After a push and pull, the platform returns YAML with keys in alphabetical order. Fields you wrote in logical order (such as `name:` before `description:`) will be reordered. This is cosmetic and does not affect behavior, but `poly diff` will show changes after the first round-trip even when the content is the same.
+If something is wrong, `poly deployments rollback` returns live to the previous version.
 
 ## What to explore next
 
 This tutorial covered a single flow with four steps. From here you can extend the agent in several directions.
+
+**Phone calls**: Connect a phone number in Dialog Studio under **Integrations › Telephony** and set its environment to Live to call the agent. See [telephony](https://docs.poly.ai/integrations/voice/introduction){ target="_blank" rel="noopener" } for the ways to add a number, and [manage numbers](https://docs.poly.ai/integrations/voice/manage-numbers){ target="_blank" rel="noopener" } for choosing which environment it reaches.
 
 **Multi-location support with variants**: If Maison has multiple locations, use `config/variant_attributes.yaml` to define per-location phone numbers, opening hours, and capacity limits. The agent reads the right values for each location at runtime using `{{attr:...}}` in prompts and `conv.variant.attribute_name` in code.
 
@@ -595,7 +531,7 @@ This tutorial covered a single flow with four steps. From here you can extend th
 
 **Richer error paths**: Add an explicit error step to the flow for when the booking cannot be completed. Route to it from `confirm_booking.py` using `flow.goto_step("Error")` and return a context string explaining what happened.
 
-**Call handoffs**: Define SIP transfer destinations in `config/handoffs.yaml` and trigger them from code with `conv.call_handoff(...)`. Like SMS, handoffs require an enterprise Dialog Studio account. See the [handoffs reference](../reference/resources/handoffs.md).
+**Call handoffs**: Define SIP transfer destinations in `config/handoffs.yaml` and trigger them from code with `conv.call_handoff(...)`. See the [handoffs reference](../reference/resources/handoffs.md).
 
 ## Related pages
 
