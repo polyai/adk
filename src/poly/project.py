@@ -2904,7 +2904,11 @@ class AgentStudioProject:
         prefix = os.path.join(self.root_path, "")
         if path.startswith(prefix):
             relative = path[len(prefix) :]
-            if relative and not os.path.isabs(relative) and os.path.normpath(relative) == relative:
+            if (
+                relative
+                and os.path.splitroot(relative)[:2] == ("", "")
+                and os.path.normpath(relative) == relative
+            ):
                 return relative
         return os.path.relpath(path, self.root_path)
 
