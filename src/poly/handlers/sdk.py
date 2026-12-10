@@ -706,7 +706,7 @@ class SourcererSDK:
         2. Sets the correct sequence number from current projection
         3. Sends the batch to the API
         4. Clears the queue after successful send
-        5. Refetches the projection to get updated state
+        5. Drops the cached projection and sequence, which the batch made stale
 
         Returns:
             The response data from the API
@@ -788,11 +788,12 @@ class SourcererSDK:
             if response_data.get("error"):
                 raise SourcererAPIError(f"Error: {response_data.get('error')}")
 
-            # Clear the queue after successful send
             self.clear_queue()
-
-            # Refetch projection after successful command batch
-            return self.fetch_projection(force_refresh=True)
+            # The batch moved the branch on, so the cached projection and sequence are stale.
+            # They're fetched again only if something reads them, which a push never does.
+            self._projection_cache = None
+            self._last_known_sequence = None
+            return response_data
 
         except requests.exceptions.RequestException as e:
             raise SourcererAPIError(self._rejection_message(e)) from e
