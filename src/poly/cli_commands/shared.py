@@ -122,6 +122,16 @@ def rtc_env_type(value: str) -> str:
     return RTC_ENV_NAMES.get(name, name)
 
 
+def version_name(value: Optional[str]) -> Optional[str]:
+    """Map an advertised environment name in a version argument to the platform's.
+
+    Branch names and version hashes are returned unchanged.
+    """
+    if not value:
+        return value
+    return ENV_NAMES.get(value.lower(), value)
+
+
 # Deployed environments a branch can start from or a deployment be read from.
 DEPLOYED_ENV_CHOICES = EnvChoices(["staging", "live"], hidden=("sandbox", "pre-release"))
 # RTC environments, and the same with `all` for commands that cover every one.
@@ -264,6 +274,7 @@ def compute_diff(
 
     project = load_project(base_path, output_json=output_json)
     files = [os.path.abspath(os.path.join(os.getcwd(), file)) for file in files or []]
+    before, after = version_name(before), version_name(after)
     if not (before or after):
         return project.get_diffs(file_paths=files)
 

@@ -2389,6 +2389,29 @@ class ComputeDiffTest(unittest.TestCase):
 
         self.proj.get_deployments.assert_called_once_with(client_env="live")
 
+    def test_only_after_staging_queries_pre_release(self):
+        """after='staging' reads the pre-release deployments and resolves its active hash."""
+        versions = [
+            {"version_hash": "abc123456xyz"},
+            {"version_hash": "def789012xyz"},
+        ]
+        self.proj.get_deployments.return_value = (versions, {"pre-release": "abc123456xyz"})
+
+        compute_diff(TEST_DIR, after="staging")
+
+        self.proj.get_deployments.assert_called_once_with(client_env="pre-release")
+        self.proj.diff_remote_named_versions.assert_called_once_with(
+            before_name="def789012", after_name="abc123456xyz"
+        )
+
+    def test_before_and_after_map_staging_and_keep_branch_names(self):
+        """--before staging becomes pre-release; branch names keep their case."""
+        compute_diff(TEST_DIR, before="Staging", after="My-Feature")
+
+        self.proj.diff_remote_named_versions.assert_called_once_with(
+            before_name="pre-release", after_name="My-Feature"
+        )
+
 
 class RevertTest(unittest.TestCase):
     """Tests for the revert CLI method."""
