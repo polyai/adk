@@ -14,7 +14,7 @@ agent_settings/
 
 ## Persona (`persona.txt`)
 
-Free-text description of who the agent is, and the single field that defines the agent's identity. This is what the **Role** field in Agent Studio edits.
+Free-text description of who the agent is, and the single field that defines the agent's identity. This is what the **Role** field in Dialog Studio edits.
 
 ### Supported references
 - `{{attr:attribute_name}}` — variant attributes
@@ -28,7 +28,7 @@ You are a calm and polite concierge for {{vrbl:hotel_name}}. Keep answers short.
 ```
 
 ### Notes
-- The persona replaced the older personality and role settings, which are no longer surfaced in Agent Studio and are no longer pulled or pushed. Any `personality.yaml` / `role.yaml` left in a project from an earlier version is deleted the next time the project is loaded.
+- The persona replaced the older personality and role settings, which are no longer surfaced in Dialog Studio and are no longer pulled or pushed. Any `personality.yaml` / `role.yaml` left in a project from an earlier version is deleted the next time the project is loaded.
 - For projects that predate the persona and have never authored one, the pulled content is **derived** server-side from the old personality and role. Nothing is stored until someone edits it, and `poly push` sends nothing while the file is untouched.
 - Editing `persona.txt` and pushing authors a real persona. From that point the content is fixed and no longer derived.
 

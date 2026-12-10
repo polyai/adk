@@ -138,7 +138,7 @@ prompt: Please read out your card number.
 
 A model name must be in the region's list, and only one model in the list may have it, or
 `poly validate` fails. With no saved list, run `poly library refresh` first. A model is pulled
-as the IDs Agent Studio stores (`provider` and `model` for `asr`, `provider_model_id` for `llm`)
+as the IDs Dialog Studio stores (`provider` and `model` for `asr`, `provider_model_id` for `llm`)
 when there's no saved list, the list doesn't have it, or more than one model has its name. The
 IDs keep working.
 

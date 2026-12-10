@@ -35,7 +35,7 @@ flows/{flow_name}/
   This function is the entry point for the file when called by the LLM.
 - Only the main function requires `@func_` decorators to define how it's run and shown to the LLM
 - Use `from _gen import *  # <AUTO GENERATED>` in your function to match the imports used when function is run by the agent.
-  This line is not pushed to Agent Studio, and must match this exact pattern.
+  This line is not pushed to Dialog Studio, and must match this exact pattern.
 
 ## Decorators
 

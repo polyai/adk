@@ -2,7 +2,7 @@
 
 ## Overview
 
-Tests are simulated conversations used to validate agent behaviour in Agent Studio. Each test case defines a user scenario, the channel to run on, optional tags, and assertions that check the agent's response and function calls.
+Tests are simulated conversations used to validate agent behaviour in Dialog Studio. Each test case defines a user scenario, the channel to run on, optional tags, and assertions that check the agent's response and function calls.
 
 ## Location
 

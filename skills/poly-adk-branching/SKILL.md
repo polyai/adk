@@ -2,7 +2,7 @@
 name: poly-adk-branching
 description: >
   This skill should be used when the user wants to "resolve merge conflicts", "merge a branch",
-  "fix conflict markers", "create a hotfix branch", "share changes for review", or manage
+  "fix conflict markers", "create a hotfix branch", "put a branch in staging", "share changes for review", or manage
   branches in a PolyAI ADK project — or when poly pull or poly branch merge reports conflicts.
   Covers branch management, the three-way merge model, non-interactive conflict resolution,
   and review gists. Part of the PolyAI ADK skills suite. Do NOT use for the everyday
@@ -44,7 +44,7 @@ Semantics that matter:
 
 ### Hotfix branches from a deployed environment
 
-`poly branch create my-hotfix --env live` snapshots the deployed environment into a fresh branch (also `sandbox`, `pre-release`). **Use with caution**: it overwrites your local project with the deployed state, and merging that branch back to main can roll back changes made after the snapshot. It fails on uncommitted local changes unless `--force`.
+`poly branch create my-hotfix --env live` snapshots the deployed environment into a fresh branch (also `--env staging`). **Use with caution**: it overwrites your local project with the deployed state, and merging that branch back to main can roll back changes made after the snapshot. It fails on uncommitted local changes unless `--force`.
 
 ## How pull merges
 
@@ -68,7 +68,7 @@ the incoming remote version
 poly branch merge 'Merge message'       # message required when merging into main
 ```
 
-A clean merge completes immediately and switches your checkout to the parent branch. Merging into `main` deploys to `sandbox` automatically. The web UI's **Merge** button hits the same endpoint — identical result.
+A clean merge completes immediately and switches your checkout to the parent branch. **Merging into `main` deploys to `live`** — never do it unless the user explicitly asks.
 
 If the merge deploys to `live` while an experiment is running, `--force` and `--json` merges are blocked without `--acknowledge-experiment`. Ask the user before adding it: it changes the live version the experiment compares against.
 
@@ -96,6 +96,15 @@ poly branch sync                        # bring the parent's newer changes into 
 ```
 
 Needs a checkout with no unpushed changes; a clean sync pulls the updated branch. On conflict it exits non-zero with the same table, and takes the same `--interactive` and `--resolutions` routes as a merge (`"ours"` is the parent, `"theirs"` the branch). As an agent: `poly branch sync --json`, then re-run with `--resolutions`.
+
+## Staging a branch
+
+```bash
+poly branch tag                         # tag the current branch; deploys it to staging
+poly branch untag                       # remove the tag
+```
+
+Only a branch created directly from `main` can be tagged, one per project, and never `main` itself. **A tagged branch is read-only**: pushes to it are rejected. To change it, create a branch from it, push there, and merge that branch into the tagged one; each merge redeploys staging, as does `poly branch sync`. Merging the tagged branch into `main` deploys it to live. `poly chat -e staging` chats with it. Tag or untag only when the user asks.
 
 ## Sharing changes for review
 
