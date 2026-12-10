@@ -13,7 +13,7 @@ The model that runs the agent on calls, in `llm`.
 
 ### Fields
 - **name** (str): The model's name, as `poly library llm` lists it. Only one model in the list may
-  have it. A model is pulled as the `model_id` Agent Studio stores when there's no saved list,
+  have it. A model is pulled as the `model_id` Dialog Studio stores when there's no saved list,
   the list doesn't have it, or more than one model has its name.
 
 ### Example
@@ -103,7 +103,7 @@ To turn it off, set `enabled: false`; the section can't be removed.
 - **enabled** (bool)
 - **preset**: `office-ambiance`, `restaurant-ambiance` or `whitenoise-subtle`. An unknown preset
   is a warning, not an error.
-- **loudness** (dB, -70 to -20): Agent Studio shows -70 as volume 0 and -20 as volume 100.
+- **loudness** (dB, -70 to -20): Dialog Studio shows -70 as volume 0 and -20 as volume 100.
 
 ### Example
 ```yaml

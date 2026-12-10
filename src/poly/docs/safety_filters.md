@@ -5,7 +5,7 @@
 Safety filters automatically block harmful content and prevent unsafe agent responses in real-time to protect both callers and your brand.
 They run on both user input and AI output to block risky content before it affects the conversation.
 
-In Agent Studio, content filtering can be set across four categories (violence, hate, sexual, self-harm) at both the project level and per-channel (voice/chat). Each category can be independently enabled and tuned to a sensitivity level.
+In Dialog Studio, content filtering can be set across four categories (violence, hate, sexual, self-harm) at both the project level and per-channel (voice/chat). Each category can be independently enabled and tuned to a sensitivity level.
 
 ## File structure
 ```

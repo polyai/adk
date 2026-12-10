@@ -2,7 +2,7 @@
 
 ## Overview
 
-Poly-ADK is a CLI tool and Python package for managing PolyAI Agent Studio projects locally. It provides a Git-like workflow for synchronizing agent configurations between your local filesystem and the Agent Studio platform, so agent development fits into your existing build and review cycles.
+Poly-ADK is a CLI tool and Python package for managing PolyAI Dialog Studio projects locally. It provides a Git-like workflow for synchronizing agent configurations between your local filesystem and the Dialog Studio platform, so agent development fits into your existing build and review cycles.
 
 Each project defines an AI voice or webchat agent. Resources in the project (flows, functions, topics, etc.) control the agent's runtime behavior.
 
@@ -13,7 +13,7 @@ Each project defines an AI voice or webchat agent. Resources in the project (flo
 ├── _gen/                               # Generated stubs - do not edit
 ├── agent_settings/                     # Agent identity and behavior
 │   ├── languages.yaml                  # Optional
-│   ├── persona.txt                     # The Agent Studio "Role" field
+│   ├── persona.txt                     # The Dialog Studio "Role" field
 │   ├── rules.txt
 │   ├── safety_filters.yaml
 │   └── experimental_config.json        # Optional
@@ -71,7 +71,7 @@ Each project defines an AI voice or webchat agent. Resources in the project (flo
 |---------|-------------|
 | `poly init` | Initialize a new project (interactive or with `--region`, `--account_id`, `--project_id`) |
 | `poly pull` | Pull remote config into local project (`-f` to force overwrite) |
-| `poly push` | Push local changes to Agent Studio (`-f` to force, `--dry-run` to preview, `--skip-validation`) |
+| `poly push` | Push local changes to Dialog Studio (`-f` to force, `--dry-run` to preview, `--skip-validation`) |
 | `poly status` | List changed files |
 | `poly diff` | Show full diffs (optionally for specific files, deployment hashes or between versions with `--before`/`--after`) |
 | `poly revert` | Revert local changes (all by default, or specific files) |
@@ -89,17 +89,17 @@ Use `poly -h` and `poly {command} -h` for more detailed information
 ## CLI Workflow
 
 The standard CLI workflow is the following:
-1. (If not already) Initialise the agent on the local machine using `poly init`. The Agent must exist on Agent Studio first. This will create the project in `account_id/project_id`
+1. (If not already) Initialise the agent on the local machine using `poly init`. The Agent must exist on Dialog Studio first. This will create the project in `account_id/project_id`
 2. Get latest version of project using `poly pull`. To override all local changes use the `--force` flag.
 3. Start a new branch `poly branch create {name}`. This must be done from the `main` branch. You can navigate between branches using `poly branch switch {name}` and check your current branch using `poly branch current` and existing branches with `poly branch list`
 4. Edit files locally, use `poly diff` and `poly status` to track changes.
-5. Validate your changes are valid with Agent Studio using `poly validate`
+5. Validate your changes are valid with Dialog Studio using `poly validate`
 6. Push changes with `poly push`
 7. Test and chat with your agent using `poly chat`
-8. (Optional) Once ready, use `poly review` and compare your changes to `main`/`sandbox` to generate a GitHub Gist to share with a reviewer. A GitHub environment token is required for this step.
-9. Merge your changes on Agent Studio by navigating to your branch and pressing "merge"
+8. (Optional) Once ready, use `poly review` and compare your changes to `main`/`live` to generate a GitHub Gist to share with a reviewer. A GitHub environment token is required for this step.
+9. Merge your changes with `poly branch merge '<message>'`. Merging into `main` deploys to live.
 
-If work is done to your branch on the Agent Studio UI that you wish to pull into your local version, you can use `poly pull`. This will merge those changes with yours and show merge markers if a merge conflict occurs.
+If work is done to your branch on the Dialog Studio UI that you wish to pull into your local version, you can use `poly pull`. This will merge those changes with yours and show merge markers if a merge conflict occurs.
 
 Commands also must be run from within your project folder. If you are not within your project folder, you can specify where your project is using the `--path` flag
 

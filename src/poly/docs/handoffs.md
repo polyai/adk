@@ -18,7 +18,7 @@ Each handoff has:
 - **is_default** (bool): Whether this is the default handoff.
 - **sip_config** (object): Transfer method configuration (see below).
 - **sip_headers** (list, optional): Custom SIP headers as `key`/`value` pairs, both text. A `key` is at most 100 letters, digits or `!#$%&'*+-.^_~`; a `value` is at most 1,000 printable ASCII characters.
-- **transfer_test_calls** (bool, optional): Whether test calls (from Agent Studio and the ADK) really transfer to this destination. Defaults to `true`; set `false` to stop test calls transferring here. A pull only writes it when it is `false`.
+- **transfer_test_calls** (bool, optional): Whether test calls (from Dialog Studio and the ADK) really transfer to this destination. Defaults to `true`; set `false` to stop test calls transferring here. A pull only writes it when it is `false`.
 
 ## SIP config types
 
@@ -67,7 +67,7 @@ A reason is always available to the agent. There is no setting for this yet.
 
 The file is the whole list: a push deletes reasons that aren't in `reasons`, and a file without `reasons` has none.
 
-To delete a destination that a reason transfers to, point the reason at another destination in the same push; `poly validate` refuses a `transfer_to` that names no destination. A destination deleted in Agent Studio moves its reasons to the default destination, and the next pull shows that. If no destination is left, the reason keeps the deleted destination's id, and `poly validate` reports it until you add one.
+To delete a destination that a reason transfers to, point the reason at another destination in the same push; `poly validate` refuses a `transfer_to` that names no destination. A destination deleted in Dialog Studio moves its reasons to the default destination, and the next pull shows that. If no destination is left, the reason keeps the deleted destination's id, and `poly validate` reports it until you add one.
 
 ## Default transfer message
 
