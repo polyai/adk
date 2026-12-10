@@ -13,7 +13,7 @@ metadata:
   requires:
     bins:
       - poly
-    install: "uv tool install polyai-adk"
+    install: "uv tool install polyai-adk --python 3.14"
 ---
 
 # PolyAI ADK workflow
@@ -37,7 +37,7 @@ This skill covers setup and the core loop. Load the matching skill when the task
 
 Assume `poly` is installed. If a command fails because it isn't:
 
-- **Install** → `uv tool install polyai-adk` (install `uv` first if needed: `curl -LsSf https://astral.sh/uv/install.sh | sh`)
+- **Install** → `uv tool install polyai-adk --python 3.14` (install `uv` first if needed: `curl -LsSf https://astral.sh/uv/install.sh | sh`)
 - **Update to latest** → `uv tool upgrade polyai-adk`
 
 ## 2. Authentication

@@ -14,7 +14,7 @@ metadata:
   requires:
     bins:
       - poly
-    install: "uv tool install polyai-adk"
+    install: "uv tool install polyai-adk --python 3.14"
 ---
 
 # Testing a PolyAI Agent

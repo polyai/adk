@@ -20,7 +20,7 @@ curl -LsSf https://astral.sh/uv/install.sh | sh   # or: brew install uv
 Then install the ADK as a tool:
 
 ```bash
-uv tool install polyai-adk
+uv tool install polyai-adk --python 3.14
 ```
 
 Confirm it worked:
@@ -32,7 +32,7 @@ poly --help
 To call your agent with [`poly call`](../reference/cli/call.md), install the `call` extra instead. It adds the audio and WebRTC dependencies, which are left out of the default install to keep it small:
 
 ```bash
-uv tool install "polyai-adk[call]"
+uv tool install "polyai-adk[call]" --python 3.14
 ```
 
 If you work in **VS Code** or **Cursor**, you can also install the [PolyAI ADK extension](../tooling/editor-extension.md) for resource-aware editing on top of the CLI.

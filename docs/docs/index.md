@@ -18,13 +18,13 @@ The ADK gives you a local, Git-like workflow for Dialog Studio projects: pull, e
 ## Install
 
 ```bash
-uv tool install polyai-adk
+uv tool install polyai-adk --python 3.14
 ```
 
 To place voice calls with [`poly call`](reference/cli/call.md), install the `call` extra, which adds the audio and WebRTC dependencies:
 
 ```bash
-uv tool install "polyai-adk[call]"
+uv tool install "polyai-adk[call]" --python 3.14
 ```
 
 ## Set up
