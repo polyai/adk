@@ -34,11 +34,7 @@ to track the matching branch, creating it from `main` if it doesn't exist yet.
 
 The ADK reflects the no-`main` rule throughout — `poly branch diff`, `merge`, `sync`, `tag`, and `untag` all refuse to run while you are on `main`. If a command tells you it does not support `main`, the fix is to switch to a branch.
 
-Branches exist on the platform, not just locally — `poly branch create` creates the branch in Dialog Studio, so a teammate can switch to it, and you can inspect it in the web UI. This also means the branch you are on determines what `poly push` writes to and what `poly chat` talks to.
-
-!!! warning "Local edits and Dialog Studio UI edits can collide"
-
-    The local workflow is not isolated from the web UI. If someone edits the same branch in Dialog Studio while you have local changes, both sets of edits are real and the next `poly pull` has to reconcile them. This is the situation the three-way merge below exists to handle.
+Branches exist on the platform, not just locally — `poly branch create` creates the branch in Dialog Studio, so a teammate can switch to it, and you can inspect it in the web UI. This also means the branch you are on determines what `poly push` writes to and what `poly chat` talks to. It also means your local work is not isolated from the web UI: if someone edits the same branch in Dialog Studio while you have local changes, the next `poly pull` merges both, as described [below](#how-poly-pull-merges).
 
 ## Diffs and reviews
 
@@ -88,6 +84,10 @@ the incoming remote version
 ```
 
 `poly pull` lists every file it left conflicted. **Until you resolve them, other commands fail** — reading a resource file that still contains markers raises a merge-conflict error, so `poly status`, `poly diff`, `poly validate`, and `poly push` will all refuse to run. Edit each file to the version you want, delete the markers, then carry on.
+
+!!! warning "`poly push` can leave conflict markers too"
+
+    Unless you pass `--force`, `poly push` pulls and merges the remote branch before it pushes, and so do `poly chat --push` and `poly test run --push`. If the branch has changed in a way that conflicts with your local edits, the push stops, lists the conflicted files, and leaves markers in them. Resolve them as above and push again.
 
 Two escape hatches:
 

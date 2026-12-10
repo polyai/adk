@@ -67,7 +67,7 @@ If your local checkout doesn't match a branch that still exists in Dialog Studio
 
 ## `poly branch create`
 
-Create a new branch, sourced from your current branch by default. In the standard deployment mode, a new branch can only be sourced from `main` — if you aren't currently on `main`, switch there first or pass `--from main` explicitly.
+Create a new branch, sourced from your current branch by default. The source must be `main` or a branch made directly from `main`, such as a tagged staging branch; from anywhere deeper, switch first or pass `--from main`.
 
 Examples:
 
@@ -85,7 +85,7 @@ poly branch create my-feature --from other-branch
 | Flag | Description |
 |---|---|
 | `--env`, `--environment` | Source the new branch from a deployed environment snapshot instead of `main`. Choices: `staging`, `live`. |
-| `--from BRANCH` | Source the new branch from a different existing branch instead of your current one. In the standard deployment mode, `main` is the only valid value. |
+| `--from BRANCH` | Source the new branch from a different existing branch instead of your current one: `main`, or a branch made directly from `main`. |
 | `--force`, `-f` | Create the branch even if there are uncommitted local changes on `main`. |
 
 When `--env live` or `--env staging` is specified:
@@ -95,10 +95,9 @@ When `--env live` or `--env staging` is specified:
 - that version is immediately pushed to the new branch, leaving a clean slate for hotfix changes
 - if there are local changes, the command fails unless `--force` is also passed
 
-!!! warning "Use `--env live` with caution"
+!!! warning "Merging an `--env` branch can roll back `main`"
 
-    Branching from a live deployment snapshot overwrites your local project with the live state. Merging this branch back to main may roll back changes introduced after the snapshot was taken.
-
+    With `--env staging` or `--env live`, the new branch holds the environment's snapshot, force-pushed over the copy of `main` it started from. Merging it back into `main` undoes any change made on `main` since that snapshot, and the merge goes live.
 
 `--json` output shape:
 
@@ -281,11 +280,7 @@ Interactive mode walks through each conflict and asks how to resolve it. For eve
 - pick `base` (revert to the original value)
 - open the value in `$EDITOR`/`$VISUAL` for free-form editing
 
-After every conflict is answered, the merge is re-attempted automatically.
-
-!!! tip "Set `$EDITOR` or `$VISUAL` before starting an interactive merge"
-
-    Interactive mode shells out to your editor for multiline or long values, falling back to `vi` if neither variable is set. `EDITOR="code --wait"` (or your editor of choice) makes this much smoother.
+After every conflict is answered, the merge is re-attempted automatically. Long or multiline values open in `$VISUAL` or `$EDITOR`, or `vi` if neither is set; for VS Code, set `EDITOR="code --wait"`.
 
 #### `--resolutions <source>`
 

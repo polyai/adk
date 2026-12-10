@@ -30,10 +30,6 @@ By default shows all deployments. Pass `--limit` to cap the number of entries sh
 | `--hash` | Hash of the version to start listing from. Overrides `--offset`. |
 | `--details` | Output each deployment with detailed information, including its change summary when it has one (see [`poly deployments show`](#poly-deployments-show)). |
 
-!!! tip "Use `--details` for readable output"
-
-    The default tabular view may wrap long URLs across multiple rows, making it unreadable in narrow terminals. `--details` produces a vertical layout that is easier to read.
-
 `--json` output shape:
 
 ~~~json
@@ -113,7 +109,7 @@ Adds `"dry_run": true` instead of rolling back when `--dry-run` is passed.
 
 ## `poly deployments experiment`
 
-Manage experiments for projects using the simplified deployment model, testing a top-level branch against the current live version. Up to 8 experiments can run at once, each with a single variant. `poly deployments experiment` requires a subcommand.
+Manage experiments, which test a top-level branch against the current live version. Up to 8 experiments can run at once, each with a single variant. `poly deployments experiment` requires a subcommand.
 
 Each conversation is assigned to at most one running experiment, so `live` traffic is split evenly between them, and an experiment's `--traffic` percentage applies within its own share. With one experiment running, `--traffic 50` routes 50% of `live` traffic to the variant; with two running, about 25%. Starting another experiment reduces the traffic the existing ones receive.
 

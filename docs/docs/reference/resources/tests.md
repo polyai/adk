@@ -49,10 +49,6 @@ test_suite/
 
 The directory is optional. Create it only when you have test cases to define.
 
-!!! info "Filename must match the test name"
-
-    The filename (without `.yaml`) must match the normalized form of the `name` field: lowercased, with punctuation replaced by underscores. `Greeting flow test` becomes `greeting_flow_test.yaml`. `poly push` rejects mismatched names.
-
 ## What a test case contains
 
 | Field | Required | Description |
@@ -239,9 +235,9 @@ api_mocks:
               summary: sunny
 ~~~
 
-!!! info "Operation names aren't cross-checked at push time"
+!!! info "Operation names aren't checked"
 
-    The integration name must match an existing `api_integration` resource; `poly push` rejects an unknown one. Operation names are not validated against the integration's configured operations — instead, renaming or deleting the underlying operation automatically cascades to any mocks that reference it, the same way the platform handles the rest of the integration/operations relationship.
+    A misspelt operation name passes `poly validate` and `poly push`, and the mock never applies. Only the integration name is checked against your `api_integration` resources. Renaming or deleting an operation in the integration updates the mocks that use it.
 
 ## Prompt assertions
 
@@ -334,7 +330,7 @@ prompt_assertions:
 - each `function_call_assertions[*].name` must match a global function under `functions/`, a flow function under `flows/<flow>/functions/`, or `builtin_handoff`, the platform tool the agent calls to hand off when the project has handoff reasons
 - each argument's `value_type` must be one of `string`, `integer`, `float`, `boolean`
 - each argument's `expected_value`, when set, must not be blank and must read as its `value_type`
-- the filename must match the normalized `name`
+- the filename must match the normalized `name`: lowercased, with punctuation and spaces replaced by underscores, so `Greeting flow test` is `greeting_flow_test.yaml`
 
 Validation runs automatically as part of `poly push`.
 
@@ -348,10 +344,6 @@ Test cases follow the standard ADK lifecycle:
 4. trigger and monitor the suite with `poly test run`
 
 `poly push` creates, updates, or deletes test cases on Dialog Studio to match local state, including `prompt_assertions` and `tags`. Use `poly test run` to trigger execution and `poly test show` / `poly test list` to inspect results — all without leaving the terminal. See [`poly test`](../cli/test.md) for the commands and their flags.
-
-!!! tip "Tests are branch-scoped"
-
-    Tests are pushed to the current branch and run against that branch's agent. Use a branch per scenario when iterating on flows or topics so test results map cleanly to the change under review.
 
 ## What to cover
 

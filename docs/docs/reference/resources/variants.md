@@ -54,7 +54,7 @@ Every attribute must provide a value for every defined variant, even if that val
 
 ## Attribute types
 
-An attribute with no `kind` is a string attribute, which is how every attribute behaved before types existed — existing files need no change.
+An attribute with no `kind` is a string attribute.
 
 Declaring a `kind` does two things: values are checked against it when you push, so a typo is caught at authoring time rather than on a live call, and the agent receives the value in its real type. A `number` attribute arrives as `3`, not `"3"`, and a `boolean` as `true`, not `"True"`.
 
@@ -69,10 +69,6 @@ Declaring a `kind` does two things: values are checked against it when you push,
 Values are written in their declared type. A quoted value is still read correctly — `max_retries: 3` and `max_retries: "3"` are the same attribute, and neither shows as a change against the other — but `poly pull` writes the native form.
 
 A blank value is allowed for every kind and means the attribute is not set for that variant yet.
-
-!!! info "`config` is per-kind"
-
-    Only `enum` takes a `config` today. It is nested rather than a top-level `enum_values` so a future kind can carry its own settings without every other kind growing a field it ignores — and because `values` at the top level is already the per-variant value map.
 
 Changing an attribute's `kind` does not convert its existing values. Update the values in the same change, or the push is rejected with the variants whose values no longer fit.
 

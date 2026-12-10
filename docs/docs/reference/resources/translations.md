@@ -57,7 +57,7 @@ Translations are referenced by name in rules, topics, and flow prompts:
 {{tn:greeting}}
 ~~~
 
-At runtime, the platform resolves the reference to the localized string for the current conversation language.
+At runtime, the platform resolves the reference to the localized string for the current conversation language. A key has the same value on voice and chat, so use separate keys when the two channels need different wording.
 
 ## Best practices
 
@@ -65,10 +65,6 @@ At runtime, the platform resolves the reference to the localized string for the 
 - ensure every configured language has an entry for every translation key before pushing
 - keep translation values consistent in tone and meaning across languages
 - prefer translation references over hard-coded strings in prompts when an agent supports more than one language
-
-!!! warning "Translation keys are shared across channels"
-
-    A translation key resolves to the same value on voice and chat. Use [SMS templates](./sms.md) when you need channel-specific copy.
 
 ## Related pages
 

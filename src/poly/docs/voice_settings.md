@@ -42,7 +42,7 @@ greeting:
 
 ## Style Prompt
 
-Channel-specific instructions that shape how the agent speaks. Separate from personality - use this for voice-specific guidance (e.g. phrasing, verbosity, tone of speech).
+Channel-specific instructions that shape how the agent speaks. Separate from the persona - use this for voice-specific guidance (e.g. phrasing, verbosity, tone of speech).
 
 ### Fields
 - **prompt**: Free-text style instructions. No resource references allowed.

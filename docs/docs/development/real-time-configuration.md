@@ -11,7 +11,7 @@ RTC sits outside the branch workflow. It is not branched, not versioned alongsid
 
 !!! warning "`poly rtc push --env live` writes directly to production"
 
-    There is no branch or review step. A push to `live` takes effect immediately. Push to `draft` first and verify it with `poly chat` on a branch, which reads the draft configuration.
+    There is no branch or review step. A push to `live` asks you to confirm (`--force` skips the prompt) and then takes effect immediately. Push to `draft` first and verify it with `poly chat` on a branch, which reads the draft configuration.
 
 ## Local layout
 
@@ -55,8 +55,6 @@ Each pull records the remote timestamp along with a base copy of the schema and 
 
 By default drift is merged rather than rejected. RTC merges **per key**, unlike resource files which merge per line: a key changed on only one side is applied cleanly, and only a key changed differently on both sides is a conflict. You can ask for a hard failure instead, or force your version to win.
 
-!!! info "Drift protection needs a prior pull"
-
-    Base copies only come from `poly rtc pull`. Push without ever having pulled and there is nothing to merge against, so the check is skipped — the ADK tells you to pull to enable it. Pulling first is the habit that makes drift protection work at all.
+The base copies only come from `poly rtc pull`, so pull before you edit. If you push without having pulled, there is nothing to compare against and the drift check is skipped.
 
 Every flag for these commands is in the [CLI reference](../reference/cli.md).

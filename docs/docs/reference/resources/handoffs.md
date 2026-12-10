@@ -57,7 +57,7 @@ A handoff uses one of three SIP methods:
 
 ## What a reason contains
 
-A reason tells the agent when to hand off, and what to do on each channel. When a project has reasons, the agent hands off by reason, and the reason's outcome for the conversation's channel decides what happens. A project without reasons keeps handing off to destinations as before.
+A reason tells the agent when to hand off, and what to do on each channel. When a project has reasons, the agent hands off by reason, and the reason's outcome for the conversation's channel decides what happens. A project without reasons hands off directly to destinations.
 
 | Field | Required | Description |
 |---|---|---|
@@ -232,10 +232,6 @@ Use {{fn:transfer_call}} when the user needs to be transferred to a specialist.
 - keep `sip_headers` minimal
 - only add custom SIP headers when the receiving system actually requires them
 - write a reason's `description` as the situation the agent should recognise, not as an instruction to transfer
-
-!!! tip "One purpose per handoff"
-
-    Avoid reusing a single handoff for multiple destinations or business cases. Clear handoff names make rules and code easier to understand.
 
 ## Related pages
 

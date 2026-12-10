@@ -16,7 +16,7 @@ poly diff --before hash1 --after hash2
 poly diff --files file1.yaml
 ~~~
 
-The optional `hash` positional is a shorthand for `--after`: `poly diff live` compares the previous version against the `live` deployment (`sandbox` and `pre-release` are also accepted, as is a specific version hash). Passing only `--before` compares that version against the current local project; passing only `--after` compares it against its immediately preceding version; passing both compares the two named versions or branches directly.
+The optional `hash` positional is a shorthand for `--after` and can't be combined with `--before` or `--after`: `poly diff live` compares the previous version against the `live` deployment, and a branch name or version hash works the same way. Passing only `--before` compares that version against the current local project; passing only `--after` compares it against its immediately preceding version; passing both compares the two named versions or branches directly.
 
 | Argument | Description |
 |---|---|
@@ -27,10 +27,6 @@ The optional `hash` positional is a shorthand for `--after`: `poly diff live` co
 | `--files` | List of files to show changes for. If not specified, shows all changed files. |
 | `--before` | Name of the original branch or version to compare with. If specified without `--after`, compares against the current local project. |
 | `--after` | Name of the branch or version to compare against. If specified without `--before`, compares against its previous version. |
-
-!!! info "`hash` vs. `--before`/`--after`"
-
-    The `hash` positional and `--before`/`--after` are mutually exclusive — passing both errors out.
 
 `--json` output shape:
 

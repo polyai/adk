@@ -1,6 +1,6 @@
 ---
 title: Confirm caller ID before sending SMS
-description: Stash the caller's number at call start, compare the last four digits for confirmation, then send an SMS — or ask for the number if it isn't available.
+description: Stash the caller's number at call start, read the last four digits back for confirmation, then send an SMS — or ask for the number if it isn't available.
 ---
 
 # Confirm caller ID before sending SMS
@@ -11,18 +11,14 @@ This pattern covers a very common voice + SMS flow: the agent has the caller's n
 
 ~~~text
 functions/start_function.py           ← stash caller_number at call start
-functions/caller_number_confirmed.py  ← check presence, compare last four
+functions/caller_number_confirmed.py  ← send to the confirmed or provided number
 config/sms_templates.yaml             ← the SMS template (alongside other templates)
 topics/Send Booking Link.yaml         ← topic that triggers the flow
 ~~~
 
 ## start_function.py
 
-Stash the raw `caller_number` at call start so it is available throughout the conversation.
-
-!!! warning "`start_function.py` may already exist"
-
-    If your project was set up via Quick Agent Setup, `start_function.py` likely already contains initialization logic. Add the `conv.state.caller_number` line to the existing function rather than replacing the file.
+Stash the raw `caller_number` at call start so it is available throughout the conversation. If your `start_function.py` already has code, add the `conv.state.caller_number` line to it rather than replacing the file.
 
 ~~~python
 from _gen import *  # <AUTO GENERATED>
@@ -35,7 +31,7 @@ def start_function(conv: Conversation):
 
 ## caller_number_confirmed.py
 
-Called when the caller has confirmed (or declined) sending the SMS. Branches on whether `caller_number` is present, then validates the last-four match before sending.
+Called when the caller has confirmed (or declined) sending the SMS. Sends to the number on file if the caller confirmed it and it is present, otherwise to the number they provided, and asks for a number if there is neither.
 
 ~~~python
 from _gen import *  # <AUTO GENERATED>
@@ -82,9 +78,9 @@ actions: |-
   Use {{fn:caller_number_confirmed}} with confirmed=False and the number they provide.
 ~~~
 
-!!! warning "Prose conditionals and empty variables"
+The model decides which of the two cases applies, and it can get that wrong. `caller_number_confirmed` checks again, so if the caller confirms but there's no number on file, it asks for one instead of sending.
 
-    The topic actions above use a natural-language conditional on `{{vrbl:caller_number}}`. This works when the variable is populated, but can behave unreliably if the variable is always empty (for example, in chat). If you need strict branching, move the presence check into `caller_number_confirmed` and call it unconditionally from the topic action.
+`poly chat` has no caller number, so `caller_number` is always empty there. To test the confirmation path, write a [test case](../reference/resources/tests.md) that sets [`caller_number`](../reference/resources/tests.md#caller_number). Use a number you own, in case the SMS is really sent.
 
 ## SMS template (config/sms_templates.yaml)
 
