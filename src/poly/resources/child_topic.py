@@ -1,4 +1,4 @@
-"""Handling and managing Agent Studio KB child topics
+"""Handling and managing Dialog Studio KB child topics
 
 A child topic is a KB Topic scoped to a single variant: it only applies when that variant
 is active. It lives in a separate collection from the base `knowledge_base.topics` --
@@ -59,7 +59,7 @@ def _get_variant_from_folder(
 @register_resource("child_topics")
 @dataclass
 class ChildTopic(Topic):
-    """Dataclass representing a variant-scoped Agent Studio KB child topic.
+    """Dataclass representing a variant-scoped Dialog Studio KB child topic.
 
     Stored at child_topics/<cleaned_variant_name>/<cleaned_topic_name>.yaml, separate from
     the base topics in topics/. The variant is not stored in the YAML -- it's inferred from

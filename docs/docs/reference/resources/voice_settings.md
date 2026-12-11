@@ -10,9 +10,6 @@ Voice settings configure how the agent behaves on the voice channel.
 They are defined in <code>voice/configuration.yaml</code>.
 </p>
 
-!!! note "Platform-provisioned — update only"
-    Voice settings are created automatically when a project is created. They can be updated with `poly push` but not created from scratch. See the [equivalent note on agent settings](./agent_settings.md) for details.
-
 Voice settings control what the agent says at the start of a call and how it should sound throughout the conversation.
 
 ## Location
@@ -22,6 +19,8 @@ voice/
 ├── configuration.yaml
 └── safety_filters.yaml       # Optional
 ~~~
+
+Dialog Studio creates the greeting, style prompt, disclaimer message and safety filters with the project. `poly push` updates them but can't create or delete them.
 
 ## What voice settings control
 
@@ -88,7 +87,7 @@ llm:
   name: PolyAI Raven 3.5
 ~~~
 
-`poly pull` writes the `model_id` Agent Studio stores, instead of a name, when there's no saved list for the region, the list doesn't have the model, or more than one model in the list has its name. The ID keeps working.
+`poly pull` writes the `model_id` Dialog Studio stores, instead of a name, when there's no saved list for the region, the list doesn't have the model, or more than one model in the list has its name. The ID keeps working.
 
 An end-to-end model handles speech itself, so the voice channel's ASR model and speech end delay don't apply with one. See [speech recognition](./speech_recognition.md#asr-settings).
 
@@ -101,7 +100,7 @@ The greeting is the first message the agent speaks when a call starts.
 | Field | Required | Description |
 |---|---|---|
 | `welcome_message` | No | Text of the greeting. Can be empty. Supports [`{{attr:...}}`](./variants.md), [`{{vrbl:...}}`](./variables.md), and [`{{tn:...}}`](./translations.md) references. |
-| `language_code` | Yes | BCP-47 language code, for example `en-GB` or `en-US`. |
+| `language_code` | No | BCP-47 language code, for example `en-GB` or `en-US`. Defaults to `en-GB`. |
 
 ### Example
 
@@ -141,10 +140,6 @@ style_prompt:
   prompt: You are a helpful and professional customer service assistant. Use natural, conversational phrasing.
 ~~~
 
-!!! tip "Keep voice guidance channel-specific"
-
-    Use the style prompt for voice-specific speaking guidance. Use agent settings for the broader identity, role, and behavioral rules that apply across the agent.
-
 ## Disclaimer message
 
 A disclaimer message is an optional notice played at the start of a call before the greeting.
@@ -161,7 +156,7 @@ Typical examples include:
 |---|---|---|
 | `message` | No | Disclaimer text. Supports [`{{attr:...}}`](./variants.md), [`{{vrbl:...}}`](./variables.md), and [`{{tn:...}}`](./translations.md) references. |
 | `enabled` | No | Whether the disclaimer is played. |
-| `language_code` | No | BCP-47 language code for the disclaimer. |
+| `language_code` | No | BCP-47 language code for the disclaimer. Defaults to `en-GB`. |
 
 ### Example
 
@@ -209,7 +204,7 @@ Background ambience is a sound played under the agent's speech, such as office n
 |---|---|
 | `enabled` | Whether ambience is played. |
 | `preset` | One of `office-ambiance`, `restaurant-ambiance` or `whitenoise-subtle`. |
-| `loudness` | Volume in dB. Agent Studio shows -70 dB as volume 0 and -20 dB as volume 100. |
+| `loudness` | Volume in dB. Dialog Studio shows -70 dB as volume 0 and -20 dB as volume 100. |
 
 ### Example
 
@@ -265,7 +260,7 @@ background_ambience:
 - `llm` can't be removed once it exists; set the model the channel should use instead.
 - `filler_phrases.initial_interval_seconds` must be at least 0.5, and `interval_seconds` at least 1. An enabled `filler_phrases` needs at least one phrase.
 - `background_ambience` can't be removed once it exists; set `enabled: false` instead.
-- `background_ambience` needs a `preset`, and `loudness` must be between -70 and -20. A preset Agent Studio doesn't know is a warning, not an error.
+- `background_ambience` needs a `preset`, and `loudness` must be between -70 and -20. A preset Dialog Studio doesn't know is a warning, not an error.
 - Keys inside `filler_phrases` and `background_ambience` must be ones listed above, so a misspelt key is an error rather than being ignored.
 
 ## Related pages

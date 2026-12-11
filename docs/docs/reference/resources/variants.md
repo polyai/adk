@@ -54,7 +54,7 @@ Every attribute must provide a value for every defined variant, even if that val
 
 ## Attribute types
 
-An attribute with no `kind` is a string attribute, which is how every attribute behaved before types existed — existing files need no change.
+An attribute with no `kind` is a string attribute.
 
 Declaring a `kind` does two things: values are checked against it when you push, so a typo is caught at authoring time rather than on a live call, and the agent receives the value in its real type. A `number` attribute arrives as `3`, not `"3"`, and a `boolean` as `true`, not `"True"`.
 
@@ -70,10 +70,6 @@ Values are written in their declared type. A quoted value is still read correctl
 
 A blank value is allowed for every kind and means the attribute is not set for that variant yet.
 
-!!! info "`config` is per-kind"
-
-    Only `enum` takes a `config` today. It is nested rather than a top-level `enum_values` so a future kind can carry its own settings without every other kind growing a field it ignores — and because `values` at the top level is already the per-variant value map.
-
 Changing an attribute's `kind` does not convert its existing values. Update the values in the same change, or the push is rejected with the variants whose values no longer fit.
 
 ### Blank values at runtime
@@ -85,17 +81,17 @@ A blank value behaves differently depending on the kind, and the difference only
 
 If a prompt depends on a typed attribute, give it a value for every variant rather than leaving one blank.
 
-### Types that Agent Studio shows but does not store
+### Types that Dialog Studio shows but does not store
 
-Agent Studio's type picker offers three types that have no equivalent here, because the platform stores them as one of the five kinds above:
+Dialog Studio's type picker offers three types that have no equivalent here, because the platform stores them as one of the five kinds above:
 
-| Agent Studio type | Stored as | Value shape in `values` |
+| Dialog Studio type | Stored as | Value shape in `values` |
 |---|---|---|
 | Date & time | `string` | `2026-09-03 14:30` |
 | Opening hours | `string` | `Mon: 09:00-17:00; Tue: 09:00-17:00; Wed: Closed; Thu: ...` — all seven days, `Mon` to `Sun`, separated by `; ` |
 | Voice | `enum` | A voice ID, from `config.values` |
 
-They are editor choices, not stored types. Agent Studio re-detects "Date & time" and "Opening hours" by matching the value's exact shape, so editing one of those values here into a different shape silently drops the attribute back to a plain text editor in the UI. The value itself still works. "Voice" is indistinguishable from any other `enum` once saved.
+They are editor choices, not stored types. Dialog Studio re-detects "Date & time" and "Opening hours" by matching the value's exact shape, so editing one of those values here into a different shape silently drops the attribute back to a plain text editor in the UI. The value itself still works. "Voice" is indistinguishable from any other `enum` once saved.
 
 ## Example
 
@@ -195,7 +191,7 @@ Variants let one agent behave differently in different contexts without duplicat
 Use `{{attr:attribute_name}}` in supported text fields such as:
 
 - flow step prompts
-- [topic](./topics.md) actions (not in `content` or `example_queries`)
+- [topic](./topics.md) `content` and `actions` (not `example_queries`)
 - rules (`rules.txt`)
 - persona (`persona.txt`)
 - greeting (`welcome_message`)
@@ -268,7 +264,7 @@ Common uses include:
 
     ---
 
-    See how variant attributes are used in topic actions.
+    See how variant attributes are used in topic content and actions.
     [Open topics](./topics.md)
 
 -   **Voice settings**

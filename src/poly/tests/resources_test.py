@@ -15,6 +15,7 @@ import threading
 import typing
 import unittest
 from typing import Optional
+from unittest.mock import patch
 
 import yaml
 from google.protobuf.json_format import MessageToDict
@@ -122,6 +123,7 @@ from poly.resources.phrase_filter import PhraseFilter
 from poly.resources.pronunciation import Pronunciation
 from poly.resources.resource import (
     MultiResourceYamlResource,
+    Resource,
     ResourceMapping,
     _parse_multi_resource_path,
     load_resources_from_projection,
@@ -1219,6 +1221,64 @@ def test_code(conv: Conversation, test_param: int):
                     func.validate(resource_mappings=mappings, functions=functions)
                 self.assertIn("calls a function that does not exist", str(cm.exception))
 
+    @staticmethod
+    def _entity_mappings(*names: str) -> list[ResourceMapping]:
+        """Mappings for entities with the given names."""
+        return [
+            ResourceMapping(
+                resource_id=f"ENTITY-{i}",
+                resource_name=name,
+                resource_type=Entity,
+                file_path="config/entities.yaml",
+                resource_prefix="entity",
+                flow_name=None,
+            )
+            for i, name in enumerate(names)
+        ]
+
+    def test_validate_references_to_existing_entities_pass(self):
+        """Entities read by name pass when declared, as do dict methods and guarded reads."""
+        mappings = self._entity_mappings("order_id", "Phone Number")
+        for line in [
+            "x = conv.entities.order_id.value",
+            "x = conv.entities['Phone Number'].value",
+            "x = conv.entities.get('order_id')",
+            "x = conv.entities.items()",
+            "x = 'missing' in conv.entities",
+            "x = getattr(conv.entities, 'missing', None)",
+            "conv.entities.order_id.value = None",
+            "x = 'conv.entities.missing'  # conv.entities.missing",
+        ]:
+            with self.subTest(line=line):
+                func = self._calling(line, FunctionType.TRANSITION)
+                self.assertIsNone(func.validate(resource_mappings=mappings))
+
+    def test_validate_reference_to_a_missing_entity_raises(self):
+        """An entity read by attribute, key or get must exist, in every kind of function."""
+        mappings = self._entity_mappings("order_id")
+        for line, function_type, reference in [
+            ("x = conv.entities.ordr_id.value", FunctionType.GLOBAL, "conv.entities.ordr_id"),
+            ("x = conv.entities['Order ID']", FunctionType.TRANSITION, "conv.entities['Order ID']"),
+            (
+                "x = conv.entities.get('ordr_id')",
+                FunctionType.START,
+                "conv.entities.get('ordr_id')",
+            ),
+            ("conv.entities.ordr_id.value = None", FunctionType.END, "conv.entities.ordr_id"),
+        ]:
+            with self.subTest(line=line):
+                func = self._calling(line, function_type)
+                with self.assertRaises(ValueError) as cm:
+                    func.validate(resource_mappings=mappings)
+                self.assertIn(
+                    f"{reference} references an entity that does not exist", str(cm.exception)
+                )
+
+    def test_validate_entity_references_skipped_without_entities(self):
+        """With no entities known, entity reads are not checked."""
+        func = self._calling("x = conv.entities.order_id.value")
+        self.assertIsNone(func.validate(resource_mappings=self._callees()[0]))
+
     def test_validate_ascii_function_and_parameter_names_pass(self):
         """ASCII identifiers are accepted for the function and its parameters."""
         func = self._global_function(
@@ -1751,7 +1811,7 @@ def my_func(conv: Conversation, booking_ref: Optional[str]):
     def test_missing_description_reads_as_empty_string(self):
         """A function with no @func_description must read back as "", not None.
 
-        Agent Studio stores an absent description as "", so returning None made every
+        Dialog Studio stores an absent description as "", so returning None made every
         such function (start/end functions in practice) compare unequal to its
         projection-read counterpart. "" also stops _generate_raw_output emitting a
         literal @func_description(None) that cannot be parsed back.
@@ -2193,7 +2253,7 @@ class TopicTests(unittest.TestCase):
                 self._topic(name=name).validate(resource_mappings=[])
 
     def test_validate_rejects_guardrail_name_prefix_in_any_case(self):
-        """Agent Studio reserves the `Guardrail - ` prefix for guardrails."""
+        """Dialog Studio reserves the `Guardrail - ` prefix for guardrails."""
         for name in ("Guardrail - Refunds", "guardrail - refunds", "  GUARDRAIL - Refunds"):
             with self.subTest(name=name):
                 with self.assertRaises(ValueError) as cm:
@@ -5624,14 +5684,14 @@ class ChannelLLMSettingsTests(unittest.TestCase):
         self.assertEqual(ChatLLMSettings.from_projection(projection), {})
 
     def test_setting_a_model_on_a_channel_without_one_sends_the_update(self):
-        """A new llm section pushes as the update command, since Agent Studio has no create."""
+        """A new llm section pushes as the update command, since Dialog Studio has no create."""
         settings = self._settings(model_id="MODEL-1")
 
         self.assertEqual(settings.create_command_type, "channel_update_llm_settings")
         self.assertEqual(settings.build_create_proto(), settings.build_update_proto())
 
     def test_removing_a_channels_model_is_refused(self):
-        """Agent Studio can't unset a channel's model, so a removed llm section is an error."""
+        """Dialog Studio can't unset a channel's model, so a removed llm section is an error."""
         errors = VoiceLLMSettings.validate_creates_and_deletes(
             {}, {VoiceLLMSettings: {"voice_llm_settings": self._settings(model_id="MODEL-1")}}
         )
@@ -9103,6 +9163,153 @@ class ApiIntegrationTest(unittest.TestCase):
         _, [update], _ = edited.get_new_updated_deleted_subresources(old)
         self.assertEqual(update.build_update_proto().schema_source, "observed")
 
+    def test_from_projection_reads_kind_and_mcp_annotations(self):
+        """An MCP integration keeps its kind and its tools' annotations; `{}` means none."""
+        projection = {
+            "apiIntegrations": {
+                "apiIntegrations": {
+                    "entities": {
+                        "int-mcp": {
+                            "name": "weather",
+                            "kind": "mcp",
+                            "operations": {
+                                "op-1": {
+                                    "id": "op-1",
+                                    "name": "get_forecast",
+                                    "method": "POST",
+                                    "resource": "get-forecast",
+                                    "mcpAnnotations": {"readOnlyHint": True, "title": "Forecast"},
+                                },
+                                "op-2": {
+                                    "id": "op-2",
+                                    "name": "alerts",
+                                    "method": "POST",
+                                    "resource": "alerts",
+                                    "mcpAnnotations": {},
+                                },
+                            },
+                        },
+                        "int-rest": {"name": "crm", "operations": {}},
+                    }
+                }
+            }
+        }
+        integrations = ApiIntegration.from_projection(projection)
+        mcp = integrations["int-mcp"]
+        self.assertEqual(mcp.kind, "mcp")
+        by_name = {op.name: op for op in mcp.operations}
+        self.assertEqual(
+            by_name["get_forecast"].mcp_annotations, {"readOnlyHint": True, "title": "Forecast"}
+        )
+        self.assertIsNone(by_name["alerts"].mcp_annotations)
+        self.assertEqual(integrations["int-rest"].kind, "rest")
+
+    def test_yaml_writes_kind_only_for_mcp_and_round_trips(self):
+        """A REST file never gains a `kind` key; an MCP one keeps it and its annotations."""
+        rest = _integration_with(_operation())
+        self.assertNotIn("kind", rest.to_yaml_dict())
+        mcp = ApiIntegration(
+            resource_id="int-1",
+            name="weather",
+            kind="mcp",
+            operations=[
+                _operation(
+                    method="POST",
+                    resource="get-forecast",
+                    mcp_annotations={"readOnlyHint": True},
+                )
+            ],
+        )
+        data = mcp.to_yaml_dict()
+        self.assertEqual(list(data)[:3], ["name", "description", "kind"])
+        self.assertEqual(data["kind"], "mcp")
+        self.assertEqual(data["operations"][0]["mcp_annotations"], {"readOnlyHint": True})
+        reread = ApiIntegration.from_yaml_dict(data, resource_id="int-1", name="weather")
+        self.assertEqual(reread.to_yaml_dict(), data)
+
+    def test_create_protos_carry_kind_and_mcp_annotations(self):
+        """kind is sent for an MCP integration only; annotations only when there are some."""
+        self.assertEqual(_integration_with(_operation()).build_create_proto().kind, "")
+        mcp = ApiIntegration(resource_id="int-1", name="weather", kind="mcp")
+        self.assertEqual(mcp.build_create_proto().kind, "mcp")
+        annotated = _operation(method="POST", resource="t", mcp_annotations={"title": "T"})
+        self.assertEqual(dict(annotated.build_create_proto().mcp_annotations), {"title": "T"})
+        self.assertFalse(_operation().build_create_proto().HasField("mcp_annotations"))
+
+    def test_update_clears_removed_mcp_annotations_on_an_mcp_tool_only(self):
+        """Removing annotations from an MCP tool sends `{}`; a REST update never sends the field."""
+
+        def mcp_integration(annotations):
+            return ApiIntegration(
+                resource_id="int-1",
+                name="weather",
+                kind="mcp",
+                operations=[_operation(method="POST", resource="t", mcp_annotations=annotations)],
+            )
+
+        _, [update], _ = mcp_integration(None).get_new_updated_deleted_subresources(
+            mcp_integration({"readOnlyHint": True})
+        )
+        proto = update.build_update_proto()
+        self.assertTrue(proto.HasField("mcp_annotations"))
+        self.assertEqual(dict(proto.mcp_annotations), {})
+
+        rest_update = _operation(description="new").build_update_proto()
+        self.assertFalse(rest_update.HasField("mcp_annotations"))
+
+    def test_annotation_change_is_an_update(self):
+        """Editing a tool's annotations alone is a change to push."""
+        old = _integration_with(_operation(mcp_annotations={"readOnlyHint": True}))
+        new = _integration_with(_operation(mcp_annotations={"readOnlyHint": False}))
+        _, updated, _ = new.get_new_updated_deleted_subresources(old)
+        self.assertEqual([op.name for op in updated], ["get"])
+
+    def test_kind_change_is_valid_and_sent_with_the_update(self):
+        """A file whose kind differs from the pulled one is valid, and its update carries the kind."""
+        integration = ApiIntegration.from_yaml_dict(
+            {"name": "weather", "kind": "mcp"},
+            resource_id="int-1",
+            name="weather",
+            known_kind="rest",
+        )
+        integration.validate()
+        self.assertEqual(integration.build_update_proto().kind, "mcp")
+
+    def test_unchanged_kind_is_left_out_of_the_update(self):
+        """An update that doesn't change the kind doesn't send one."""
+        integration = ApiIntegration.from_yaml_dict(
+            {"name": "weather", "kind": "mcp"},
+            resource_id="int-1",
+            name="weather",
+            known_kind="mcp",
+        )
+        self.assertFalse(integration.build_update_proto().HasField("kind"))
+
+    def test_kind_change_replaces_every_operation(self):
+        """Every old operation is deleted and every operation in the file is created anew."""
+        old = _integration_with(_operation(method="POST", resource="get"))
+        new = ApiIntegration(
+            resource_id="int-1",
+            name="api",
+            kind="mcp",
+            operations=[_operation(method="POST", resource="get")],
+        )
+        created, updated, deleted = new.get_new_updated_deleted_subresources(old)
+        self.assertEqual([op.name for op in created], ["get"])
+        self.assertNotEqual(created[0].resource_id, "op-1")
+        self.assertEqual(updated, [])
+        self.assertEqual([op.resource_id for op in deleted], ["op-1"])
+
+    def test_kind_matching_the_pulled_one_is_valid(self):
+        """The pulled kind written back unchanged passes."""
+        integration = ApiIntegration.from_yaml_dict(
+            {"name": "weather", "kind": "mcp"},
+            resource_id="int-1",
+            name="weather",
+            known_kind="mcp",
+        )
+        integration.validate()
+
 
 class VariableTest(unittest.TestCase):
     """Basic tests for the Variable resource."""
@@ -9745,7 +9952,7 @@ class AsrSettingsTests(unittest.TestCase):
         self._from_yaml(self.FULL_YAML).validate()
 
     def test_validate_rejects_out_of_range_values(self):
-        """Values outside Agent Studio's limits are rejected."""
+        """Values outside Dialog Studio's limits are rejected."""
         cases = {
             "speech_end_delay_ms": {"speech_end_delay_ms": 150},
             "max_per_call": {"barge_in": {"enabled": True, "max_per_call": -1}},
@@ -9879,7 +10086,7 @@ class VoiceFillerPhrasesTests(unittest.TestCase):
         self.assertIn("phrase", str(cm.exception))
 
     def test_validate_rejects_out_of_range_values(self):
-        """Values outside Agent Studio's limits are rejected."""
+        """Values outside Dialog Studio's limits are rejected."""
         cases = {
             "initial_interval_seconds": {"initial_interval_seconds": 0.2},
             "interval_seconds": {"interval_seconds": 0.5},
@@ -9963,7 +10170,7 @@ class VoiceBackgroundAmbienceTests(unittest.TestCase):
         self.assertIn("volume", str(cm.exception))
 
     def test_validate_rejects_loudness_out_of_range(self):
-        """Loudness outside Agent Studio's limits is rejected."""
+        """Loudness outside Dialog Studio's limits is rejected."""
         with self.assertRaises(ValueError) as cm:
             self._from_yaml({"preset": "office-ambiance", "loudness": -10}).validate()
         self.assertIn("loudness", str(cm.exception))
@@ -9990,7 +10197,7 @@ class VoiceBackgroundAmbienceTests(unittest.TestCase):
         self.assertEqual(proto.loudness, -40)
 
     def test_removing_the_section_cannot_be_pushed(self):
-        """Agent Studio can't clear ambience, so building its delete command raises."""
+        """Dialog Studio can't clear ambience, so building its delete command raises."""
         with self.assertRaises(NotImplementedError) as cm:
             self._from_yaml(self.YAML).build_delete_proto()
         self.assertIn("enabled: false", str(cm.exception))
@@ -10208,7 +10415,7 @@ class KeyphraseBoostingTests(unittest.TestCase):
         )
 
     def test_validate_collection_rejects_case_only_duplicates(self):
-        """Agent Studio matches case-insensitively, so these collide."""
+        """Dialog Studio matches case-insensitively, so these collide."""
         with self.assertRaises(ValueError) as cm:
             KeyphraseBoosting.validate_collection(
                 self._collection("Infusion Sets", "infusion sets")
@@ -10219,7 +10426,7 @@ class KeyphraseBoostingTests(unittest.TestCase):
         self.assertIn("'infusion sets'", message)
 
     def test_validate_collection_rejects_whitespace_only_duplicates(self):
-        """Agent Studio trims before comparing, so surrounding space is not a difference."""
+        """Dialog Studio trims before comparing, so surrounding space is not a difference."""
         with self.assertRaises(ValueError) as cm:
             KeyphraseBoosting.validate_collection(self._collection("Acme", " Acme "))
         self.assertIn("Duplicate keyphrases", str(cm.exception))
@@ -10262,7 +10469,7 @@ class KeyphraseBoostingTests(unittest.TestCase):
                 self.assertEqual(k.name, expected)
 
     def test_validate_collection_handles_resolved_scalars(self):
-        """A bare `true` and a quoted 'true' are the same phrase to Agent Studio."""
+        """A bare `true` and a quoted 'true' are the same phrase to Dialog Studio."""
         collection = {
             "kp-0": KeyphraseBoosting(resource_id="kp-0", name="x", keyphrase=True),
             "kp-1": KeyphraseBoosting(resource_id="kp-1", name="y", keyphrase="True"),
@@ -10549,7 +10756,7 @@ class TestApiIntegrationValidate(unittest.TestCase):
             self.assertIn(auth_type, str(ctx.exception))
 
     def test_environment_with_each_available_auth_type_is_valid(self):
-        """Every auth type Agent Studio can configure passes validation."""
+        """Every auth type Dialog Studio can configure passes validation."""
         for auth_type in AVAILABLE_AUTH_TYPES:
             with self.subTest(auth_type=auth_type):
                 integration = self._make_integration(
@@ -11051,6 +11258,65 @@ class TestApiIntegrationValidate(unittest.TestCase):
                         _operation(request_query_schema={"type": "string", "pattern": pattern})
                     ]
                 ).validate()
+
+    def _mcp_tool(self, **kwargs) -> ApiIntegrationOperation:
+        defaults = {"name": "get_forecast", "method": "POST", "resource": "get-forecast"}
+        defaults.update(kwargs)
+        return _operation(**defaults)
+
+    def test_mcp_tool_passes_validation(self):
+        """A tool name is not a URL path, and its input and output are the REST schema keys."""
+        self._make_integration(
+            kind="mcp",
+            operations=[
+                self._mcp_tool(
+                    request_body_schema={"type": "object"},
+                    response_schemas={"default": {"type": "object"}},
+                    mcp_annotations={"title": "Forecast", "readOnlyHint": True, "custom": [1]},
+                )
+            ],
+        ).validate()
+
+    def test_mcp_rules_raise_value_error(self):
+        """The platform's rules for an MCP integration's operations fail locally first."""
+        cases = {
+            "always POST": [self._mcp_tool(method="GET")],
+            "no request_query_schema": [self._mcp_tool(request_query_schema={"type": "object"})],
+            "under response_schemas 'default' only": [
+                self._mcp_tool(response_schemas={"200": {"type": "object"}})
+            ],
+            "one operation per tool": [
+                self._mcp_tool(),
+                self._mcp_tool(resource_id="op-2", name="forecast_again"),
+            ],
+            "'readOnlyHint' must be true or false": [
+                self._mcp_tool(mcp_annotations={"readOnlyHint": "yes"})
+            ],
+            "'title' must be text": [self._mcp_tool(mcp_annotations={"title": 3})],
+            "mcp_annotations must be a mapping": [self._mcp_tool(mcp_annotations=["x"])],
+            "longer than 4096": [self._mcp_tool(mcp_annotations={"title": "x" * 5000})],
+        }
+        for fragment, operations in cases.items():
+            with self.subTest(fragment=fragment):
+                integration = self._make_integration(kind="mcp", operations=operations)
+                with self.assertRaisesRegex(ValueError, re.escape(fragment)):
+                    integration.validate()
+
+    def test_unknown_kind_raises_value_error(self):
+        """kind is `rest` or `mcp`."""
+        with self.assertRaisesRegex(ValueError, "kind 'graphql' invalid"):
+            self._make_integration(kind="graphql").validate()
+
+    def test_rest_operation_with_mcp_annotations_raises_value_error(self):
+        """Annotations belong to MCP tools; a REST operation is refused with them."""
+        self._assert_invalid(
+            _operation(mcp_annotations={"readOnlyHint": True}),
+            "only an MCP integration's operations have mcp_annotations",
+        )
+
+    def test_rest_resource_still_needs_a_url_path(self):
+        """A tool name is only accepted as `resource` on an MCP integration."""
+        self._assert_invalid(_operation(resource="get-forecast"), "is not a valid URL path")
 
 
 class SafetyFiltersTests(unittest.TestCase):
@@ -12401,11 +12667,11 @@ class TestCaseTests(unittest.TestCase):
         )
 
     def test_validate_accepts_float_value_type(self):
-        """`float` is the decimal value type Agent Studio stores."""
+        """`float` is the decimal value type Dialog Studio stores."""
         self._test_case_with_argument(expected_value="1.5", value_type="float").validate()
 
     def test_number_value_type_is_read_as_float(self):
-        """`number` in a file is sent to Agent Studio, and written back, as `float`."""
+        """`number` in a file is sent to Dialog Studio, and written back, as `float`."""
         test_case = self._test_case_with_argument(expected_value="1.5", value_type="number")
         test_case.validate()
 
@@ -13495,6 +13761,64 @@ class TestCaseApiMocksTests(unittest.TestCase):
         # Also valid with no resource_mappings at all (integrations unknown).
         test_case.validate()
 
+    def test_validate_accepts_an_mcp_tool_result_mock(self):
+        """An MCP tool's mock is status 200, no headers, and the tool's result as the body."""
+        result = {
+            "content": [{"type": "text", "text": "Pages"}],
+            "structuredContent": {"pages": 2},
+            "isError": False,
+        }
+        test_case = self._test_case(
+            api_mocks=self._api_mocks(
+                {"wiki": {"read": [ApiResponseRule(respond=ApiResponse(status=200, body=result))]}}
+            )
+        )
+
+        test_case.validate(
+            resource_mappings=[self._integration_mapping("wiki")], mcp_integrations={"wiki"}
+        )
+
+    def test_validate_rejects_an_mcp_mock_that_is_not_a_tool_result(self):
+        cases = {
+            "always 200": ApiResponse(status=201, body={}),
+            "has no headers": ApiResponse(status=200, body={}, headers={"x": "y"}),
+            "the body must be the tool's result": ApiResponse(status=200, body="plain text"),
+            "has only content": ApiResponse(status=200, body={"pages": []}),
+            "list of text blocks": ApiResponse(
+                status=200, body={"content": [{"type": "image", "data": "x"}]}
+            ),
+            "true or false": ApiResponse(status=200, body={"isError": "no"}),
+        }
+        for message, respond in cases.items():
+            with self.subTest(message=message):
+                test_case = self._test_case(
+                    api_mocks=self._api_mocks(
+                        {"wiki": {"read": [ApiResponseRule(respond=respond)]}}
+                    )
+                )
+                with self.assertRaises(ValueError) as ctx:
+                    test_case.validate(mcp_integrations={"wiki"})
+                self.assertIn(message, str(ctx.exception))
+
+    def test_validate_holds_only_mcp_integrations_to_the_tool_result_shape(self):
+        test_case = self._test_case(
+            api_mocks=self._api_mocks(
+                {
+                    "crm": {
+                        "get_customer": [
+                            ApiResponseRule(
+                                respond=ApiResponse(
+                                    status=404, body={"error": "missing"}, headers={"x": "y"}
+                                )
+                            )
+                        ]
+                    }
+                }
+            )
+        )
+
+        test_case.validate(mcp_integrations={"wiki"})
+
     def test_validate_rejects_bad_status(self):
         for bad_status in (0, 999, "200", True, False):
             with self.subTest(status=bad_status):
@@ -13830,6 +14154,62 @@ class TestCaseApiMocksTests(unittest.TestCase):
         self.assertIn("api_mocks.crm.get_customer[0]", message)
         self.assertIn("respond.headers", message)
         self.assertIn("must be a mapping", message)
+
+
+class SaveToFileTests(unittest.TestCase):
+    """Tests for Resource.save_to_file."""
+
+    def setUp(self):
+        tmp_dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp_dir)
+        self.path = os.path.join(tmp_dir, "topics", "a.yaml")
+
+    def _set_old_mtime(self):
+        os.utime(self.path, ns=(1_000_000_000, 1_000_000_000))
+
+    def test_writes_a_new_file(self):
+        Resource.save_to_file("name: a\n", self.path)
+
+        with open(self.path, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "name: a\n")
+
+    def test_leaves_a_file_holding_the_same_content_untouched(self):
+        Resource.save_to_file("name: a\ncontent: é\n", self.path)
+        self._set_old_mtime()
+
+        Resource.save_to_file("name: a\ncontent: é\n", self.path)
+
+        self.assertEqual(os.stat(self.path).st_mtime_ns, 1_000_000_000)
+
+    def test_compares_with_the_line_endings_a_write_would_use(self):
+        os.makedirs(os.path.dirname(self.path))
+        with open(self.path, "wb") as f:
+            f.write("name: a\n".replace("\n", os.linesep).encode("utf-8"))
+        self._set_old_mtime()
+
+        Resource.save_to_file("name: a\n", self.path)
+
+        self.assertEqual(os.stat(self.path).st_mtime_ns, 1_000_000_000)
+
+    def test_rewrites_a_file_whose_content_differs(self):
+        Resource.save_to_file("name: a\n", self.path)
+        self._set_old_mtime()
+
+        Resource.save_to_file("name: b\n", self.path)
+
+        with open(self.path, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "name: b\n")
+        self.assertNotEqual(os.stat(self.path).st_mtime_ns, 1_000_000_000)
+
+    def test_rewrites_a_file_of_another_size_without_reading_it(self):
+        Resource.save_to_file("name: a\n", self.path)
+
+        with patch("builtins.open", wraps=open) as opened:
+            Resource.save_to_file("name: longer\n", self.path)
+
+        self.assertEqual([call.args[1] for call in opened.call_args_list], ["w"])
+        with open(self.path, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "name: longer\n")
 
 
 class ParseMultiResourcePathTests(unittest.TestCase):
@@ -15829,7 +16209,7 @@ example_queries:
         self.assertIn("'tags' should be a list of str", str(cm.exception))
 
     def test_valid_tags_pass_validation(self):
-        """Long tags pass: imported topics can have tags longer than the Agent Studio input allows."""
+        """Long tags pass: imported topics can have tags longer than the Dialog Studio input allows."""
         tags = ["billing", "can I send you the directions?"]
 
         self.assertIsNone(_topic(tags=tags).validate(resource_mappings=[]))
@@ -15854,7 +16234,7 @@ example_queries:
         self.assertIn("Duplicate tags: ['billing']", str(cm.exception))
 
     def test_duplicate_tags_fail_validation(self):
-        """Tags are case-sensitive in Agent Studio, so only exact repeats are duplicates."""
+        """Tags are case-sensitive in Dialog Studio, so only exact repeats are duplicates."""
         _topic(tags=["billing", "Billing"]).validate(resource_mappings=[])
 
         with self.assertRaises(ValueError) as cm:
@@ -17478,7 +17858,7 @@ class MCPServerTests(unittest.TestCase):
             self.assertEqual(MCPServer.discover_resources(tmpdir), [])
 
     def test_server_without_provider_id_is_keyed_like_agent_studio(self):
-        """A server with no providerId gets custom:<id>, the key Agent Studio shows.
+        """A server with no providerId gets custom:<id>, the key Dialog Studio shows.
 
         Without it the server would have no name, discovery would skip it, and
         the next push would delete it.
@@ -17727,7 +18107,7 @@ class OutboundCampaignTests(unittest.TestCase):
         self.assertEqual(call.data["defaultRoute"], "end-1")
 
     def test_campaigns_with_the_same_cleaned_name_are_renamed_from_the_second_oldest(self):
-        """Agent Studio allows duplicate names, so a clash must not stop the whole pull."""
+        """Dialog Studio allows duplicate names, so a clash must not stop the whole pull."""
         projection = campaigns_projection(
             _campaign_entity(createdAt="2026-02-01T00:00:00Z"),
             _campaign_entity(campaign_id="CMPGN-TWO", name="Reminders!", createdAt="2026-01-01"),
@@ -18029,7 +18409,7 @@ class OutboundCampaignTests(unittest.TestCase):
             campaign.validate(resource_mappings=[])
 
     def test_blank_text_settings_are_read_as_unset(self):
-        """Agent Studio returns a blank setting as null, so a blank must not count as a change."""
+        """Dialog Studio returns a blank setting as null, so a blank must not count as a change."""
         campaign = OutboundCampaign.from_yaml_dict(
             {"name": "Reminders", "settings": {"fromNumber": "", "country": "US"}}, "CMPGN-ONE"
         )

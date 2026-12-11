@@ -1,11 +1,11 @@
 ---
 title: Working locally
-description: Understand how the PolyAI ADK maps Agent Studio projects onto a local development workflow.
+description: Understand how the PolyAI ADK maps Dialog Studio projects onto a local development workflow.
 ---
 
 # Working locally
 
-With the ADK, you work on Agent Studio projects from your local machine instead of exclusively through the browser.
+With the ADK, you work on Dialog Studio projects from your local machine instead of exclusively through the browser.
 
 Your local filesystem becomes your primary editing surface. You can:
 
@@ -13,11 +13,11 @@ Your local filesystem becomes your primary editing surface. You can:
 - review changes with Git-style workflows
 - validate changes before pushing
 - work in **VS Code** or **Cursor** with the [PolyAI ADK extension](../tooling/editor-extension.md), or pair the ADK with [AI coding agents](../tooling/tooling.md#coding-agents) such as **Claude Code**
-- test and iterate before merging in Agent Studio
+- test and iterate on a branch before you merge it into live
 
 ## What a local project contains
 
-Each local ADK project represents an Agent Studio project.
+Each local ADK project represents a Dialog Studio project.
 
 A project can define a voice or webchat agent, and its runtime behavior is controlled by resources such as flows, functions, topics, settings, and configuration files.
 
@@ -57,18 +57,14 @@ A typical project structure looks like this:
 └── project.yaml                        # Project metadata
 ~~~
 
-!!! info "Generated files"
-
-    Files under `_gen/` are generated stubs and should not be edited directly.
-
 ## The development workflow
 
-The ADK does not replace Agent Studio. It acts as the local development layer around it: your local filesystem becomes the main editing surface, while Agent Studio remains the place where work is previewed, reviewed, and deployed.
+The ADK does not replace Dialog Studio. It acts as the local development layer around it: your local filesystem becomes the main editing surface, and Dialog Studio hosts your branches and runs the agent. `poly push` updates a branch; merging a branch into `main`, from the CLI or in Dialog Studio, is what deploys it.
 
 A typical cycle looks like this:
 
 1. **Start on `main`** and pull the latest state — `poly pull`
-2. **Create a branch** — `poly branch create <branch_name>`. You cannot work on `main`; every change is made on a branch.
+2. **Create a branch** — `poly branch create <branch_name>`. Every change is made on a branch. If you push while on `main`, the push creates a branch with a generated name for you.
 3. **Edit resources** on disk, in whichever editor you prefer
 4. **Inspect your local edits** — `poly status` and `poly diff`
 5. **Validate** — `poly validate`
@@ -76,18 +72,12 @@ A typical cycle looks like this:
 7. **Test the agent** — `poly chat` to talk to it, `poly call` to call it (mic + speaker), or `poly test run` for the simulated conversation tests in `test_suite/`
 8. **Iterate** — repeat steps 3–7
 9. **Review the whole branch** — `poly branch status` and `poly branch diff` show every change since the branch was created; share them with `poly branch review` if you want a second pair of eyes
-10. **Merge** — [`poly branch merge`](../reference/cli/branch.md#poly-branch-merge) `'<message>'`
-
-!!! tip "File-level and branch-level inspection are different"
-
-    `poly status` and `poly diff` show the edits you have not pushed yet. `poly branch status` and `poly branch diff` show everything on the branch since you created it, including changes you have already pushed.
+10. **Merge** — [`poly branch merge`](../reference/cli/branch.md#poly-branch-merge) `'<message>'`, which deploys the branch to live
 
 Both `poly chat` and `poly test run` run against the last pushed state, so push before you test — or use `poly chat --push` and `poly test run --push` to do both in one step.
 
-!!! tip "Run commands from the project folder"
-
-    ADK commands are expected to be run from within the local project directory. If needed, use the `--path` flag to point to a project explicitly.
+Run `poly` commands from inside the project folder or any folder below it, or point them at a project with `--path`.
 
 ## Deploying your changes
 
-Merging your branch updates `main`, which is deployed automatically to the `sandbox` environment. From there you promote up through `pre-release` to `live` — see [environments and deployment](./environments-and-deployment.md).
+Merging your branch into `main` deploys it to `live`, so test and review on the branch first. To check a change in staging before it goes live, tag a branch. See [environments and deployment](./environments-and-deployment.md).

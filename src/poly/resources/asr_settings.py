@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# Limits of Agent Studio's voice settings. The backend only checks for non-negative values.
+# Limits of Dialog Studio's voice settings. The backend only checks for non-negative values.
 SPEECH_END_DELAY_MS_MIN = 200
 SPEECH_END_DELAY_MS_MAX = 1500
 

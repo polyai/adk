@@ -55,6 +55,8 @@ from poly.resources.flows import (
 )
 from poly.utils import prepush, stub_gen
 from poly.utils.locked_file import open_locked, read_locked
+from poly.utils.request_context import current_command, running_command, source_headers
+from poly.version import __version__
 
 
 class MergeUtilsTests(unittest.TestCase):
@@ -359,9 +361,7 @@ class GeneratedTypeStubPackageTests(unittest.TestCase):
         and names re-exported in __all__ that the stubs never defined.
         """
         # The stubs import pydantic, which is not a test dependency.
-        fake_pydantic = types.ModuleType("pydantic")
-        fake_pydantic.BaseModel = object
-        sys.modules["pydantic"] = fake_pydantic
+        sys.modules["pydantic"] = _fake_pydantic()
         sys.path.insert(0, self.project_path)
         importlib.invalidate_caches()
 
@@ -382,9 +382,7 @@ class CommittedTypeStubTests(unittest.TestCase):
     def setUp(self) -> None:
         """Fake pydantic (a runtime-only dependency the stubs import)."""
         self._original_pydantic = sys.modules.get("pydantic")
-        fake_pydantic = types.ModuleType("pydantic")
-        fake_pydantic.BaseModel = object
-        sys.modules["pydantic"] = fake_pydantic
+        sys.modules["pydantic"] = _fake_pydantic()
 
     def tearDown(self) -> None:
         """Restore pydantic and drop poly.types submodules imported by the walk."""
@@ -426,8 +424,127 @@ class CommittedTypeStubTests(unittest.TestCase):
                 self.assertIsNone(match)
 
 
+def _fake_pydantic() -> types.ModuleType:
+    """A stand-in for the pydantic names the stubs import."""
+    fake = types.ModuleType("pydantic")
+    fake.BaseModel = fake.Json = object
+    fake.StrictBool, fake.StrictStr = bool, str
+    return fake
+
+
 class CodeUtilsTests(unittest.TestCase):
     """Tests for code manipulation and formatting utilities."""
+
+    def test_format_code_with_ruff_keeps_fixes_when_problems_remain(self):
+        # The unused import can be fixed; the undefined name can't.
+        code = "import os\n\n\ndef f():\n    return undefined_name\n"
+
+        formatted = resource_utils.format_code_with_ruff(code, "f")
+
+        self.assertNotIn("import os", formatted)
+        self.assertIn("return undefined_name", formatted)
+
+    def test_format_code_with_ruff_finds_no_problems_in_a_clean_function_file(self):
+        code = (
+            "from _gen import *\n\n\n"
+            '@func_description("Says hello")\n'
+            "def greet(conv: Conversation):\n"
+            "    return conv.state\n"
+        )
+
+        real_run = resource_utils.subprocess.run
+        exit_codes = []
+
+        def run(*args, **kwargs):
+            process = real_run(*args, **kwargs)
+            exit_codes.append(process.returncode)
+            return process
+
+        with patch.object(resource_utils.subprocess, "run", side_effect=run):
+            formatted = resource_utils.format_code_with_ruff(code, "greet")
+
+        self.assertEqual(formatted, code)
+        self.assertEqual(exit_codes, [0, 0])  # ruff format, then ruff check --fix
+
+    def test_preformat_with_ruff_matches_formatting_each_code(self):
+        codes = [
+            "values=[1,2 ,3]\n",
+            "import os\n\n\ndef f():\n    return undefined_name\n",
+            "def f(:\n    pass\n",
+            "values=[1,2 ,3]\n",
+        ]
+        logger_name = resource_utils.logger.name
+
+        with patch.object(resource_utils, "_preformatted", (None, {})):
+            with self.assertLogs(logger_name, "ERROR"):
+                one_at_a_time = [resource_utils.format_code_with_ruff(code, "f") for code in codes]
+            resource_utils.preformat_with_ruff(codes)
+            with (
+                patch.object(resource_utils.subprocess, "run", side_effect=AssertionError),
+                self.assertLogs(logger_name, "ERROR") as logs,
+            ):
+                together = [resource_utils.format_code_with_ruff(code, "f") for code in codes]
+
+        self.assertEqual(together, one_at_a_time)
+        self.assertIn("Ruff formatting failed for f.", "\n".join(logs.output))
+
+    def _work_in_temp_dir(self) -> str:
+        """Change into a new temp dir until the test ends, and return its path."""
+        directory = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, directory)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(directory)
+        return directory
+
+    def test_preformat_with_ruff_splits_a_long_list_of_files(self):
+        codes = [f"values=[{index},2 ,3]\n" for index in range(5)]
+        one_at_a_time = [resource_utils.format_code_with_ruff(code, "f") for code in codes]
+
+        with (
+            patch.object(resource_utils, "_preformatted", (None, {})),
+            # Room for the names of two files per ruff run.
+            patch.object(resource_utils, "_MAX_FILE_ARGUMENTS_LENGTH", 20),
+            patch.object(
+                resource_utils.subprocess, "run", wraps=resource_utils.subprocess.run
+            ) as run,
+        ):
+            resource_utils.preformat_with_ruff(codes)
+            self.assertEqual(run.call_count, 6)
+            for call in run.call_args_list:
+                self.assertLessEqual(len([a for a in call.args[0] if a.endswith(".py")]), 2)
+            run.side_effect = AssertionError
+            together = [resource_utils.format_code_with_ruff(code, "f") for code in codes]
+
+        self.assertEqual(together, one_at_a_time)
+
+    def test_preformat_with_ruff_keeps_nothing_when_ruff_fails(self):
+        directory = self._work_in_temp_dir()
+        with open(os.path.join(directory, "ruff.toml"), "w", encoding="utf-8") as f:
+            f.write('line-length = "long"\n')
+        code = "values=[1,2 ,3]\n"
+
+        with patch.object(resource_utils, "_preformatted", (None, {})):
+            resource_utils.preformat_with_ruff([code])
+            with self.assertLogs(resource_utils.logger.name, "ERROR") as logs:
+                formatted = resource_utils.format_code_with_ruff(code, "f")
+
+        self.assertEqual(formatted, code)
+        self.assertIn("Ruff formatting failed for f.", "\n".join(logs.output))
+
+    def test_preformat_with_ruff_results_are_dropped_when_the_config_changes(self):
+        directory = self._work_in_temp_dir()
+        config_path = os.path.join(directory, "ruff.toml")
+        with open(config_path, "w", encoding="utf-8") as f:
+            f.write("line-length = 100\n")
+        code = "values = [111111, 222222, 333333]\n"
+
+        with patch.object(resource_utils, "_preformatted", (None, {})):
+            resource_utils.preformat_with_ruff([code])
+            with open(config_path, "w", encoding="utf-8") as f:
+                f.write("line-length = 20\n")
+            formatted = resource_utils.format_code_with_ruff(code, "f")
+
+        self.assertEqual(formatted, "values = [\n    111111,\n    222222,\n    333333,\n]\n")
 
     def test_restore_function_def_line(self):
         # Test restoring function definition line
@@ -1997,6 +2114,23 @@ class LockedFileTest(unittest.TestCase):
             f.truncate()
 
         self.assertEqual(read_locked(self.path), b"short")
+
+
+class SourceHeadersTests(unittest.TestCase):
+    """Tests for the headers every platform request starts from."""
+
+    def test_command_header_only_while_a_command_runs(self):
+        """Outside a command there is no X-Poly-Command; inside, it names the command."""
+        ua = {"User-Agent": f"polyai-adk/{__version__}"}
+        self.assertEqual(source_headers("apikey"), {**ua, "X-Poly-Source": "apikey"})
+
+        with running_command("deployments", "list"):
+            self.assertEqual(
+                source_headers(),
+                {**ua, "X-Poly-Source": "adk", "X-Poly-Command": "deployments list"},
+            )
+
+        self.assertIsNone(current_command())
 
 
 if __name__ == "__main__":

@@ -5,11 +5,11 @@ description: Reference for the `poly project` command.
 
 # `poly project`
 
-Manage Agent Studio projects. `poly project` requires a subcommand.
+Manage Dialog Studio projects. `poly project` requires a subcommand.
 
 ## `poly project list`
 
-List Agent Studio projects in an account.
+List Dialog Studio projects in an account.
 
 Examples:
 
@@ -22,8 +22,8 @@ Run with no arguments and `poly project list` walks you through interactive drop
 
 | Flag | Description |
 |---|---|
-| `--region` | Region for the Agent Studio project. One of `us`, `eu`, `uk`, `studio` — see [Regions](../cli.md#regions). |
-| `--account_id` | Account ID for the Agent Studio project. |
+| `--region` | Region for the Dialog Studio project. One of `us`, `eu`, `uk`, `studio` — see [Regions](../cli.md#regions). |
+| `--account_id` | Account ID for the Dialog Studio project. |
 
 !!! info "`--json` requires explicit flags for `poly project list`"
 
@@ -47,7 +47,7 @@ Run with no arguments and `poly project list` walks you through interactive drop
 
 ## `poly project create`
 
-Create a new Agent Studio project under an account, then initialize it locally.
+Create a new Dialog Studio project under an account, then initialize it locally.
 
 Examples:
 
@@ -63,7 +63,7 @@ Run with no arguments and `poly project create` walks you through interactive pr
 
 If left empty, the project ID is auto-generated on the platform. Custom project IDs are only supported for enterprise accounts.
 
-After the project is created in Agent Studio, `poly project create` automatically runs the same local initialization as [`poly init`](./init.md), pulling the new project's configuration into `{base_path}/{account_id}/{project_id}`.
+After the project is created in Dialog Studio, `poly project create` automatically runs the same local initialization as [`poly init`](./init.md), pulling the new project's configuration into `{base_path}/{account_id}/{project_id}`.
 
 | Flag | Description |
 |---|---|
@@ -90,7 +90,7 @@ After the project is created in Agent Studio, `poly project create` automaticall
 
 ## `poly project delete`
 
-Delete an Agent Studio project.
+Delete a Dialog Studio project.
 
 Examples:
 
@@ -127,7 +127,7 @@ Run with no arguments and `poly project delete` opens an interactive picker to s
 
 ## `poly project duplicate`
 
-Duplicate an Agent Studio project into a new project on the same region.
+Duplicate a Dialog Studio project into a new project on the same region.
 
 Examples:
 

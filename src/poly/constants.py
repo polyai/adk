@@ -8,6 +8,7 @@ import os
 # User-level state lives here: stored credentials, the update-check stamp, and
 # anything else that belongs to the user rather than to a single project.
 POLY_HOME_DIR = os.path.expanduser("~/.poly")
+PACKAGE_NAME = "polyai-adk"
 
 # The region names the CLI advertises, keyed to the internal identifier that the
 # credential file, the ``POLY_ADK_KEY_<REGION>`` suffixes and the API hosts use.

@@ -1,4 +1,4 @@
-"""Base class for Agent Studio Resource
+"""Base class for Dialog Studio Resource
 
 Copyright PolyAI Limited
 """
@@ -73,7 +73,7 @@ class ResourceMapping:
 
 @dataclass
 class BaseResource(ABC):
-    """Abstract base class for resources in the Agent Studio."""
+    """Abstract base class for resources in the Dialog Studio."""
 
     resource_id: str
 
@@ -116,11 +116,15 @@ class BaseResource(ABC):
 
 @dataclass
 class Resource(BaseResource, ABC):
-    """Abstract base class for resources in the Agent Studio."""
+    """Abstract base class for resources in the Dialog Studio."""
 
     resource_id: str
     name: str
     slim: bool = field(default=False, repr=False, init=False)
+
+    # Whether format_resource is format_code_with_ruff on the file's text, so files of this type
+    # can be formatted together in one ruff run (resource_utils.preformat_with_ruff).
+    formats_with_ruff: ClassVar[bool] = False
 
     @staticmethod
     def get_resource_prefix(**kwargs) -> str:
@@ -281,9 +285,21 @@ class Resource(BaseResource, ABC):
 
     @staticmethod
     def save_to_file(content: str, file_path: str) -> None:
-        """Save the formatted content to a file."""
+        """Save the formatted content to a file, leaving it untouched if it already holds it."""
         if not os.path.exists(os.path.dirname(file_path)):
             os.makedirs(os.path.dirname(file_path))
+
+        # Text mode writes each "\n" as os.linesep, so these are the bytes a write would leave.
+        # Skipping identical writes keeps the file's modification time, and reading is cheaper.
+        # Only a file of the same size can hold them, so others are written without a read.
+        expected = content.replace("\n", os.linesep).encode("utf-8")
+        try:
+            if os.stat(file_path).st_size == len(expected):
+                with open(file_path, "rb") as file:
+                    if file.read() == expected:
+                        return
+        except OSError:
+            pass
 
         try:
             with open(file_path, "w", encoding="utf-8") as file:
@@ -348,7 +364,7 @@ class SubResource(BaseResource, ABC):
 
 
 class YamlResource(Resource, ABC):
-    """Abstract base class for YAML resources in the Agent Studio."""
+    """Abstract base class for YAML resources in the Dialog Studio."""
 
     @property
     def raw(self) -> str:

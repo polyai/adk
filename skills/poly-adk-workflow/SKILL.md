@@ -2,14 +2,14 @@
 name: poly-adk-workflow
 description: >
   This skill should be used when the user wants to "build an agent", "update an agent",
-  "create a PolyAI project", "push changes to Agent Studio", or work with the PolyAI ADK
+  "create a PolyAI project", "push changes to Dialog Studio", or work with the PolyAI ADK
   (`poly`) in any way. Entrypoint for the PolyAI ADK skills suite — covers setup, project
   structure, resource choice, and the core edit/validate/push/test/merge workflow, and
   routes to the task-specific skills (testing, branching, conversations, rtc).
 metadata:
   author: PolyAI
   license: Apache-2.0
-  version: 0.97.2
+  version: 0.99.6
   requires:
     bins:
       - poly
@@ -18,7 +18,7 @@ metadata:
 
 # PolyAI ADK workflow
 
-The PolyAI ADK (`poly`) is a CLI for building dialog agents on the Agent Studio platform. It gives you a Git-like local workflow: agent resources (flows, functions, topics, entities, settings) live on disk as YAML, text, and Python files, and you `pull`, `push`, `branch`, and `merge` them against the platform.
+The PolyAI ADK (`poly`) is a CLI for building dialog agents on the Dialog Studio platform. It gives you a Git-like local workflow: agent resources (flows, functions, topics, entities, settings) live on disk as YAML, text, and Python files, and you `pull`, `push`, `branch`, and `merge` them against the platform.
 
 Use `poly <command> --help` as the source of truth for flags. Almost every command accepts `--json` (a single JSON object on stdout, exit code 0 on success) — prefer it when you need to parse output.
 
@@ -62,14 +62,14 @@ Read the relevant sections before writing files. Do not guess at resource schema
 
 The three that overlap most are rules, topics, and functions. The test: if an instruction is **always true**, it belongs in `agent_settings/rules.txt`; if it's only relevant **when a subject comes up**, it belongs in a topic; if it needs a **comparison, calculation, or API call**, it belongs in a Python function. Prompts are for collecting and presenting information; Python is for branching, routing, and validation — never write "if X then Y" conditionals in prompt text.
 
-Resources reference each other by name with `{{prefix:name}}` placeholders (`{{fn:}}` functions, `{{entity:}}` entities, `{{ho:}}` handoffs, `{{attr:}}` variant attributes, `{{vrbl:}}` state variables, `{{twilio_sms:}}` SMS templates, `{{tn:}}` translations). `poly validate` checks every reference resolves.
+Resources reference each other by name with `{{prefix:name}}` placeholders (`{{fn:}}` functions, `{{ft:}}` flow transition functions, `{{entity:}}` entities, `{{ho:}}` handoffs, `{{attr:}}` variant attributes, `{{vrbl:}}` state variables, `{{twilio_sms:}}` SMS templates, `{{tn:}}` translations). `poly validate` checks every reference resolves.
 
 Handoffs live in `config/handoffs.yaml`: destinations (`handoffs`), reasons (`reasons`) and the default transfer message (`transfer_message`). When a project has reasons, the agent hands off by reason and the platform says the line and transfers, so describe *when* to hand off in each reason's `description` rather than in rules with `{{ho:}}`. Map each reason to a destination with `call: {transfer_to: ...}`, or give it a `message` or `not_offered` outcome; chat never transfers. Wording, messages and `transfer_message.call` reference state with `{{vrbl:}}`, like prompts. Projects without reasons keep using `{{ho:}}` and `conv.call_handoff`. Run `poly docs handoffs` for the full shape.
 
 ## 4. Set up or connect a project
 
 ```bash
-poly project create   # create a new Agent Studio project and pull it locally
+poly project create   # create a new Dialog Studio project and pull it locally
 poly init             # connect to an existing project (interactive pickers)
 poly template list    # optional: start from a pre-built template
 poly template load <name>
@@ -98,11 +98,11 @@ A project looks like:
 
 ## 5. The core development loop
 
-**You cannot work on `main`.** Every change goes on a branch. The branch you are on determines what `poly push` writes to and what `poly chat` talks to.
+**Never work on `main`.** Every change goes on a branch: create one before editing. If you push on `main`, `poly push` creates a branch with a generated name (`ADK-…`) and switches to it (`switched_to` in `--json`) rather than writing to `main`. The branch you are on determines what `poly push` writes to and what `poly chat` talks to.
 
 ```bash
 poly pull                        # 1. start from the latest state on main
-poly branch create <name>        # 2. create + switch to a branch (keeps local edits)
+poly branch create <name> --from main  # 2. create + switch to a branch (keeps local edits)
 # 3. edit resource files on disk
 poly status                      # 4. see unpushed local changes
 poly diff                        #    inspect them in detail
@@ -112,7 +112,7 @@ poly chat --push                 # 7. test interactively (see poly-adk-testing)
 poly test run                    #    and/or run the simulated test suite
 # 8. iterate: repeat 3–7
 poly branch diff                 # 9. review everything on the branch since creation
-poly branch merge '<message>'    # 10. merge into main (deploys to sandbox automatically)
+poly branch merge '<message>'    # 10. merge into main, which deploys to live (ask the user first)
 ```
 
 Key distinctions:
@@ -127,7 +127,7 @@ Four layers, catching different problems — load `poly-adk-testing` for the det
 
 | Command | Catches | Runs against |
 |---|---|---|
-| `poly validate` | Invalid resources, missing values, broken references | Local files |
+| `poly validate` | Invalid resources, missing values, broken references, function imports that don't resolve | Local files |
 | `poly chat` | Conversational behavior, judged by reading | Last **pushed** state |
 | `poly test run` | Regressions, repeatably | Last **pushed** state |
 | `poly conversations`, `poly transcripts`, `poly metrics score` | What happened on real calls, and how they scored | Live traffic |
@@ -136,15 +136,17 @@ Four layers, catching different problems — load `poly-adk-testing` for the det
 
 ## 7. Deployment
 
-Merging into `main` deploys to `sandbox` automatically. From there, promotion is one step at a time up the ladder — `sandbox` → `pre-release` → `live`:
+Merging into `main` deploys straight to `live`, which is production. There is no separate deploy or promote step, so test and review on the branch before merging.
 
 ```bash
-poly deployments promote --from sandbox --to pre-release --dry-run
-poly deployments list             # what is deployed where
+poly deployments list             # what is deployed to live
 poly deployments show <hash>      # one version, with a summary of what it changed
+poly deployments rollback --to <deployment_id> --dry-run   # preview returning live to an earlier version
 ```
 
-**Never promote to `pre-release` or `live` unless the user explicitly asks** — `live` is production. Use `--dry-run` first to preview, and re-run tests against each environment after promoting. See `poly deployments --help` for the full surface, including rollback.
+**Never merge into `main` or roll back unless the user explicitly asks** — both change what live callers get. `poly branch merge` prompts before merging into `main`, but `--force` and `--json` skip the prompt. Never run a merge to check for conflicts: a clean one completes at once. Use `poly branch sync` (see `poly-adk-branching`).
+
+To check a change in staging first, the user can tag a branch made from `main` with `poly branch tag`. A tagged branch is read-only: make changes on a branch created from it and merge them in. `poly chat -e staging` chats with it. Load `poly-adk-branching` for the details.
 
 **Never run `poly campaign publish`, `pause`, `resume`, `archive` or `test` unless the user explicitly asks** — they act on the live campaign, `test` calls or texts a real person, and `--json` skips the confirmation. `poly campaign validate` and `preview` are safe: nothing is sent.
 
@@ -165,7 +167,13 @@ These commands change account storage directly across all environments, includin
 - Never edit anything under `_gen/` — generated stubs.
 - Never work on `main`; check `poly branch current` if unsure.
 - Run `poly validate` before every push — push runs the same validation and rejects what validate rejects.
+- Use `--force` or `--skip-validation` only when the user asks. `--force` overwrites remote changes on push and discards local work on pull.
+- `config/handoffs.yaml` is the full list of destinations and reasons: anything missing from it is deleted on push. Pull before editing it, and edit it in place.
+- Testing has real side effects:
+  - `transfer_test_calls` on a handoff destination defaults to `true`, so test calls really transfer to that number.
+  - Before testing functions that call real APIs, ask the user for a sandbox URL for the integration's `sandbox` environment, or use `api_mocks`. Mocks that run out fall through to the real API.
+- `poly branch delete --json` skips its confirmation; delete a branch only when the user asks.
 - Python functions callable by the model need `@func_description` and `@func_parameter` decorators; without them the platform creates the function with no parameters and calls fail at runtime. Lifecycle functions and function steps don't need them.
 - Keep resource names stable — resources reference each other by name (`{{prefix:name}}` syntax).
 - Keep branches small and focused; pull before starting work so conflicts stay small.
-- The web UI edits the same branches — someone may change the branch in Agent Studio while you work; `poly pull` reconciles.
+- The web UI edits the same branches — someone may change the branch in Dialog Studio while you work; `poly pull` reconciles.

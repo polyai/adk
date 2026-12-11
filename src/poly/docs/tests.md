@@ -2,7 +2,7 @@
 
 ## Overview
 
-Tests are simulated conversations used to validate agent behaviour in Agent Studio. Each test case defines a user scenario, the channel to run on, optional tags, and assertions that check the agent's response and function calls.
+Tests are simulated conversations used to validate agent behaviour in Dialog Studio. Each test case defines a user scenario, the channel to run on, optional tags, and assertions that check the agent's response and function calls.
 
 ## Location
 
@@ -195,6 +195,22 @@ Each rule has:
   - **headers** (optional): Response headers, always sent as text.
 - **repeat** (optional): How many times to return this response before moving to the next rule in the list. Omit it to respond once. Set it to `-1` to respond with this rule forever — only valid on the last rule in a list. `0` and other negative values are rejected. Once a list's rules are exhausted (no trailing `-1` rule), further calls to that operation fall through to the real API.
 
+For an operation on an [MCP integration](api_integrations.md#mcp-integrations), a rule mocks the tool's result: `status` is `200`, there are no `headers`, and `body` is the result, with `content` (a list of text blocks), `structuredContent` (a mapping) and `isError` (`true` when the tool reports a failure), each optional.
+
+```yaml
+api_mocks:
+  weather:
+    get_forecast:
+    - respond:
+        status: 200
+        body:
+          content:
+          - type: text
+            text: Sunny, 21°C
+          structuredContent:
+            summary: sunny
+```
+
 The integration name must match an existing `api_integration` resource in the project; `push` rejects an unknown one. Operation names aren't cross-checked against the integration's configured operations at push time — instead, renaming or deleting the underlying operation automatically cascades to any mocks that reference it, the same way the platform handles the rest of the integration/operations relationship.
 
 ## Prompt assertions
@@ -210,7 +226,7 @@ Function call assertions verify that the agent invoked a specific function with 
 
 Each function call assertion has:
 
-- **name**: Function name - must be a valid global function in the project.
+- **name**: Function name - must be a global function (`functions/`) or a flow function (`flows/<flow>/functions/`) in the project, or `builtin_handoff` to assert a handoff in a project with handoff reasons.
 - **arguments**: List of parameter assertions, each with:
   - **parameter_name**: Function parameter to check.
   - **expected_value**: Expected value for that parameter. When set, it must not be blank and must read as its `value_type`.
