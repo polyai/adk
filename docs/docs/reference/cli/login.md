@@ -34,6 +34,7 @@ poly login --region studio
 | Flag | Description |
 |---|---|
 | `--region` | Region to log in to. One of `us`, `eu`, `uk`, `studio` — see [Regions](../cli.md#regions). If omitted, you are prompted to pick one. |
+| `--ref TAG` | Tag for where you started, e.g. the page with the setup prompt. Only used in [usage data](./telemetry.md#usage-data). Also read from `POLY_SIGNUP_REF`. |
 
 ## ADK key vs account API key
 
