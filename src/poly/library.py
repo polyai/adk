@@ -266,7 +266,7 @@ class Library:
         region: str,
         asr_models: list[dict],
         llm_models: list[dict],
-        tts_voices: list[dict],
+        tts_voices: Optional[list[dict]] = None,
         account_id: Optional[str] = None,
     ) -> "Library":
         # Load a library object from API responses
@@ -275,7 +275,7 @@ class Library:
             region=region,
             asr_models=[ASRModel.from_api_response(asr) for asr in asr_models],
             llm_models=[LLMModel.from_api_response(llm) for llm in llm_models],
-            tts_voices=[TTSVoice.from_api_response(tts) for tts in tts_voices],
+            tts_voices=[TTSVoice.from_api_response(tts) for tts in tts_voices or []],
             account_id=account_id,
         )
 

@@ -86,6 +86,12 @@ class BuildLibraryTest(unittest.TestCase):
         self.assertFalse(model.supports_webchat)
         self.assertFalse(model.supports_temperature)
 
+    def test_voices_are_optional(self):
+        """A caller that doesn't pass voices gets a library with no voices."""
+        library = Library.build_library("us-1", ASR_RESPONSE, LLM_RESPONSE)
+
+        self.assertEqual(library.tts_voices, [])
+
     def test_region_and_refresh_time_are_recorded(self):
         """The library remembers its region and when it was built."""
         before = datetime.now(UTC)
