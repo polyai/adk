@@ -1,4 +1,4 @@
-"""Handling and managing an Agent Studio Function
+"""Handling and managing a Dialog Studio Function
 
 Copyright PolyAI Limited
 """
@@ -49,6 +49,51 @@ PY_TO_SCHEMA: dict[str, SchemaType] = {
 SCHEMA_TO_PY = {v: k for k, v in PY_TO_SCHEMA.items()}
 
 _FUNCTIONS_ATTRIBUTE = re.compile(r"\.[\s\\]*functions\b")
+_ENTITIES_ATTRIBUTE = re.compile(r"\.[\s\\]*entities\b")
+
+
+def _is_conv_entities(node: ast.AST) -> bool:
+    return (
+        isinstance(node, ast.Attribute)
+        and node.attr == "entities"
+        and isinstance(node.value, ast.Name)
+        and node.value.id == "conv"
+    )
+
+
+def _entity_reference(node: ast.AST) -> Optional[tuple[str, str]]:
+    """The entity name a node reads from `conv.entities`, and how the code wrote it.
+
+    Covers `conv.entities.<name>`, `conv.entities["<name>"]` and `conv.entities.get("<name>")`.
+    Dict methods such as `get` and `items` are not entity names.
+    """
+    if (
+        isinstance(node, ast.Attribute)
+        and isinstance(node.ctx, ast.Load)
+        and _is_conv_entities(node.value)
+        and not node.attr.startswith("__")
+        and not hasattr(dict, node.attr)
+    ):
+        return node.attr, f"conv.entities.{node.attr}"
+    if (
+        isinstance(node, ast.Subscript)
+        and isinstance(node.ctx, ast.Load)
+        and _is_conv_entities(node.value)
+        and isinstance(node.slice, ast.Constant)
+        and isinstance(node.slice.value, str)
+    ):
+        return node.slice.value, f"conv.entities[{node.slice.value!r}]"
+    if (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "get"
+        and _is_conv_entities(node.func.value)
+        and node.args
+        and isinstance(node.args[0], ast.Constant)
+        and isinstance(node.args[0].value, str)
+    ):
+        return node.args[0].value, f"conv.entities.get({node.args[0].value!r})"
+    return None
 
 
 @dataclass(frozen=True)
@@ -230,7 +275,9 @@ class LatencyControl(SubResource):
 @register_resource("functions")
 @dataclass
 class Function(Resource):
-    """Dataclass representing an Agent Studio function"""
+    """Dataclass representing a Dialog Studio function"""
+
+    formats_with_ruff = True
 
     description: str
     code: str
@@ -889,6 +936,25 @@ class Function(Resource):
 
         if resource_mappings:
             self._validate_function_calls(resource_mappings, functions or {})
+            self._validate_entity_references(resource_mappings)
+
+    def _validate_entity_references(self, resource_mappings: list[ResourceMapping]) -> None:
+        """Check each entity read by name from `conv.entities` exists in the project.
+
+        The runtime keys `conv.entities` by each entity's exact name. An attribute naming no
+        entity reads as None and `.get` returns None, so the function quietly takes its
+        "not collected" path; a key naming none raises KeyError.
+        """
+        entity_names = {
+            r.resource_name for r in resource_mappings if r.resource_type.__name__ == "Entity"
+        }
+        if not entity_names or not _ENTITIES_ATTRIBUTE.search(self.code):
+            return
+
+        for node in ast.walk(utils.parse_python(self.code)):
+            reference = _entity_reference(node)
+            if reference and reference[0] not in entity_names:
+                raise ValueError(f"{reference[1]} references an entity that does not exist.")
 
     def _validate_function_calls(
         self, resource_mappings: list[ResourceMapping], functions: dict[str, "Function"]

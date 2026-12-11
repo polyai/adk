@@ -681,7 +681,7 @@ class PrintChangeSummaryTest(unittest.TestCase):
         self.assertNotIn("Summary:", output)
 
     def test_summary_with_no_groups_is_treated_as_absent(self):
-        """A stored summary with nothing in it prints nothing, as in Agent Studio."""
+        """A stored summary with nothing in it prints nothing, as in Dialog Studio."""
         output = self._render_show(_deployment(dict(_CHANGE_SUMMARY, groups=[])))
 
         self.assertNotIn("Summary:", output)
@@ -1065,7 +1065,7 @@ class PrintLlmModelsTest(unittest.TestCase):
         self.assertEqual(row.count("✗"), 1)
 
     def test_temperature_support_is_not_shown(self):
-        """Temperature can't be set in Agent Studio, so the table has no column for it."""
+        """Temperature can't be set in Dialog Studio, so the table has no column for it."""
         output = self._render(
             [{"name": "M", "providerModelId": "m-1", "supportsTemperature": True}]
         )

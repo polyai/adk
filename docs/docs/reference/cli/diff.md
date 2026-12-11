@@ -11,26 +11,22 @@ Examples:
 
 ~~~bash
 poly diff
-poly diff sandbox
+poly diff live
 poly diff --before hash1 --after hash2
 poly diff --files file1.yaml
 ~~~
 
-The optional `hash` positional is a shorthand for `--after`: `poly diff sandbox` compares the previous version against the `sandbox` deployment (`pre-release` and `live` are also accepted, as is a specific version hash). Passing only `--before` compares that version against the current local project; passing only `--after` compares it against its immediately preceding version; passing both compares the two named versions or branches directly.
+The optional `hash` positional is a shorthand for `--after` and can't be combined with `--before` or `--after`. It takes `staging`, `live` or a version hash, and compares that version with the one before it: `poly diff live` shows what the current `live` deployment changed. Passing only `--before` compares that branch or version against the current local project; passing only `--after` works like the positional; passing both compares the two named branches or versions directly. A branch name works with `--before`, or with `--before` and `--after` together, but not as the positional or with `--after` alone.
 
 | Argument | Description |
 |---|---|
-| `hash` | Hash (or deployment name) of the version to compare against. If not specified, it's inferred from `--before`/`--after`. |
+| `hash` | `staging`, `live` or a version hash, compared with the version before it. If not specified, it's inferred from `--before`/`--after`. |
 
 | Flag | Description |
 |---|---|
 | `--files` | List of files to show changes for. If not specified, shows all changed files. |
-| `--before` | Name of the original branch or version to compare with. If specified without `--after`, compares against the current local project. |
-| `--after` | Name of the branch or version to compare against. If specified without `--before`, compares against its previous version. |
-
-!!! info "`hash` vs. `--before`/`--after`"
-
-    The `hash` positional and `--before`/`--after` are mutually exclusive — passing both errors out.
+| `--before` | Branch or version to compare from. If specified without `--after`, compares it against the current local project. |
+| `--after` | Branch or version to compare to. If specified without `--before`, it takes `staging`, `live` or a version hash and compares it with the version before it. |
 
 `--json` output shape:
 

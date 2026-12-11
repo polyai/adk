@@ -63,11 +63,11 @@ poly branch current
 { "current_branch": "my-feature", "parent_branch": "main" }
 ~~~
 
-If your local checkout doesn't match a branch that still exists in Agent Studio (it may have been deleted or merged), both fields are `null`.
+If your local checkout doesn't match a branch that still exists in Dialog Studio (it may have been deleted or merged), both fields are `null`.
 
 ## `poly branch create`
 
-Create a new branch, sourced from your current branch by default. In the standard deployment mode, a new branch can only be sourced from `main` — if you aren't currently on `main`, switch there first or pass `--from main` explicitly.
+Create a new branch, sourced from your current branch by default. The source must be `main` or a branch made directly from `main`, such as a tagged staging branch; from anywhere deeper, switch first or pass `--from main`.
 
 Examples:
 
@@ -84,21 +84,20 @@ poly branch create my-feature --from other-branch
 
 | Flag | Description |
 |---|---|
-| `--env`, `--environment` | Source the new branch from a deployed environment snapshot instead of `main`. Choices: `sandbox`, `pre-release`, `live`. |
-| `--from BRANCH` | Source the new branch from a different existing branch instead of your current one. In the standard deployment mode, `main` is the only valid value. |
-| `--force`, `-f` | Create the branch even if there are uncommitted local changes on `main`. |
+| `--env`, `--environment` | Fill the new branch with a deployed environment's snapshot, replacing the state of the branch it was created from. Choices: `staging`, `live`. |
+| `--from BRANCH` | Source the new branch from a different existing branch instead of your current one: `main`, or a branch made directly from `main`. |
+| `--force`, `-f` | With `--env`, create the branch even if you have unpushed local changes. The environment's snapshot replaces them. |
 
-When `--env live` or `--env pre-release` is specified:
+When `--env live` or `--env staging` is specified:
 
-- the version of the deployed environment is pulled into your local workspace
-- the new branch is created
+- if you have unpushed local changes, the command fails unless `--force` is also passed
+- the new branch is created from your current branch, or from the branch given with `--from`
+- the version of the deployed environment is pulled into your local files
 - that version is immediately pushed to the new branch, leaving a clean slate for hotfix changes
-- if there are local changes, the command fails unless `--force` is also passed
 
-!!! warning "Use `--env live` with caution"
+!!! warning "Merging an `--env` branch can roll back `main`"
 
-    Branching from a live deployment snapshot overwrites your local project with the live state. Merging this branch back to main may roll back changes introduced after the snapshot was taken.
-
+    With `--env staging` or `--env live`, the new branch holds the environment's snapshot, force-pushed over the state of the branch it was created from. Merging it back into `main` undoes any change made on `main` since that snapshot, and the merge goes live.
 
 `--json` output shape:
 
@@ -126,9 +125,9 @@ poly branch switch my-feature --keep-files
 poly branch switch "$(git branch --show-current)" --create --from main --keep-files
 ~~~
 
-By default, switching replaces your project files with the target branch's state, and refuses if you have uncommitted changes. `--keep-files` switches without touching your files, so the next `poly push` sends your working copy to the target branch. `--create` creates the branch if it doesn't exist, sourced the same way as [`poly branch create`](#poly-branch-create): from your current branch, or from the branch given with `--from`.
+By default, switching replaces your project files with the target branch's state, and refuses if you have unpushed changes. `--keep-files` switches without touching your files, so the next `poly push` sends your working copy to the target branch. `--create` creates the branch if it doesn't exist, sourced the same way as [`poly branch create`](#poly-branch-create): from your current branch, or from the branch given with `--from`.
 
-Together, they keep a project in a git repo on the Agent Studio branch matching the git branch: after `git switch`, the last example tracks the branch of the same name, creating it from `main` if needed, without overwriting what git checked out.
+Together, they keep a project in a git repo on the Dialog Studio branch matching the git branch: after `git switch`, the last example tracks the branch of the same name, creating it from `main` if needed, without overwriting what git checked out.
 
 | Argument | Description |
 |---|---|
@@ -136,7 +135,7 @@ Together, they keep a project in a git repo on the Agent Studio branch matching 
 
 | Flag | Description |
 |---|---|
-| `--force`, `-f` | Switch even if there are uncommitted local changes, discarding them. |
+| `--force`, `-f` | Switch even if there are unpushed local changes, discarding them. |
 | `--format` | Format the project after switching. |
 | `--keep-files` | Switch without pulling the branch's state into your project files. Can't be combined with `--force` or `--format`. |
 | `--create`, `-c` | Create the branch if it doesn't exist. |
@@ -239,7 +238,7 @@ poly branch merge 'Merge message' --acknowledge-experiment
 
 If the merge has no conflicts, it completes immediately and the CLI switches your local checkout to the parent branch.
 
-If merging into `main` deploys to `live` while an [experiment](./deployments.md#poly-deployments-experiment) is running, it changes the live version the experiment compares against. The confirmation prompt names the experiment, and answering yes acknowledges it. With `--force` or `--json`, pass `--acknowledge-experiment` instead, or the merge is blocked.
+If merging into `main` deploys to `live` while an [experiment](./deployments.md#poly-deployments-experiment) is running, it changes the live version the experiment compares against. The confirmation prompt names the running experiments, and answering yes acknowledges them. With `--force` or `--json`, pass `--acknowledge-experiment` instead, or the merge is blocked.
 
 | Argument | Description |
 |---|---|
@@ -262,14 +261,15 @@ On conflict or error, `"conflicts"` and/or `"errors"` arrays are added and the p
 
 ### Conflicts
 
-If the merge has conflicts, the command prints a conflict table and exits non-zero. The table shows, per conflicting field:
+If the merge has conflicts, the command prints a conflict table and exits non-zero. The table has a row per conflicting field:
 
-- **Path** — the resource and field that conflicts (for example `topics > Booking > content`)
-- **Base / Ours / Theirs** — the original value and the two competing values
-- **Auto-merged value** — what the ADK would produce by line-merging both sides
-- **Auto-mergeable** — whether the auto-merged value contains any unresolved markers
+- **Conflict** — the resource and field that conflicts, as a path such as `topics/Booking/content`
+- **Status** — `Auto-mergeable` when line-merging both sides gives a clean result, `Needs decision` when it doesn't, or `Resolution given` when `--resolutions` covers the conflict
+- **In resource** — how many conflicts the same resource has
 
-If every conflict is auto-mergeable and you want to accept it, re-run with `--interactive` and accept the suggestions, or pre-populate `--resolutions` with the auto-merge values.
+With `--json`, the `conflicts` array holds each conflict's `path` with the base, parent and branch values.
+
+If every conflict is auto-mergeable and you want to accept the results, re-run with `--interactive` and accept the suggestions.
 
 #### `--interactive` / `-i`
 
@@ -281,15 +281,11 @@ Interactive mode walks through each conflict and asks how to resolve it. For eve
 - pick `base` (revert to the original value)
 - open the value in `$EDITOR`/`$VISUAL` for free-form editing
 
-After every conflict is answered, the merge is re-attempted automatically.
-
-!!! tip "Set `$EDITOR` or `$VISUAL` before starting an interactive merge"
-
-    Interactive mode shells out to your editor for multiline or long values, falling back to `vi` if neither variable is set. `EDITOR="code --wait"` (or your editor of choice) makes this much smoother.
+After every conflict is answered, the merge is re-attempted automatically. Long or multiline values open in `$VISUAL` or `$EDITOR`, or `vi` if neither is set; for VS Code, set `EDITOR="code --wait"`.
 
 #### `--resolutions <source>`
 
-Supply pre-defined resolutions non-interactively. The source can be a JSON file path, a literal JSON string, or `-` to read from stdin. Combine with `--interactive` to seed a session — pre-defined choices apply automatically and you're only prompted for the conflicts they don't cover.
+Supply pre-defined resolutions non-interactively. The source can be a JSON file path, a literal JSON string, or `-` to read from stdin. Combine with `--interactive` to seed a session: the merge is first tried with your resolutions, and if conflicts remain, the prompt offers each supplied resolution as the first choice for its conflict. You still pick it.
 
 Resolution file format — a JSON array of objects:
 
@@ -303,15 +299,15 @@ Resolution file format — a JSON array of objects:
 
 | Field | Description |
 |---|---|
-| `path` | List of strings identifying the conflicted field. Match the `Path` column from the conflict table. |
+| `path` | List of strings identifying the conflicted field: the `Conflict` column split at each `/`, or the conflict's `path` in `--json` output. |
 | `strategy` | One of `"ours"` (keep parent), `"theirs"` (keep the branch), or `"base"` (revert to the original). |
-| `value` | Optional custom value. Only honored with the `"theirs"` strategy. |
+| `value` | Optional custom value. When it is set, it is used whatever the strategy. |
 
-Run `poly branch merge` once to surface conflicts, then write a resolutions file addressing each `path` row.
+Don't run `poly branch merge` just to see the conflicts: a clean merge into `main` deploys to live as soon as you confirm, and with `--force` or `--json` it doesn't ask. Check first with `poly branch status`. If the branch hasn't diverged, its parent hasn't changed since you branched, so there is nothing to conflict. If it has, run [`poly branch sync`](#poly-branch-sync) on the branch: it hits the same conflicts and takes the same `--interactive` and `--resolutions` options, and resolving them there changes only the branch. Once the sync completes, the merge has nothing left to conflict.
 
-### Merging through the Agent Studio web UI
+### Merging through the Dialog Studio web UI
 
-Switching to the branch and clicking **Merge** in the Agent Studio UI hits the same platform endpoint as `poly branch merge` — the result is identical either way.
+In Dialog Studio, switch to the branch and click **Publish** ("Publish to live") for a branch made from `main`, or **Merge** for a branch made from another branch. It runs the same merge as `poly branch merge`, with two differences: Dialog Studio makes you sync a branch that is behind `main` first, and while experiments are running it also syncs the change into each variant branch.
 
 ## `poly branch sync`
 
@@ -341,6 +337,46 @@ The checkout must have no unpushed changes. If the sync has no conflicts, it com
 On conflict or error, `"conflicts"` and/or `"errors"` arrays are added and the process exits non-zero.
 
 If the parent and the branch changed the same fields, the command prints the conflict table and exits non-zero. Resolve the conflicts the same way as for [`poly branch merge`](#conflicts): `"ours"` keeps the parent's value and `"theirs"` keeps the branch's.
+
+## `poly branch tag`
+
+Tag the current branch with the `staging` tag, which deploys it to the staging environment.
+
+Examples:
+
+~~~bash
+poly branch switch release-candidate
+poly branch tag
+~~~
+
+- Only a branch created directly from `main` can be tagged, and only one branch per project holds the tag at a time. `main` itself can't be tagged. Tagging a branch takes the tag from whichever branch had it, and staging then runs the newly tagged branch.
+- A tagged branch is read-only: pushes to it are rejected. To change it, create a branch from it, push there, and merge that branch in. Each merge redeploys staging.
+- [`poly branch sync`](#poly-branch-sync) on the tagged branch brings in changes from `main` and redeploys staging.
+- Merging the tagged branch into `main` deploys it to live and archives the branch. Staging is then empty until you tag another branch.
+
+`poly chat --environment staging` chats with the tagged branch.
+
+`--json` output shape:
+
+~~~json
+{ "success": true }
+~~~
+
+## `poly branch untag`
+
+Remove the tag from the current branch. The branch stays, and becomes writable again. Staging is empty until you tag another branch, so phone numbers set to Staging have no agent behind them until then.
+
+Examples:
+
+~~~bash
+poly branch untag
+~~~
+
+`--json` output shape:
+
+~~~json
+{ "success": true }
+~~~
 
 ## `poly branch diff`
 

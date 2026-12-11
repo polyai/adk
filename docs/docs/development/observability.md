@@ -36,10 +36,6 @@ The common mistake is emitting the same metric repeatedly. A metric written insi
 
 See the [functions reference](../reference/resources/functions.md) for the `conv.log` and metrics APIs.
 
-!!! tip "Instrument for the question you will ask later"
-
-    The useful test is whether a log line or metric would help you answer a question you can imagine being asked — "how often do callers abandon at payment?", "did that transfer actually fire?" If it would not, it is noise.
-
 ## Inspecting real conversations
 
 `poly conversations` reads what actually happened on real calls:
@@ -65,7 +61,7 @@ poly transcripts search "speak to a human" --context 1
 
 This is where you find out what callers actually say, as opposed to what you imagined they would. Treat it as an input to development rather than an end in itself — a surprising real conversation is the raw material for the next test case.
 
-Agent Studio's Analytics pages chart the same metrics; the CLI gives you the numbers and the matching conversations where you are already working.
+Dialog Studio's Analytics pages chart the same metrics; the CLI gives you the numbers and the matching conversations where you are already working.
 
 ## How this fits the workflow
 

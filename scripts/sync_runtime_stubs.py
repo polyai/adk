@@ -54,7 +54,9 @@ FUTURE_IMPORT = "from __future__ import annotations\n\n"
 
 # Third-party modules imported by stubs that are not polyai-adk dependencies;
 # faked during import validation (and by the _gen test harness).
-FAKE_IMPORT_MODULES = {"pydantic": {"BaseModel": "object"}}
+FAKE_IMPORT_MODULES = {
+    "pydantic": {"BaseModel": "object", "Json": "object", "StrictBool": "bool", "StrictStr": "str"}
+}
 
 # Matches module-level annotation-only declarations e.g. "SupportedLanguageCodes: Any"
 _MODULE_ANNOTATION_RE = re.compile(r"^([A-Za-z_]\w*: [^=\n]+?)\s*$", re.MULTILINE)

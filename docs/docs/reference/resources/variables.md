@@ -83,17 +83,12 @@ If a variable has not been set, reading it returns `None`.
 
 ## Using variables in prompts and templates
 
-Variables can be referenced in prompts, topic actions, SMS templates, and related text fields using either of these forms:
-
-- `{{vrbl:variable_name}}`
-- `$variable_name`
-
-Both forms are supported, but `{{vrbl:variable_name}}` is preferred because it is validated by the ADK.
+Reference a variable in prompts, topic actions, SMS templates, and related text fields with `{{vrbl:variable_name}}`. The ADK checks that each referenced variable exists.
 
 ### Example in prompt text
 
 ~~~text
-The customer's name is $customer_name and their balance is $account_balance.
+The customer's name is {{vrbl:customer_name}} and their balance is {{vrbl:account_balance}}.
 ~~~
 
 ### Example in a template
@@ -110,26 +105,11 @@ A variable name cannot be a Python reserved word, such as `class`.
 
 ### In prompts
 
-Use:
-
-- `$variable`
-- `{{vrbl:variable}}`
-
-Do not use:
-
-- `conv.state.variable`
+Use `{{vrbl:variable}}`, not `conv.state.variable`.
 
 ### For structured values
 
-Do not use:
-
-- `$var.attribute`
-
-If you need to expose a structured value in prompts, convert it to a string in Python first and store that string in state.
-
-!!! warning "Prompt syntax is not Python syntax"
-
-    In prompts and templates, use `$variable` or `{{vrbl:variable}}`, not `conv.state.variable`.
+A reference can't reach into a value's attributes. To use a structured value in prompts, convert it to a string in Python first and store that string in state.
 
 ## Best practices
 

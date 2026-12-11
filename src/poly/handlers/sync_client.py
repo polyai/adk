@@ -1,4 +1,4 @@
-"""Sync client for Agent Studio content management
+"""Sync client for Dialog Studio content management
 
 Copyright PolyAI Limited
 """
@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 
 
 class SyncClientHandler:
-    """Sync client for Agent Studio content management"""
+    """Sync client for Dialog Studio content management"""
 
     _sdk: Optional[SourcererSDK] = None
     region: str
@@ -399,7 +399,7 @@ class SyncClientHandler:
             logger.error(f"Failed to sync branch '{self.sdk.branch_id}': {e}")
             return False, [], [{"path": [], "message": str(e)}]
 
-        # Agent Studio answers a sync with conflicts as 200 {"outcome": "conflicts", ...}, with no
+        # Dialog Studio answers a sync with conflicts as 200 {"outcome": "conflicts", ...}, with no
         # hasConflicts (a merge with conflicts gets a 400 that has it).
         if (
             result.get("hasConflicts", False)

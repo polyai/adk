@@ -1,4 +1,4 @@
-"""WebRTC bridge transport: the call path Agent Studio's own call panel uses.
+"""WebRTC bridge transport: the call path Dialog Studio's own call panel uses.
 
 The bridge terminates media at an SFU and proxies SDP over HTTPS; a WebSocket carries
 only control events. The exchange is:
@@ -59,7 +59,7 @@ class BridgeCredentials:
     """What the bridge returns for one provisioned call.
 
     Attributes:
-        call_id: The call's id, which is also its conversation ID in Agent Studio.
+        call_id: The call's id, which is also its conversation ID in Dialog Studio.
         token: The short-lived token that authenticates this call's requests.
         connect_url: Where the first SDP offer is posted.
         pull_url: Where the agent's audio is requested.
@@ -180,7 +180,7 @@ def _provision(session: CallSession, caller: str) -> BridgeCredentials:
         if _is_unsupported_agent(exc.response):
             raise BridgeError(
                 "This agent's voice setup can't be called from the ADK yet. "
-                "Call it from Agent Studio instead."
+                "Call it from Dialog Studio instead."
             ) from exc
         raise BridgeError(f"Could not start the call ({_status(exc)})") from exc
     except ValueError as exc:
@@ -323,7 +323,7 @@ async def run_bridge_call(
         on_agent_track: Called with each audio track the agent's side adds.
         stop: Set to hang up.
         on_started: Called once the caller's audio is connected, with the call id,
-            which is the conversation ID in Agent Studio.
+            which is the conversation ID in Dialog Studio.
 
     Raises:
         BridgeError: If any step of the call fails.

@@ -12,7 +12,7 @@ from poly.cli_commands.shared import REGION_CHOICES, load_project, region_type
 from poly.library import Library
 from poly.output.json_output import json_print
 
-# ASR models carry no PolyAI flag, so this follows Agent Studio's rule for them.
+# ASR models carry no PolyAI flag, so this follows Dialog Studio's rule for them.
 _POLY_ASR_PROVIDERS = ("poly", "raven")
 _POLY_ASR_MODEL_PREFIX = "poly-"
 
@@ -47,9 +47,9 @@ class LibraryCommand(BaseCommand):
         library_parser = subparsers.add_parser(
             "library",
             parents=[parents.verbose, parents.debug],
-            help="Browse the models available in Agent Studio.",
+            help="Browse the models available in Dialog Studio.",
             description=(
-                "Browse the models available in Agent Studio.\n\n"
+                "Browse the models available in Dialog Studio.\n\n"
                 "Examples:\n  poly library asr\n  poly library llm\n"
             ),
             formatter_class=RawTextHelpFormatter,

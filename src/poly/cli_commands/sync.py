@@ -14,11 +14,14 @@ from typing import Any, Optional
 
 from poly.cli_commands.base import PROJECT_SYNC_GROUP, BaseCommand, Parents
 from poly.cli_commands.shared import (
+    RTC_ENV_CHOICES,
     compute_diff,
     fail,
     load_project,
     parse_from_projection_json,
     print_project_file_changes,
+    rtc_env_label,
+    rtc_env_type,
 )
 from poly.output.json_output import commands_to_dicts, json_print
 
@@ -26,7 +29,7 @@ logger = logging.getLogger(__name__)
 
 
 class FetchCommand(BaseCommand):
-    """Fetch the latest project configuration from Agent Studio without applying it."""
+    """Fetch the latest project configuration from Dialog Studio without applying it."""
 
     command = "fetch"
 
@@ -36,8 +39,8 @@ class FetchCommand(BaseCommand):
         fetch_parser = subparsers.add_parser(
             "fetch",
             parents=[parents.verbose, parents.json, parents.debug],
-            help="Fetch the latest project state from Agent Studio without modifying local files.",
-            description="Fetch the latest project state from Agent Studio without modifying local resource files.\n\nLike 'git fetch', this updates the tracked remote state but does not change your working files.\nUse --branch to switch to a different branch before fetching.\n\nExamples:\n  poly fetch\n  poly fetch --branch my-feature",
+            help="Fetch the latest project state from Dialog Studio without modifying local files.",
+            description="Fetch the latest project state from Dialog Studio without modifying local resource files.\n\nLike 'git fetch', this updates the tracked remote state but does not change your working files.\nUse --branch to switch to a different branch before fetching.\n\nExamples:\n  poly fetch\n  poly fetch --branch my-feature",
             formatter_class=RawTextHelpFormatter,
         )
         fetch_parser.add_argument(
@@ -87,7 +90,7 @@ class FetchCommand(BaseCommand):
         output_json: bool = False,
         output_json_projection: bool = False,
     ) -> None:
-        """Fetch the latest project state from Agent Studio without modifying local files."""
+        """Fetch the latest project state from Dialog Studio without modifying local files."""
 
         from poly.output.console import info, success
 
@@ -121,7 +124,7 @@ class FetchCommand(BaseCommand):
 
 
 class PullCommand(BaseCommand):
-    """Pull the latest project configuration from Agent Studio."""
+    """Pull the latest project configuration from Dialog Studio."""
 
     command = "pull"
 
@@ -133,8 +136,8 @@ class PullCommand(BaseCommand):
         pull_parser = subparsers.add_parser(
             "pull",
             parents=[parents.verbose, parents.json, parents.debug],
-            help="Pull the latest project configuration from Agent Studio.",
-            description="Pull the latest project configuration from Agent Studio.\n\nExamples:\n  poly pull --path /path/to/project\n  poly pull -f  # force overwrite local changes",
+            help="Pull the latest project configuration from Dialog Studio.",
+            description="Pull the latest project configuration from Dialog Studio.\n\nExamples:\n  poly pull --path /path/to/project\n  poly pull -f  # force overwrite local changes",
             formatter_class=RawTextHelpFormatter,
         )
         pull_parser.add_argument(
@@ -152,7 +155,7 @@ class PullCommand(BaseCommand):
         pull_parser.add_argument(
             "--format",
             action="store_true",
-            help="Format resources after pulling.",
+            help="Format the files this pull writes. Run 'poly format' to format the whole project.",
             default=False,
         )
         pull_parser.add_argument(
@@ -199,7 +202,7 @@ class PullCommand(BaseCommand):
         output_json_projection: bool = False,
         include_rtc: bool = False,
     ) -> None:
-        """Pull the latest project configuration from the Agent Studio."""
+        """Pull the latest project configuration from the Dialog Studio."""
         from poly.output.console import console, error, info, print_file_list, success, warning
 
         project = load_project(base_path, output_json=output_json)
@@ -255,7 +258,7 @@ class PullCommand(BaseCommand):
 
         if new_branch_name:
             warning(
-                f"Current branch no longer exists in Agent Studio. Switched to branch '{new_branch_name}'."
+                f"Current branch no longer exists in Dialog Studio. Switched to branch '{new_branch_name}'."
             )
         if files_with_conflicts:
             print_file_list("Merge conflicts detected", files_with_conflicts, "filename.conflict")
@@ -277,7 +280,7 @@ class PullCommand(BaseCommand):
 
 
 class PushCommand(BaseCommand):
-    """Push the project configuration to Agent Studio."""
+    """Push the project configuration to Dialog Studio."""
 
     command = "push"
 
@@ -289,8 +292,8 @@ class PushCommand(BaseCommand):
         push_parser = subparsers.add_parser(
             "push",
             parents=[parents.verbose, parents.json, parents.debug],
-            help="Push the project configuration to Agent Studio.",
-            description="Push the project configuration to Agent Studio.\n\nExamples:\n  poly push --path /path/to/project\n  poly push --skip-validation --dry-run",
+            help="Push the project configuration to Dialog Studio.",
+            description="Push the project configuration to Dialog Studio.\n\nExamples:\n  poly push --path /path/to/project\n  poly push --skip-validation --dry-run",
             formatter_class=RawTextHelpFormatter,
         )
         push_parser.add_argument(
@@ -345,14 +348,14 @@ class PushCommand(BaseCommand):
             "--include-rtc",
             action="store_true",
             default=False,
-            help="Also push Real-Time Configuration. Defaults to sandbox; use --rtc-env to override.",
+            help="Also push Real-Time Configuration. Defaults to draft; use --rtc-env to override.",
         )
         push_parser.add_argument(
             "--rtc-env",
-            type=str,
+            type=rtc_env_type,
             default=None,
-            choices=["sandbox", "pre-release", "live"],
-            help="RTC environment to push to. Requires --include-rtc. Defaults to sandbox.",
+            choices=RTC_ENV_CHOICES,
+            help="RTC environment to push to. Requires --include-rtc. Defaults to draft.",
         )
 
     @classmethod
@@ -392,7 +395,7 @@ class PushCommand(BaseCommand):
         include_rtc: bool = False,
         rtc_env: str = "sandbox",
     ) -> None:
-        """Push the project configuration to the Agent Studio."""
+        """Push the project configuration to the Dialog Studio."""
         from rich.markup import escape
 
         from poly.output.console import error, info, plain, success, warning
@@ -469,12 +472,12 @@ class PushCommand(BaseCommand):
         if new_branch_name:
             warning(f"Created and switched to new branch '{new_branch_name}'.")
         if not push_ok:
-            error(f"Failed to push {project.account_id}/{project.project_id} to Agent Studio.")
+            error(f"Failed to push {project.account_id}/{project.project_id} to Dialog Studio.")
             # The platform's reason can start with "[command 1: ...]", which is not markup.
             plain(escape(output))
             sys.exit(1)
         if commands:
-            success(f"Pushed {project.account_id}/{project.project_id} to Agent Studio.")
+            success(f"Pushed {project.account_id}/{project.project_id} to Dialog Studio.")
         else:
             plain("[muted]No changes detected.[/muted]")
 
@@ -486,7 +489,7 @@ class PushCommand(BaseCommand):
                 error("RTC push cancelled.")
                 sys.exit(1)
             elif rtc_result["success"]:
-                success(f"Pushed RTC to {rtc_env}")
+                success(f"Pushed RTC to {rtc_env_label(rtc_env)}")
             else:
                 error(f"RTC push failed: {rtc_result['error']}")
                 sys.exit(1)
@@ -611,7 +614,7 @@ class DiffCommand(BaseCommand):
             "diff",
             parents=[parents.verbose, parents.json],
             help="Show the changes made to the project.",
-            description="Show the changes made to the project.\n\nExamples:\n  poly diff\n  poly diff sandbox\n  poly diff --before hash1 --after hash2\n  poly diff --files file1.yaml",
+            description="Show the changes made to the project.\n\nExamples:\n  poly diff\n  poly diff live\n  poly diff --before hash1 --after hash2\n  poly diff --files file1.yaml",
             formatter_class=RawTextHelpFormatter,
         )
         diff_parser.add_argument(

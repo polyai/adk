@@ -26,6 +26,7 @@ __all__ = [
     "JanusProxyPathForbidden",
     "JanusProxyHostNotAllowed",
     "JanusProxyInvalidRequest",
+    "JanusProxyPaused",
     "KNOWN_ERROR_CODES",
     "janus_base_url",
     "normalize_environment",
@@ -46,6 +47,7 @@ JANUS_FORWARDED_HEADER: str = ...
 class JanusProxyError(requests.ConnectionError):
     error_code: Any
     status_code: Any
+    retry_after: Any
     sent: Any
 
     def __init__(
@@ -53,6 +55,7 @@ class JanusProxyError(requests.ConnectionError):
         *args: object,
         error_code: str | None = None,
         status_code: int | None = None,
+        retry_after: float | None = None,
         sent: bool | None = None,
     ) -> None: ...
 
@@ -88,6 +91,9 @@ class JanusProxyHostNotAllowed(JanusProxyError): ...
 class JanusProxyInvalidRequest(JanusProxyError): ...
 
 
+class JanusProxyPaused(JanusProxyError): ...
+
+
 KNOWN_ERROR_CODES: Any = ...
 
 
@@ -120,9 +126,12 @@ class JanusProxyClient:
         token: str | None = None,
         base_url: str = ...,
         timeout: int = ...,
+        session: requests.Session | None = None,
     ) -> None: ...
     @property
     def url(self) -> str: ...
+    @property
+    def mcp_url(self) -> str: ...
     @property
     def through_kong(self) -> bool: ...
     def request(
@@ -137,4 +146,6 @@ class JanusProxyClient:
         timeout: float | tuple[float, float] | None = None,
         raise_unmarked_5xx: bool = False,
         vendor_timeout: float | None = None,
+        stream: bool = False,
     ) -> requests.Response: ...
+    def mcp(self, integration: str, tool: str, arguments: dict) -> dict: ...

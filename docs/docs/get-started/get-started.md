@@ -5,7 +5,7 @@ description: Go from zero to a working local agent project in minutes using the 
 
 # Getting started
 
-Two steps — install the ADK, then run `poly setup` — take you from an empty machine to a local project you can edit, push, and deploy.
+Three steps — install the ADK, run `poly setup`, and create or connect a project — take you from an empty machine to a local project you can edit, push, and deploy. `poly setup` can do the third step for you.
 
 ---
 
@@ -23,23 +23,25 @@ Then install the ADK as a tool:
 uv tool install polyai-adk
 ```
 
+Or with pip:
+
+```bash
+pip install polyai-adk   # needs Python 3.14 or newer
+```
+
 Confirm it worked:
 
 ```bash
 poly --help
 ```
 
-!!! tip "Optional — voice calling"
+To call your agent with [`poly call`](../reference/cli/call.md), install the `call` extra instead. It adds the audio and WebRTC dependencies, which are left out of the default install to keep it small:
 
-    To call your agent with [`poly call`](../reference/cli/call.md), install the `call` extra instead. It adds the audio and WebRTC dependencies, which are left out of the default install to keep it small:
+```bash
+uv tool install "polyai-adk[call]"
+```
 
-    ```bash
-    uv tool install "polyai-adk[call]"
-    ```
-
-!!! tip "Optional — install the VS Code / Cursor extension"
-
-    If you plan to work in **VS Code** or **Cursor**, you can also install the [PolyAI ADK extension](../tooling/editor-extension.md) for resource-aware editing on top of the CLI. The extension is additive — the `poly` command remains the source of truth for every workflow.
+If you work in **VS Code** or **Cursor**, you can also install the [PolyAI ADK extension](../tooling/editor-extension.md) for resource-aware editing on top of the CLI.
 
 ## Step 2 — Run `poly setup`
 
@@ -55,7 +57,7 @@ It runs five steps, skipping any that are already done — so it is safe to re-r
 2. **Account API key (optional)** — asks whether to also create an account API key for the PolyAI APIs, as [`poly apikey`](../reference/cli/apikey.md) does. The ADK does not need it, so you can say no.
 3. **Shell completion** — installs tab completion for bash, zsh, or fish.
 4. **AI agent skills** — installs the ADK's skills into coding agents detected on your machine (Claude Code, Cursor, Codex, and others), so they know the `poly` workflow. Requires Node.js 18+ and is skipped with a warning otherwise.
-5. **Project** — offers to create a new Agent Studio project or connect an existing one, covered in Step 3 below.
+5. **Project** — offers to create a new Dialog Studio project or connect an existing one, covered in Step 3 below.
 
 You are asked to pick a region when signing in. Choose based on your account type:
 
@@ -70,10 +72,7 @@ To skip the prompt, pass the region directly:
 poly setup --region studio   # or us, eu, uk
 ```
 
-If you're not sure which account type you have, your PolyAI contact can confirm.
-
-!!! warning "Creating an account"
-    Only self-serve accounts can be created through the sign-in flow. Enterprise clusters are provisioned by PolyAI — if you need an enterprise workspace, get in touch with your PolyAI contact.
+Signing in can create a self-serve account; enterprise workspaces are provisioned by PolyAI. If you're not sure which account type you have, or need an enterprise workspace, your PolyAI contact can help.
 
 See [`poly setup`](../reference/cli/setup.md) for the flags that skip or target individual steps.
 
@@ -98,12 +97,12 @@ poly apikey --region studio
 
 ### Manual API key export { #manual-api-key-export }
 
-If you would rather store your credentials in an environment variable - in a CI for example - create the key yourself in the Agent Studio UI:
+If you would rather store your credentials in an environment variable - in a CI for example - create the key yourself in the Dialog Studio UI:
 
-1. Log in to Agent Studio and go to your account.
+1. Log in to Dialog Studio and go to your account.
 2. In the **Personal Access Token** tab (next to the **Profile** tab), click **+ Token**.
 
-![Agent Studio account page with the Personal Access Token tab selected, showing the + Token button](../assets/personal-access-token.png)
+![Dialog Studio account page with the Personal Access Token tab selected, showing the + Token button](../assets/personal-access-token.png)
 
 Then export the key:
 
@@ -113,15 +112,17 @@ export POLY_ADK_KEY=<your-api-key>
 
 To make it permanent, add the export line to your shell profile (`~/.zshrc` or `~/.bashrc`).
 
+Personal Access Tokens, including the ones `poly login` creates, are scoped to your user. For a workspace-scoped API key, use the API keys tab in your workspace settings.
+
 ### Per-region API keys
 
 If you work across multiple regions, you can set region-scoped environment variables. The ADK checks the credential file first, then region-scoped env vars, then `POLY_ADK_KEY`.
 
 | Region | Environment variable |
 |---|---|
-| `us-1` | `POLY_ADK_KEY_US` |
-| `euw-1` | `POLY_ADK_KEY_EUW` |
-| `uk-1` | `POLY_ADK_KEY_UK` |
+| `us` | `POLY_ADK_KEY_US` |
+| `eu` | `POLY_ADK_KEY_EUW` |
+| `uk` | `POLY_ADK_KEY_UK` |
 | `studio` | `POLY_ADK_KEY_STUDIO` |
 
 ```bash
@@ -129,21 +130,9 @@ export POLY_ADK_KEY_US=<your-us-api-key>
 export POLY_ADK_KEY=<your-fallback-api-key>   # used for any other region
 ```
 
-!!! info "How the ADK resolves API keys"
-    The ADK checks for credentials in the following order:
-
-    1. **Credential file** — `~/.poly/credentials.json` (written by `poly setup` or `poly login`)
-    2. **Region-specific env var** — e.g. `POLY_ADK_KEY_US`
-    3. **General env var** — `POLY_ADK_KEY`
-
-    The first match wins. If nothing is found, the CLI raises an error.
-
-!!! tip "Workspace scoped API keys"
-    Credentials from `poly login` are Personal Access Tokens and are user-scoped. If you would rather use a workspace-scoped API key, look for the API keys tab in your workspace settings.
-
 ## Step 3 — Create or connect a project
 
-`poly setup` offers this as its final step. To do it separately, or to add more projects later — to create a new Agent Studio project and pull it down locally:
+`poly setup` offers this as its final step. To do it separately, or to add more projects later — to create a new Dialog Studio project and pull it down locally:
 
 ```bash
 poly project create
@@ -166,15 +155,15 @@ cd <account_id>/<project_id>
 From inside your project directory, the core workflow is:
 
 ```bash
-poly status              # see what's changed
-poly diff                # inspect changes in detail
-poly branch create dev   # work on a branch
-poly push                # push changes to Agent Studio
-poly chat                # talk to your agent
-poly branch merge        # merge branch back into main
+poly branch create my-feature          # work on a branch
+poly status                            # see what's changed
+poly diff                              # inspect changes in detail
+poly push                              # push changes to your branch
+poly chat                              # talk to your agent
+poly branch merge 'Describe the change'  # merge into main, which deploys to live
 ```
 
-Edit flows, functions, topics, and other resources in your editor of choice — they're just YAML and Python files. Push when you're ready to test in Agent Studio.
+Create the branch before you edit. Then edit flows, functions, topics, and other resources in your editor of choice — they're just YAML and Python files — and push when you're ready to test. Merging into `main` needs a message and deploys the change to live, so test on the branch first.
 
 ---
 
@@ -191,7 +180,7 @@ poly template load <name>   # load a specific template
 You can also load a template when you first create a project — `poly project create` offers it once the project exists.
 
 !!! warning "Loading a template overwrites local resources"
-    `poly template load` replaces your local project resources with the template contents. Push or back up any local work you want to keep before loading.
+    `poly template load` replaces your local project resources with the template contents. Push your work or copy the project folder before loading if you want to keep it. The next `poly push` then replaces what's on your branch with the template.
 
 ---
 

@@ -1,4 +1,4 @@
-"""Agent Studio project management
+"""Dialog Studio project management
 
 Copyright PolyAI Limited
 """
@@ -56,6 +56,7 @@ from poly.migration_utils import (
     run_migrations,
 )
 from poly.resources import (
+    ApiIntegration,
     AsrSettings,
     BaseFlowStep,
     ChildTopic,
@@ -77,6 +78,7 @@ from poly.resources import (
     TestCase,
     Topic,
 )
+from poly.resources.api_integration import MCP_KIND
 from poly.resources.channel_settings import VoiceLLMSettings
 from poly.resources.outbound_campaign import (
     campaign_folder_of,
@@ -107,6 +109,8 @@ DECORATORS = ["func_parameter", "func_description", "func_latency_control"]
 MAX_TEST_RUN_NAME_LENGTH = 120
 
 AB_TEST_ACTIVE = "AB_TEST_ACTIVE"
+# The platform's limit on experiments running at once in a project.
+MAX_RUNNING_EXPERIMENTS = 8
 
 DiscoveredResourcePaths: TypeAlias = dict[ResourceType, list[str]]
 ResourceUpdatePair: TypeAlias = tuple[ResourceMap, ResourceMap]
@@ -441,7 +445,7 @@ def _build_metric_query(
 
 @dataclass
 class AgentStudioProject:
-    """Dataclass representing an Agent Studio Project"""
+    """Dataclass representing a Dialog Studio Project"""
 
     region: str
     account_id: str
@@ -495,7 +499,7 @@ class AgentStudioProject:
         if branch_id != self.branch_id:
             self.branch_id = branch_id
             if branch_id:
-                self.save_config()  # The branch changed, e.g. it was deleted in Agent Studio
+                self.save_config()  # The branch changed, e.g. it was deleted in Dialog Studio
         return self._api_handler
 
     def build_project_config(self) -> dict:
@@ -740,7 +744,7 @@ class AgentStudioProject:
         projection_json: Optional[dict[str, Any]] = None,
         on_save: Callable[[int, int], None] | None = None,
     ) -> tuple["AgentStudioProject", dict[str, Any]]:
-        """Get project from the Agent Studio Interactor
+        """Get project from the Dialog Studio Interactor
 
         Args:
             base_path (str): The base path where the project will be saved
@@ -854,7 +858,7 @@ class AgentStudioProject:
         preserve_not_loaded_resources: bool = False,
         projection_json: Optional[dict[str, Any]] = None,
     ) -> tuple[dict[str, list["Resource"]], dict[str, Any]]:
-        """Load the current state of project on Agent Studio into memory.
+        """Load the current state of project on Dialog Studio into memory.
 
         Pulls resources from the API (or a projection dict), updates in-memory
         state and the status file, but does **not** touch working-tree files.
@@ -968,7 +972,7 @@ class AgentStudioProject:
         projection_json: Optional[dict[str, Any]] = None,
         on_save: Callable[[int, int], None] | None = None,
     ) -> tuple[list[str], dict[str, Any]]:
-        """Pull the project configuration from the Agent Studio Interactor.
+        """Pull the project configuration from the Dialog Studio Interactor.
 
         If there are local changes, it will merge them with the incoming changes.
         If there are merge conflicts, it will return a list of files with conflicts.
@@ -1496,6 +1500,18 @@ class AgentStudioProject:
             self._make_resource_mappings(original_resources) + original_slim_resources
         )
 
+        if format:
+            # One ruff run for all the code the loop below formats, so its calls return the results.
+            resource_utils.preformat_with_ruff(
+                self._pulled_code_to_format(
+                    original_resources,
+                    incoming_resources,
+                    original_resource_mappings,
+                    incoming_resource_mappings,
+                    force=force,
+                )
+            )
+
         # Merging is done on a per file basis.
         # For most resources - a resource is a single file
         # For MultiResourceYamlResources - a resource is a part of a file,
@@ -1668,6 +1684,59 @@ class AgentStudioProject:
 
         return files_with_conflicts
 
+    def _pulled_code_to_format(
+        self,
+        original_resources: ResourceMap,
+        incoming_resources: ResourceMap,
+        original_resource_mappings: list[ResourceMapping],
+        incoming_resource_mappings: list[ResourceMapping],
+        *,
+        force: bool,
+    ) -> list[str]:
+        """Return the code a formatted pull runs through ruff.
+
+        For each resource formatted with ruff, that is the incoming version and, unless the pull
+        is forced, the original and local versions merged with it.
+        """
+        codes = []
+        for resource_type, incoming in incoming_resources.items():
+            if not resource_type.formats_with_ruff:
+                continue
+            originals = original_resources.get(resource_type) or {}
+            for resource_id, incoming_resource in incoming.items():
+                codes.append(
+                    incoming_resource.to_pretty(
+                        resource_name=incoming_resource.name,
+                        resource_mappings=incoming_resource_mappings,
+                        library=self.library,
+                    )
+                )
+                if force:
+                    continue
+                original_resource = originals.get(resource_id)
+                if original_resource is not None:
+                    codes.append(
+                        original_resource.to_pretty(
+                            resource_name=original_resource.name,
+                            resource_mappings=original_resource_mappings,
+                            library=self.library,
+                        )
+                    )
+                try:
+                    local_resource, _ = self._read_pulled_resource_locally(
+                        incoming_resource, original_resource, incoming_resource_mappings
+                    )
+                except Exception:  # noqa: BLE001
+                    continue  # The merge reads it again and handles the error
+                codes.append(
+                    local_resource.to_pretty(
+                        resource_name=incoming_resource.name,
+                        resource_mappings=incoming_resource_mappings,
+                        library=self.library,
+                    )
+                )
+        return codes
+
     def _read_pulled_resource_locally(
         self,
         incoming_resource: Resource,
@@ -1772,7 +1841,7 @@ class AgentStudioProject:
         projection_json: Optional[dict[str, Any]] = None,
         parent_projection_json: Optional[dict[str, Any]] = None,
     ) -> tuple[bool, str, list[Message]]:
-        """Push the project configuration to the Agent Studio Interactor.
+        """Push the project configuration to the Dialog Studio Interactor.
 
         Args:
             force (bool): If True, overwrite remote changes.
@@ -2115,6 +2184,9 @@ class AgentStudioProject:
 
         If a function is new or updated and it references a variable, update the variable references.
 
+        An API integration whose kind changed has its old operations deleted, its kind updated,
+        and the file's operations and its test case mocks sent after that update.
+
         Args:
             state (ResourceMap): State of the project after pushes.
             new_resources (ResourceMap): New resources to be pushed.
@@ -2140,6 +2212,13 @@ class AgentStudioProject:
             queue_command=lambda command: self.api_handler.queue_command(command),
         )
         prepush.pair_renamed_test_cases(state, new_resources, updated_resources, deleted_resources)
+        prepush.create_operations_after_kind_change(
+            state,
+            new_resources,
+            updated_resources,
+            post_push_new_resources,
+            post_push_updated_resources,
+        )
         prepush.group_outbound_campaign_changes(
             state,
             new_resources,
@@ -2842,6 +2921,11 @@ class AgentStudioProject:
             additional_kwargs["known_published"] = bool(
                 saved_node and saved_node.campaign_published
             )
+
+        if resource_class == ApiIntegration and original_resource:
+            if not isinstance(original_resource, ApiIntegration):
+                raise TypeError(f"Original resource is not an ApiIntegration: {original_resource}")
+            additional_kwargs["known_kind"] = original_resource.kind
 
         if resource_class == MCPServer and original_resource:
             if not isinstance(original_resource, MCPServer):
@@ -3557,7 +3641,7 @@ class AgentStudioProject:
 
     @property
     def studio_base_url(self) -> str:
-        """Base Agent Studio URL for this project's region."""
+        """Base Dialog Studio URL for this project's region."""
         region_link_map = {"uk-1": "uk", "euw-1": "eu", "us-1": "us", "studio": ""}
         short = region_link_map.get(self.region, self.region)
         domain = f"studio.{short}.poly.ai" if short else "studio.poly.ai"
@@ -3671,6 +3755,18 @@ class AgentStudioProject:
             except Exception as e:  # noqa: BLE001
                 errors.append(f"{file_path}: {e}")
 
+        ruff_contents = []
+        for resource_mapping in regular_mappings:
+            if resource_mapping.resource_type.formats_with_ruff:
+                try:
+                    ruff_contents.append(
+                        resource_mapping.resource_type.read_from_file(resource_mapping.file_path)
+                    )
+                except Exception:  # noqa: BLE001
+                    pass  # The loop below reports it
+        # One ruff run for all of them, so the format calls below return its results.
+        resource_utils.preformat_with_ruff(ruff_contents)
+
         for resource_mapping in regular_mappings:
             try:
                 content = resource_mapping.resource_type.read_from_file(resource_mapping.file_path)
@@ -3777,6 +3873,13 @@ class AgentStudioProject:
             # Functions check their calls to other functions against those functions' parameters
             if issubclass(resource_type, Function):
                 additional_kwargs["functions"] = resources_dict.get(Function, {})
+            # Test cases check an MCP tool's mocks against the tool result shape
+            if issubclass(resource_type, TestCase):
+                additional_kwargs["mcp_integrations"] = frozenset(
+                    integration.name
+                    for integration in resources_dict.get(ApiIntegration, {}).values()
+                    if integration.kind == MCP_KIND
+                )
             for resource_id, resource in resources.items():
                 try:
                     kwargs = {}
@@ -4332,7 +4435,7 @@ class AgentStudioProject:
 
     @property
     def outbound_campaigns_enabled(self) -> bool:
-        """Whether outbound campaigns are turned on for this project in Agent Studio."""
+        """Whether outbound campaigns are turned on for this project in Dialog Studio."""
         return self.api_handler.feature_flag_enabled(
             key="outbound-campaigns",
             region=self.region,
@@ -4850,7 +4953,9 @@ class AgentStudioProject:
         Raises:
             ValueError: If the name is empty, the traffic percentage is outside 1-99, or
                 the branch doesn't exist or isn't an eligible variant (the platform
-                rejects ``main``, child branches and diverged branches).
+                rejects ``main``, child branches, diverged branches and branches already
+                under test in a running experiment), or the project is already running
+                the maximum number of experiments.
         """
         if not name.strip():
             raise ValueError("Experiment name is required and cannot be empty.")
@@ -4878,6 +4983,21 @@ class AgentStudioProject:
                 f"Branch '{branch_name}' is diverged from its parent. Switch to it and run"
                 " 'poly branch sync' before testing it as a variant."
             )
+        running = self.get_running_experiments()
+        if len(running) >= MAX_RUNNING_EXPERIMENTS:
+            raise ValueError(
+                f"This project already has {MAX_RUNNING_EXPERIMENTS} running experiments."
+                " End one before starting another."
+            )
+        for experiment in running:
+            if any(
+                v.get("kind") != "control" and v.get("branch_id") == branch_id
+                for v in experiment.get("versions") or []
+            ):
+                raise ValueError(
+                    f"Branch '{branch_name}' is already under test in experiment"
+                    f" '{experiment.get('name')}'. End that experiment or choose another branch."
+                )
 
         return self.api_handler.create_experiment(
             region=self.region,
@@ -4888,12 +5008,15 @@ class AgentStudioProject:
             traffic_percentage=traffic_percentage,
         )
 
-    def list_experiments(self, limit: int | None = None, offset: int | None = None) -> list[dict]:
+    def list_experiments(
+        self, limit: int | None = None, offset: int | None = None, status: str | None = None
+    ) -> list[dict]:
         """List experiments for the project.
 
         Args:
             limit: Maximum number of experiments to return.
             offset: Number of experiments to skip before collecting results.
+            status: ``"running"`` to list only experiments that have not ended.
 
         Returns:
             list[dict]: A list of experiment records.
@@ -4904,6 +5027,7 @@ class AgentStudioProject:
             project_id=self.project_id,
             limit=limit,
             offset=offset,
+            status=status,
         )
         return result.get("experiments", [])
 
@@ -4923,21 +5047,20 @@ class AgentStudioProject:
             experiment_id=experiment_id,
         )
 
-    def get_active_experiment(self) -> dict:
-        """Get the active experiment for the project, if any.
-
-        Experiments are listed newest first and only one can be active, so
-        check the first.
+    def get_running_experiments(self) -> list[dict]:
+        """Get the experiments currently running for the project, newest first.
 
         Returns:
-            dict: The active experiment record, or empty dict if none.
+            list[dict]: The running experiment records, empty if none.
         """
-        page = self.list_experiments(limit=1)
-        if page and not page[0].get("ended_at"):
-            return page[0]
-        return {}
+        return self.list_experiments(status="running")
 
-    def end_experiment(self, experiment_id: str, chosen_branch_id: str) -> dict:
+    def end_experiment(
+        self,
+        experiment_id: str,
+        chosen_branch_id: str,
+        acknowledge_active_experiment: bool = False,
+    ) -> dict:
         """End an experiment and choose a winning branch.
 
         The platform redeploys the winning branch to live automatically as
@@ -4946,6 +5069,8 @@ class AgentStudioProject:
         Args:
             experiment_id: The experiment ID.
             chosen_branch_id: ID of the branch to keep (control or variant).
+            acknowledge_active_experiment: Allow a variant win, which deploys to live,
+                while other experiments are running and compare against that version.
 
         Returns:
             dict: The ended experiment record.
@@ -4956,6 +5081,7 @@ class AgentStudioProject:
             project_id=self.project_id,
             experiment_id=experiment_id,
             chosen_branch_id=chosen_branch_id,
+            acknowledge_active_experiment=acknowledge_active_experiment,
         )
 
     def update_experiment(

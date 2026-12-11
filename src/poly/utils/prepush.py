@@ -39,6 +39,7 @@ from poly.resources import (
     Variant,
     VariantAttribute,
 )
+from poly.resources.api_integration import ApiIntegration, ApiIntegrationOperation
 from poly.resources.channel_settings import ChatLLMSettings
 from poly.resources.outbound_campaign import (
     campaign_nodes,
@@ -308,7 +309,7 @@ def group_outbound_campaign_changes(
     renamed folder keeps its campaign's and nodes' ids first, so a node that changes type is
     replaced under its kept campaign. Code changes then go out with the node that has its
     final id. Deleting a campaign deletes its nodes with it, and the label changes left go
-    before any create, since Agent Studio refuses a label another node still has.
+    before any create, since Dialog Studio refuses a label another node still has.
     """
     pair_renamed_campaigns(state, new_resources, updated_resources, deleted_resources)
     pair_renamed_triggers(state, new_resources, updated_resources, deleted_resources)
@@ -360,7 +361,7 @@ def pair_renamed_triggers(
 ) -> None:
     """Push a renamed trigger as an update of the saved one.
 
-    Agent Studio refuses deleting a campaign's last trigger and creating a second, so a
+    Dialog Studio refuses deleting a campaign's last trigger and creating a second, so a
     campaign whose one saved trigger is deleted and one new trigger created keeps its id.
     """
     for campaign_id in {
@@ -446,6 +447,40 @@ def _remap_campaign_routes(
             updated_resources.setdefault(OutboundCampaignNode, {})[node.resource_id] = node
 
 
+def create_operations_after_kind_change(
+    state: ResourceMap,
+    new_resources: ResourceMap,
+    updated_resources: ResourceMap,
+    post_push_new_resources: ResourceMap,
+    post_push_updated_resources: ResourceMap,
+) -> None:
+    """Send a retyped API integration's operations and test case mocks after its kind update."""
+    retyped = {
+        integration.resource_id: integration.name
+        for integration in updated_resources.get(ApiIntegration, {}).values()
+        if integration.saved_kind not in (None, integration.kind)
+    }
+    new_operations = new_resources.get(ApiIntegrationOperation, {})
+    for resource_id, operation in list(new_operations.items()):
+        if operation.integration_id in retyped:
+            post_push_new_resources.setdefault(ApiIntegrationOperation, {})[resource_id] = (
+                new_operations.pop(resource_id)
+            )
+
+    retyped_names = set(retyped.values())
+    updated_mocks = updated_resources.get(TestCaseApiOperationMock, {})
+    for case in state.get(TestCase, {}).values():
+        for mock in case.api_operation_mocks():
+            if mock.integration_name in retyped_names:
+                updated_mocks.pop(mock.resource_id, None)
+                post_push_updated_resources.setdefault(TestCaseApiOperationMock, {})[
+                    mock.resource_id
+                ] = mock
+    _prune_empty(
+        (new_resources, updated_resources), (ApiIntegrationOperation, TestCaseApiOperationMock)
+    )
+
+
 def replace_retyped_campaign_nodes(
     state: ResourceMap,
     new_resources: ResourceMap,
@@ -454,7 +489,7 @@ def replace_retyped_campaign_nodes(
 ) -> None:
     """Push a node whose type changed as a delete and a create under a new id.
 
-    Agent Studio refuses to change a node's type, so the node is replaced as a rename would
+    Dialog Studio refuses to change a node's type, so the node is replaced as a rename would
     replace it, and the routes leading to it follow it to its new id. Validation lets the
     trigger change type only when the campaign has another trigger.
     """
@@ -534,7 +569,7 @@ def relabel_campaign_nodes_first(
 ) -> None:
     """Send node deletes and label changes before anything is created.
 
-    Agent Studio refuses a label another node still has. A kept node changes label when its
+    Dialog Studio refuses a label another node still has. A kept node changes label when its
     trigger is renamed, when pull gave it a name, or when only the case or punctuation of its
     name changed. A node taking a label other relabelled nodes give up goes after them.
     """
