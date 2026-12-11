@@ -1499,6 +1499,18 @@ class AgentStudioProject:
             self._make_resource_mappings(original_resources) + original_slim_resources
         )
 
+        if format:
+            # One ruff run for all the code the loop below formats, so its calls return the results.
+            resource_utils.preformat_with_ruff(
+                self._pulled_code_to_format(
+                    original_resources,
+                    incoming_resources,
+                    original_resource_mappings,
+                    incoming_resource_mappings,
+                    force=force,
+                )
+            )
+
         # Merging is done on a per file basis.
         # For most resources - a resource is a single file
         # For MultiResourceYamlResources - a resource is a part of a file,
@@ -1670,6 +1682,59 @@ class AgentStudioProject:
                 resource_type.delete_resource(resource.get_path(self.root_path))
 
         return files_with_conflicts
+
+    def _pulled_code_to_format(
+        self,
+        original_resources: ResourceMap,
+        incoming_resources: ResourceMap,
+        original_resource_mappings: list[ResourceMapping],
+        incoming_resource_mappings: list[ResourceMapping],
+        *,
+        force: bool,
+    ) -> list[str]:
+        """Return the code a formatted pull runs through ruff.
+
+        For each resource formatted with ruff, that is the incoming version and, unless the pull
+        is forced, the original and local versions merged with it.
+        """
+        codes = []
+        for resource_type, incoming in incoming_resources.items():
+            if not resource_type.formats_with_ruff:
+                continue
+            originals = original_resources.get(resource_type) or {}
+            for resource_id, incoming_resource in incoming.items():
+                codes.append(
+                    incoming_resource.to_pretty(
+                        resource_name=incoming_resource.name,
+                        resource_mappings=incoming_resource_mappings,
+                        library=self.library,
+                    )
+                )
+                if force:
+                    continue
+                original_resource = originals.get(resource_id)
+                if original_resource is not None:
+                    codes.append(
+                        original_resource.to_pretty(
+                            resource_name=original_resource.name,
+                            resource_mappings=original_resource_mappings,
+                            library=self.library,
+                        )
+                    )
+                try:
+                    local_resource, _ = self._read_pulled_resource_locally(
+                        incoming_resource, original_resource, incoming_resource_mappings
+                    )
+                except Exception:  # noqa: BLE001
+                    continue  # The merge reads it again and handles the error
+                codes.append(
+                    local_resource.to_pretty(
+                        resource_name=incoming_resource.name,
+                        resource_mappings=incoming_resource_mappings,
+                        library=self.library,
+                    )
+                )
+        return codes
 
     def _read_pulled_resource_locally(
         self,
@@ -3688,6 +3753,18 @@ class AgentStudioProject:
                     affected.append(file_path)
             except Exception as e:  # noqa: BLE001
                 errors.append(f"{file_path}: {e}")
+
+        ruff_contents = []
+        for resource_mapping in regular_mappings:
+            if resource_mapping.resource_type.formats_with_ruff:
+                try:
+                    ruff_contents.append(
+                        resource_mapping.resource_type.read_from_file(resource_mapping.file_path)
+                    )
+                except Exception:  # noqa: BLE001
+                    pass  # The loop below reports it
+        # One ruff run for all of them, so the format calls below return its results.
+        resource_utils.preformat_with_ruff(ruff_contents)
 
         for resource_mapping in regular_mappings:
             try:

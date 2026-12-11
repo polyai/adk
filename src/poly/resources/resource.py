@@ -122,6 +122,10 @@ class Resource(BaseResource, ABC):
     name: str
     slim: bool = field(default=False, repr=False, init=False)
 
+    # Whether format_resource is format_code_with_ruff on the file's text, so files of this type
+    # can be formatted together in one ruff run (resource_utils.preformat_with_ruff).
+    formats_with_ruff: ClassVar[bool] = False
+
     @staticmethod
     def get_resource_prefix(**kwargs) -> str:
         """

@@ -23,7 +23,7 @@ If the branch you are currently on no longer exists in Dialog Studio, `poly pull
 | Flag | Description |
 |---|---|
 | `--force`, `-f` | Force pull the project, overwriting all local changes. |
-| `--format` | Format resources after pulling. |
+| `--format` | Format the files this pull writes. Files the pull leaves alone aren't formatted; run [`poly format`](./format.md) to format the whole project. |
 | `--include-rtc` | Also pull [Real-Time Configuration](./rtc.md) for all environments. |
 
 `--json` output shape:

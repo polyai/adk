@@ -277,6 +277,8 @@ class LatencyControl(SubResource):
 class Function(Resource):
     """Dataclass representing a Dialog Studio function"""
 
+    formats_with_ruff = True
+
     description: str
     code: str
     parameters: list[FunctionParameters]
