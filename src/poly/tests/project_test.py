@@ -5260,7 +5260,7 @@ class PushReconcileTest(unittest.TestCase):
             f.write(contents.replace(old, new, 1))
 
     def _push(self, incoming: dict, force: bool = False) -> dict:
-        """Push with Agent Studio serving incoming, and return what was queued."""
+        """Push with Dialog Studio serving incoming, and return what was queued."""
         self.mock_api_handler.pull_resources.return_value = (incoming, [], {})
         self.mock_api_handler.queue_resources.reset_mock()
         project = AgentStudioProject.from_dict(deepcopy(PROJECT_DATA), self.root)
@@ -5421,7 +5421,7 @@ class PronunciationAlignmentTest(unittest.TestCase):
 class TopicTagsSyncTest(unittest.TestCase):
     """Pushing and pulling topic tags against a real copy of the test project.
 
-    A force push compares local files straight against Agent Studio. A plain push pulls and
+    A force push compares local files straight against Dialog Studio. A plain push pulls and
     merges first.
     """
 
@@ -5446,7 +5446,7 @@ class TopicTagsSyncTest(unittest.TestCase):
         self.topic_file = os.path.join(self.root, "topics", "topic_1.yaml")
 
     def _project(self, saved_tags: Optional[list[str]] = None) -> AgentStudioProject:
-        """Load the project with Topic 1 saved in Agent Studio with the given tags."""
+        """Load the project with Topic 1 saved in Dialog Studio with the given tags."""
         project_data = deepcopy(PROJECT_DATA)
         if saved_tags is not None:
             project_data["resources"]["topics"][self.TOPIC_ID]["tags"] = saved_tags
@@ -5467,7 +5467,7 @@ class TopicTagsSyncTest(unittest.TestCase):
         return self.mock_api_handler.queue_resources.call_args.kwargs
 
     def _incoming_with_tags(self, project: AgentStudioProject, tags: list[str]) -> None:
-        """Serve Agent Studio as the project's resources with Topic 1 tagged."""
+        """Serve Dialog Studio as the project's resources with Topic 1 tagged."""
         incoming = deepcopy(project.resources)
         incoming[Topic][self.TOPIC_ID].tags = tags
         self.mock_api_handler.pull_resources.return_value = (incoming, [], {})
@@ -6732,28 +6732,61 @@ class ExperimentsTest(unittest.TestCase):
 
         self.assertEqual(self.project.list_experiments(), [])
 
-    def test_get_active_experiment_returns_newest_when_not_ended(self):
-        """The active experiment, if any, is the newest (first) entry."""
+    def test_get_running_experiments_asks_the_platform_for_running_only(self):
+        """Several experiments can run at once, so all the running ones are returned."""
         self.mock_api.list_experiments.return_value = {
-            "experiments": [{"id": "exp-live", "ended_at": None}]
+            "experiments": [{"id": "exp-2"}, {"id": "exp-1"}]
         }
 
-        self.assertEqual(self.project.get_active_experiment()["id"], "exp-live")
-        self.assertEqual(self.mock_api.list_experiments.call_args.kwargs["limit"], 1)
+        result = self.project.get_running_experiments()
 
-    def test_get_active_experiment_returns_empty_dict_when_newest_has_ended(self):
-        """If the newest experiment has ended, there is no active one."""
-        self.mock_api.list_experiments.return_value = {
-            "experiments": [{"id": "exp-old", "ended_at": "2026-01-01T00:00:00Z"}]
-        }
+        self.assertEqual([e["id"] for e in result], ["exp-2", "exp-1"])
+        self.assertEqual(self.mock_api.list_experiments.call_args.kwargs["status"], "running")
 
-        self.assertEqual(self.project.get_active_experiment(), {})
-
-    def test_get_active_experiment_returns_empty_dict_when_no_experiments(self):
-        """An empty project has no active experiment."""
+    def test_get_running_experiments_returns_empty_list_when_none(self):
+        """A project with nothing running has no running experiments."""
         self.mock_api.list_experiments.return_value = {"experiments": []}
 
-        self.assertEqual(self.project.get_active_experiment(), {})
+        self.assertEqual(self.project.get_running_experiments(), [])
+
+    def test_create_experiment_rejects_when_the_running_limit_is_reached(self):
+        """The platform runs at most 8 experiments at once, so a ninth is refused locally."""
+        self.mock_api.get_branches.return_value = {
+            "main": {"branchId": "main"},
+            "v2": {"branchId": "br-v2", "parentBranchId": "main"},
+        }
+        self.mock_api.list_experiments.return_value = {
+            "experiments": [{"id": f"exp-{i}", "name": f"Test {i}"} for i in range(8)]
+        }
+
+        with self.assertRaisesRegex(ValueError, "already has 8 running experiments"):
+            self.project.create_experiment("ninth", "br-v2", 30)
+
+        self.mock_api.create_experiment.assert_not_called()
+
+    def test_create_experiment_rejects_a_branch_already_under_test(self):
+        """A branch can be the variant of only one running experiment."""
+        self.mock_api.get_branches.return_value = {
+            "main": {"branchId": "main"},
+            "v2": {"branchId": "br-v2", "parentBranchId": "main"},
+        }
+        self.mock_api.list_experiments.return_value = {
+            "experiments": [
+                {
+                    "id": "exp-1",
+                    "name": "Greeting test",
+                    "versions": [
+                        {"kind": "control", "branch_id": "main"},
+                        {"kind": "release", "branch_id": "br-v2"},
+                    ],
+                }
+            ]
+        }
+
+        with self.assertRaisesRegex(ValueError, "already under test in experiment 'Greeting test'"):
+            self.project.create_experiment("again", "br-v2", 30)
+
+        self.mock_api.create_experiment.assert_not_called()
 
     def test_get_experiment_returns_api_response(self):
         """get_experiment returns the platform response for the given ID directly."""
@@ -6775,6 +6808,7 @@ class ExperimentsTest(unittest.TestCase):
             "main": {"branchId": "main"},
             "v2": {"branchId": "br-v2", "parentBranchId": "main"},
         }
+        self.mock_api.list_experiments.return_value = {"experiments": []}
 
         self.project.create_experiment("v2", "br-v2", 30)
         self.project.get_experiment("exp-1")
@@ -6786,7 +6820,10 @@ class ExperimentsTest(unittest.TestCase):
         )
         self.mock_api.get_experiment.assert_called_once_with(**scope, experiment_id="exp-1")
         self.mock_api.end_experiment.assert_called_once_with(
-            **scope, experiment_id="exp-1", chosen_branch_id="br-v2"
+            **scope,
+            experiment_id="exp-1",
+            chosen_branch_id="br-v2",
+            acknowledge_active_experiment=False,
         )
         self.mock_api.update_experiment.assert_called_once_with(
             **scope, experiment_id="exp-1", name="renamed", branch_id=None, traffic_percentage=None
@@ -9216,7 +9253,7 @@ class CreateCallSessionTest(unittest.TestCase):
 
 
 class PullRemoteRenameTest(unittest.TestCase):
-    """Pulling a single-file resource that was renamed in Agent Studio."""
+    """Pulling a single-file resource that was renamed in Dialog Studio."""
 
     @staticmethod
     def _topic_projection(name: str, content: str = "Opening hours") -> dict:
@@ -9329,7 +9366,7 @@ class OutboundCampaignSyncTest(unittest.TestCase):
             file.write(code)
 
     def _push(self) -> list[tuple[str, dict]]:
-        """A dry-run push, replayed against Agent Studio's checks on the saved nodes."""
+        """A dry-run push, replayed against Dialog Studio's checks on the saved nodes."""
         saved_nodes = {
             (node.campaign_id, node.node_id): (
                 node.platform_name,
@@ -9350,7 +9387,7 @@ class OutboundCampaignSyncTest(unittest.TestCase):
         commands: list[tuple[str, dict]],
         nodes: dict[tuple[str, str], tuple[str, str]],
     ) -> None:
-        """Replay the node commands against five of Agent Studio's node checks.
+        """Replay the node commands against five of Dialog Studio's node checks.
 
         Only these are modelled: a label is non-blank and unique once trimmed, a campaign's
         last trigger isn't deleted, no second trigger is created, and no update changes a
@@ -9415,7 +9452,7 @@ class OutboundCampaignSyncTest(unittest.TestCase):
         ]
 
     def _push_for_real(self) -> tuple[bool, str]:
-        """Push without a dry run, with Agent Studio accepting every command."""
+        """Push without a dry run, with Dialog Studio accepting every command."""
         self._handler_patch = patch.object(
             AgentStudioProject, "api_handler", new_callable=MagicMock
         )
@@ -9683,7 +9720,7 @@ class OutboundCampaignSyncTest(unittest.TestCase):
         )
 
     def test_renaming_the_trigger_updates_it_under_its_old_id(self):
-        """Agent Studio refuses to delete a campaign's only trigger."""
+        """Dialog Studio refuses to delete a campaign's only trigger."""
         self._rename_trigger("Start")
 
         [(command_type, payload)] = self._push()
@@ -9854,7 +9891,7 @@ class OutboundCampaignSyncTest(unittest.TestCase):
         self.assertEqual(commands[1][1]["label"], "End 2")
 
     def test_changing_a_node_type_replaces_it_under_a_new_id(self):
-        """Agent Studio refuses to change a node's type, so the node is replaced."""
+        """Dialog Studio refuses to change a node's type, so the node is replaced."""
         data = self._yaml()
         index = data["nodes"].index(self._node(data, "First call"))
         data["nodes"][index] = {
@@ -10004,7 +10041,7 @@ class OutboundCampaignSyncTest(unittest.TestCase):
         self.assertIn("+name: End", diff)
 
     def test_unlabelled_node_from_pull_is_named_by_the_next_push(self):
-        """Agent Studio reports a node without a label until the name pull gave it is pushed."""
+        """Dialog Studio reports a node without a label until the name pull gave it is pushed."""
         self._pull_into_new_project(campaign_projection(end_label=None))
         self.assertEqual(self._node(self._yaml(), "End")["type"], "end")
         self.project = AgentStudioProject.from_dict(self.project.to_dict(), self.root)
@@ -10042,7 +10079,7 @@ class OutboundCampaignSyncTest(unittest.TestCase):
         self.assertEqual([node["name"] for node in self._yaml()["nodes"]], ["Wait"])
         errors = "\n".join(self.project.validate_project())
         self.assertIn(os.path.join("outbound_campaigns", "reminders", "campaign.yaml"), errors)
-        self.assertIn("If the campaign was deleted or archived in Agent Studio", errors)
+        self.assertIn("If the campaign was deleted or archived in Dialog Studio", errors)
         success, message, commands = self.project.push_project(dry_run=True)
         self.assertFalse(success)
         self.assertEqual(commands, [])
@@ -10503,7 +10540,7 @@ class OutboundCampaignSyncTest(unittest.TestCase):
     def _projection_from_state(
         self, labels: Optional[dict[str, str]] = None, names: Optional[dict[str, str]] = None
     ) -> dict:
-        """The saved state as Agent Studio would serve it, with nodes and campaigns renamed."""
+        """The saved state as Dialog Studio would serve it, with nodes and campaigns renamed."""
         labels, names = labels or {}, names or {}
         entities = {}
         for campaign_id, campaign in self.project.resources[OutboundCampaign].items():
@@ -10605,7 +10642,7 @@ class OutboundCampaignSyncTest(unittest.TestCase):
                 self._assert_pushed_code_survives_a_remote_rename(*args)
 
     def test_retyped_node_with_a_legacy_def_line_fails_validation(self):
-        """A retype is pushed as a create, and Agent Studio checks the def line on create."""
+        """A retype is pushed as a create, and Dialog Studio checks the def line on create."""
         projection = campaign_projection()
         self._entity(projection)["nodes"]["entities"]["call-1"]["data"]["function"]["code"] = (
             "def call_args(contact):\n    return {}\n"
@@ -11037,7 +11074,7 @@ class OutboundCampaignSyncTest(unittest.TestCase):
         self._write_yaml(data, folder)
 
     def test_pulled_dangling_route_only_fails_when_its_routes_change(self):
-        """Agent Studio leaves routes dangling when a node is deleted."""
+        """Dialog Studio leaves routes dangling when a node is deleted."""
 
         def dangle(nodes: dict) -> None:
             nodes["trigger-1"]["data"]["routes"].append({"targetNodeId": "gone-1"})
@@ -11054,7 +11091,7 @@ class OutboundCampaignSyncTest(unittest.TestCase):
         self.assertIn("'gone-1' is not a node in this campaign.", message)
 
     def test_pulled_legacy_def_line_only_fails_when_its_code_changes(self):
-        """Agent Studio checks the def line only when the code or its contract changes."""
+        """Dialog Studio checks the def line only when the code or its contract changes."""
         legacy = "def map_contacts(rows):\n    return {}\n"
 
         def legacy_code(nodes: dict) -> None:
@@ -11105,7 +11142,7 @@ class OutboundCampaignSyncTest(unittest.TestCase):
         self.assertEqual(self.project.project_status(), ([], [], [], []))
 
     def test_campaigns_with_the_same_name_are_both_pulled_and_the_rename_pushed(self):
-        """Agent Studio allows duplicate names; one must not stop the pull for the project."""
+        """Dialog Studio allows duplicate names; one must not stop the pull for the project."""
         other = campaign_projection(campaign_id="CMPGN-TWO")["outboundCampaigns"][
             "outboundCampaigns"
         ]
@@ -11199,14 +11236,14 @@ _BOOKING_ERROR = {"type": "object", "properties": {"error": {"type": "string"}}}
 
 
 def _api_integration_projection() -> dict:
-    """One integration with two operations, shaped as the platform serves the projection.
+    """A REST integration and an MCP one, shaped as the platform serves the projection.
 
     Schemas travel as JSON text, and a request schema that is unset has no key at all.
     """
     return {
         "apiIntegrations": {
             "apiIntegrations": {
-                "ids": ["INT-1"],
+                "ids": ["INT-1", "INT-2"],
                 "entities": {
                     "INT-1": {
                         "id": "INT-1",
@@ -11257,7 +11294,37 @@ def _api_integration_projection() -> dict:
                                 "schemaSource": "manual",
                             },
                         },
-                    }
+                    },
+                    "INT-2": {
+                        "id": "INT-2",
+                        "name": "weather_tools",
+                        "description": "Forecasts",
+                        "kind": "mcp",
+                        "environments": {
+                            "sandbox": {"baseUrl": "https://mcp.example.com", "authType": "none"},
+                            "preRelease": {
+                                "baseUrl": "https://mcp.example.com",
+                                "authType": "none",
+                            },
+                            "live": {"baseUrl": "https://mcp.example.com", "authType": "none"},
+                        },
+                        "operations": {
+                            "OP-TOOL": {
+                                "id": "OP-TOOL",
+                                "name": "get_forecast",
+                                "method": "POST",
+                                "resource": "get-forecast",
+                                "description": "Forecast for a city",
+                                "headers": {},
+                                "requestBodySchema": json.dumps(
+                                    {"type": "object", "properties": {"city": {"type": "string"}}}
+                                ),
+                                "responseSchemas": {},
+                                "schemaSource": "observed",
+                                "mcpAnnotations": {"readOnlyHint": True, "title": "Forecast"},
+                            },
+                        },
+                    },
                 },
             }
         }
@@ -11517,6 +11584,185 @@ class ApiIntegrationSyncTest(unittest.TestCase):
 
         self.assertFalse(success)
         self.assertIn("GET requests have no body", message)
+        self.assertEqual(commands, [])
+
+    def _integration(self, data: dict, name: str) -> dict:
+        return next(i for i in data["api_integrations"] if i["name"] == name)
+
+    def _pull_with_mcp_mock(self) -> str:
+        """Pulls again with a test case mocking the MCP tool; returns the test case file's path."""
+        projection = _api_integration_projection()
+        projection["testing"] = {
+            "testCases": {
+                "entities": {
+                    "TEST-forecast": {
+                        "name": "Forecast test",
+                        "scenario": "Caller asks for the forecast.",
+                        "channel": "chat.polyai",
+                        "language": "en-GB",
+                        "apiMocks": {
+                            "weather_tools": {
+                                "get_forecast": [
+                                    {
+                                        "respond": {
+                                            "status": 200,
+                                            "body": json.dumps(
+                                                {"content": [{"type": "text", "text": "Sunny"}]}
+                                            ),
+                                        }
+                                    }
+                                ]
+                            }
+                        },
+                    }
+                }
+            }
+        }
+        conflicts, _ = self.project.pull_project(projection_json=projection)
+        self.assertEqual(conflicts, [])
+        return os.path.join(self.root, "test_suite", "forecast_test.yaml")
+
+    def test_mcp_tool_mock_round_trips(self):
+        """A pulled MCP tool mock is written as the tool result and pushes nothing back."""
+        path = self._pull_with_mcp_mock()
+        with open(path, encoding="utf-8") as file:
+            case = resource_utils.load_yaml(file.read())
+
+        [rule] = case["api_mocks"]["weather_tools"]["get_forecast"]
+        self.assertEqual(
+            rule["respond"],
+            {"status": 200, "body": {"content": [{"type": "text", "text": "Sunny"}]}},
+        )
+        success, message, _ = self.project.push_project(dry_run=True)
+        self.assertTrue(success)
+        self.assertEqual(message, "No changes detected")
+
+    def test_mcp_tool_mock_that_is_not_a_tool_result_fails_validation(self):
+        """A REST-shaped mock on an MCP tool stops the push before anything is sent."""
+        path = self._pull_with_mcp_mock()
+        with open(path, encoding="utf-8") as file:
+            case = resource_utils.load_yaml(file.read())
+        case["api_mocks"]["weather_tools"]["get_forecast"][0]["respond"] = {
+            "status": 201,
+            "body": {"forecast": "Sunny"},
+        }
+        with open(path, "w", encoding="utf-8") as file:
+            file.write(resource_utils.dump_yaml(case))
+
+        success, message, commands = self.project.push_project(dry_run=True)
+
+        self.assertFalse(success)
+        self.assertIn("an MCP tool's mock response is always 200", message)
+        self.assertEqual(commands, [])
+
+    def test_pull_writes_kind_and_annotations_only_for_the_mcp_integration(self):
+        """The REST integration's entry is unchanged; the MCP one carries kind and annotations."""
+        data = self._yaml()
+        self.assertNotIn("kind", self._integration(data, "customer_api"))
+        mcp = self._integration(data, "weather_tools")
+        self.assertEqual(mcp["kind"], "mcp")
+        [tool] = mcp["operations"]
+        self.assertEqual(tool["method"], "POST")
+        self.assertEqual(tool["resource"], "get-forecast")
+        self.assertEqual(tool["mcp_annotations"], {"readOnlyHint": True, "title": "Forecast"})
+
+    def test_removing_mcp_annotations_sends_them_cleared(self):
+        """Deleting a tool's annotations from the file clears them on push."""
+        data = self._yaml()
+        del self._integration(data, "weather_tools")["operations"][0]["mcp_annotations"]
+        self._write_yaml(data)
+
+        [update] = self._push()["update_api_integration_operation"]
+
+        self.assertEqual(update.name, "get_forecast")
+        self.assertTrue(update.HasField("mcp_annotations"))
+        self.assertEqual(dict(update.mcp_annotations), {})
+
+    def test_new_mcp_integration_creates_with_its_kind_and_tool(self):
+        """A new `kind: mcp` entry creates the integration as MCP, then its tool under it."""
+        data = self._yaml()
+        added = deepcopy(self._integration(data, "weather_tools"))
+        added["name"] = "tide_tools"
+        data["api_integrations"].append(added)
+        self._write_yaml(data)
+
+        pushed = self._push()
+
+        [create] = pushed["create_api_integration"]
+        self.assertEqual(create.name, "tide_tools")
+        self.assertEqual(create.kind, "mcp")
+        [tool] = pushed["create_api_integration_operation"]
+        self.assertEqual(tool.integration_id, create.id)
+        self.assertEqual((tool.name, tool.method, tool.resource), ("get_forecast", "POST", "get-forecast"))
+        self.assertEqual(dict(tool.mcp_annotations), {"readOnlyHint": True, "title": "Forecast"})
+
+    def test_changing_kind_replaces_the_operations_around_the_kind_update(self):
+        """The old operations are deleted before the kind update and the file's created after it."""
+        data = self._yaml()
+        integration = self._integration(data, "customer_api")
+        old_operations = len(integration["operations"])
+        integration["kind"] = "mcp"
+        integration["operations"] = [
+            {
+                "name": "lookup",
+                "method": "POST",
+                "resource": "lookup",
+                "request_body_schema": {"type": "object"},
+            }
+        ]
+        self._write_yaml(data)
+
+        success, message, commands = self.project.push_project(dry_run=True)
+
+        self.assertTrue(success, message)
+        types = [command.type for command in commands]
+        update_at = types.index("update_api_integration")
+        self.assertEqual(commands[update_at].update_api_integration.kind, "mcp")
+        deletes = [i for i, t in enumerate(types) if t == "delete_api_integration_operation"]
+        creates = [i for i, t in enumerate(types) if t == "create_api_integration_operation"]
+        self.assertEqual(len(deletes), old_operations)
+        self.assertTrue(all(i < update_at for i in deletes))
+        self.assertEqual(
+            [commands[i].create_api_integration_operation.name for i in creates], ["lookup"]
+        )
+        self.assertTrue(all(i > update_at for i in creates))
+
+    def test_changing_kind_resends_unchanged_test_case_mocks_after_the_operations(self):
+        """A mock left as it was is sent again once its operation is created under the new kind."""
+        self._pull_with_mcp_mock()
+        data = self._yaml()
+        integration = self._integration(data, "weather_tools")
+        del integration["kind"]
+        [tool] = integration["operations"]
+        tool["resource"] = "/forecast"
+        del tool["mcp_annotations"]
+        self._write_yaml(data)
+
+        success, message, commands = self.project.push_project(dry_run=True)
+
+        self.assertTrue(success, message)
+        types = [command.type for command in commands]
+        create_at = types.index("create_api_integration_operation")
+        [mock_at] = [i for i, t in enumerate(types) if t == "update_test_case_api_operation_mock"]
+        self.assertGreater(mock_at, create_at)
+        self.assertGreater(mock_at, types.index("update_api_integration"))
+        mock = commands[mock_at].update_test_case_api_operation_mock
+        self.assertEqual(
+            (mock.id, mock.integration_name, mock.operation_name),
+            ("TEST-forecast", "weather_tools", "get_forecast"),
+        )
+        self.assertEqual(len(mock.responses), 1)
+
+    def test_changing_kind_with_an_operation_that_does_not_fit_fails_validation(self):
+        """An operation left in the old kind's shape stops the push before anything is sent."""
+        data = self._yaml()
+        self._integration(data, "customer_api")["kind"] = "mcp"
+        self._write_yaml(data)
+
+        success, message, commands = self.project.push_project(dry_run=True)
+
+        self.assertFalse(success)
+        self.assertIn("an MCP integration's operations are always POST", message)
         self.assertEqual(commands, [])
 
 

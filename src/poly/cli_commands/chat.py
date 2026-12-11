@@ -17,7 +17,7 @@ from contextlib import nullcontext
 from typing import Optional
 
 from poly.cli_commands.base import PROJECT_SYNC_GROUP, BaseCommand, Parents
-from poly.cli_commands.shared import load_project
+from poly.cli_commands.shared import EnvChoices, env_type, load_project
 from poly.handlers.platform_api import PlatformAPIError
 from poly.output.json_output import json_print
 from poly.project import AgentStudioProject
@@ -53,7 +53,7 @@ class ChatCommand(BaseCommand):
                 "Examples:\n"
                 "  poly chat\n"
                 "  poly chat --environment live\n"
-                "  poly chat --path /path/to/project -e sandbox\n"
+                "  poly chat --path /path/to/project -e staging\n"
                 "  poly chat --sip-header X-Customer-ID=12345\n"
                 "  poly chat --sip-header X-Customer-ID=12345 --sip-header X-Language=en-GB\n"
                 "\n"
@@ -81,10 +81,14 @@ class ChatCommand(BaseCommand):
         chat_parser.add_argument(
             "--environment",
             "-e",
-            type=str,
+            type=env_type,
             default="branch",
-            choices=["branch", "sandbox", "pre-release", "live"],
-            help="Environment to chat against. Defaults to current branch.",
+            choices=EnvChoices(["branch", "staging", "live"], hidden=("sandbox", "pre-release")),
+            help=(
+                "Environment to chat against. Defaults to current branch. On main, chats with"
+                " the version in main using the draft configuration; use -e live for the live"
+                " configuration."
+            ),
         )
         chat_parser.add_argument(
             "--variant",
@@ -275,7 +279,7 @@ class ChatCommand(BaseCommand):
                     json_print(json_output)
                 else:
                     error(
-                        f"Failed to push {project.account_id}/{project.project_id} to Agent Studio."
+                        f"Failed to push {project.account_id}/{project.project_id} to Dialog Studio."
                     )
                     plain(output)
                 sys.exit(1)

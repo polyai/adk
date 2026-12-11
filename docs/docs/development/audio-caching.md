@@ -1,11 +1,11 @@
 ---
 title: Audio caching
-description: How cached TTS audio works in Agent Studio, and how to inspect, retune, and replace what callers actually hear.
+description: How cached TTS audio works in Dialog Studio, and how to inspect, retune, and replace what callers actually hear.
 ---
 
 # Audio caching
 
-When the agent says the same thing twice, the audio is not synthesized twice. Agent Studio caches TTS output, so a phrase like a greeting or a hold message is generated once and replayed after that. This keeps repeated lines fast and identical every time.
+When the agent says the same thing twice, the audio is not synthesized twice. Dialog Studio caches TTS output, so a phrase like a greeting or a hold message is generated once and replayed after that. This keeps repeated lines fast and identical every time.
 
 The cache is a property of the deployed agent rather than something in your project files, so you work with it through `poly audio-cache` rather than by editing a resource.
 
@@ -46,7 +46,9 @@ Two ways to change what an entry plays:
 
 Uploaded audio must be WAV and at most 6MB.
 
-Deleting an entry is how you get back to generated audio — the phrase is synthesized again from current settings the next time it is needed.
+The cache isn't split by environment: branches, staging and live all play the same entries. Replacing or deleting an entry changes what callers on live hear straight away, with no push or merge.
+
+Deleting an entry is how you get back to generated audio: the next time the phrase is needed, it is synthesized again with the agent's current voice settings and cached. Each entry is tied to its exact text, provider, voice, model and language, so switching to a different voice generates fresh audio on its own. Tuning settings such as speed or stability are not part of that match, so after retuning a voice, delete any entry you want to reflect it. Uploaded audio keeps playing even if the model changes, until you delete it.
 
 ~~~bash
 poly audio-cache delete <entry_id>
@@ -54,9 +56,5 @@ poly audio-cache bulk-delete --ids id1,id2,id3
 ~~~
 
 `bulk-delete` handles up to 20 IDs and is best-effort: it reports which succeeded and which failed rather than failing as a whole.
-
-!!! tip "Delete to pick up new voice settings"
-
-    Changing voice settings does not retroactively rewrite audio that is already cached. If you have retuned a voice and want an existing phrase to reflect it, delete the entry and let it regenerate.
 
 Every flag for these commands is in the [CLI reference](../reference/cli/audio-cache.md).

@@ -29,16 +29,16 @@ Values are written in their declared type. A quoted value is still read correctl
 ### Blank values at runtime
 A blank `string` attribute substitutes an empty string, so `{{attr:name}}` resolves to nothing. A blank attribute of any other kind is left out of the deployed agent entirely, so `{{attr:name}}` stays unresolved and is reported as a configuration gap. Give typed attributes a value for every variant if a prompt depends on them.
 
-### Types Agent Studio shows but does not store
-Agent Studio's type picker offers three types with no equivalent here, because the platform stores them as one of the five kinds:
+### Types Dialog Studio shows but does not store
+Dialog Studio's type picker offers three types with no equivalent here, because the platform stores them as one of the five kinds:
 
-| Agent Studio type | Stored as | Value shape |
+| Dialog Studio type | Stored as | Value shape |
 |---|---|---|
 | Date & time | `string` | `2026-09-03 14:30` |
 | Opening hours | `string` | `Mon: 09:00-17:00; Tue: Closed; ...` — all seven days, `Mon` to `Sun`, separated by `; ` |
 | Voice | `enum` | A voice ID, from `config.values` |
 
-Agent Studio re-detects "Date & time" and "Opening hours" by matching the value's exact shape, so editing one into a different shape drops the attribute back to a plain text editor in the UI. The value still works. "Voice" is indistinguishable from any other `enum` once saved.
+Dialog Studio re-detects "Date & time" and "Opening hours" by matching the value's exact shape, so editing one into a different shape drops the attribute back to a plain text editor in the UI. The value still works. "Voice" is indistinguishable from any other `enum` once saved.
 
 ## Example
 ```yaml
@@ -121,12 +121,11 @@ Ensure the YAML is formatted correctly, for example variant names with special c
 ### In prompts and resource files
 Use `{{attr:attribute_name}}` in:
 - Flow step prompts
-- Topic actions (not in content or example_queries)
+- Topic content and actions (not example_queries)
 - Rules (`rules.txt`)
 - Greeting (`welcome_message`)
 - Disclaimer message
-- Personality (`custom`)
-- Role (`custom`)
+- Persona (`persona.txt`)
 
 ```
 Our office number is {{attr:office_phone}}. We're open {{attr:office_hours}}.

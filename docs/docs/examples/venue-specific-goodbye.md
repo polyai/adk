@@ -1,35 +1,33 @@
 ---
 title: Venue-specific goodbye with clean hangup
-description: End the call with a location-specific closing message without the LLM injecting its own filler before the disconnect.
+description: End the call with a location-specific closing message, said by a function that also hangs up.
 ---
 
 # Venue-specific goodbye with clean hangup
 
-When the agent needs to say a specific goodbye and then hang up, a common mistake is relying on the LLM to produce the closing utterance. The LLM may add its own filler ("Thank you for calling, goodbye!") before the function executes, resulting in two closing statements — or the wrong one playing.
+When the agent needs to say a specific goodbye and then hang up, a common mistake is relying on the model to say it. On each turn the model either speaks or calls a function, so it may say its own goodbye ("Thank you for calling, goodbye!") and end its turn without ever calling the function that hangs up, or the caller hears a closing line you didn't write.
 
 The fix is to return the closing utterance directly from a function, combined with `hangup: True`. The function controls exactly what is said and when the call ends.
 
 ## The problem
 
-~~~yaml
-# In a topic action — don't do this for goodbyes
-actions: |-
-  Thank the caller and say goodbye.
-  Use {{fn:hang_up_call}} to end the call.
+~~~text
+# In rules.txt — don't do this for goodbyes
+Thank the caller and say goodbye, then use {{fn:hang_up_call}} to end the call.
 ~~~
 
-The LLM speaks its own goodbye first, then the function executes. You end up with two closing statements.
+Asked to say goodbye first, the model speaks and ends its turn, and the hang-up may never happen.
 
 ## The solution
 
-Return the utterance and hangup from the function itself. The function speaks the closing message and ends the call atomically — no LLM turn in between.
+Return the utterance and hangup from the function itself, and tell the model to call it without speaking first. The function says the closing message and ends the call in one step.
 
 ## Files involved
 
 ~~~text
 functions/goodbye_and_hang_up.py        ← closing utterance + hangup
-config/variant_attributes.yaml         ← per-site closing messages (optional)
-topics/Goodbye.yaml                     ← triggers the function
+agent_settings/rules.txt                ← tells the model when to call it
+config/variant_attributes.yaml          ← per-site closing messages (optional)
 ~~~
 
 ## goodbye_and_hang_up.py
@@ -37,41 +35,33 @@ topics/Goodbye.yaml                     ← triggers the function
 ~~~python
 from _gen import *  # <AUTO GENERATED>
 
+DEFAULT_CLOSING = "Thanks for calling. Goodbye!"
+
 
 @func_description(
-    "Called when the caller is ready to end the call. "
+    "Call when the caller is ready to end the call. "
     "Speaks the closing message and hangs up."
 )
 def goodbye_and_hang_up(conv: Conversation):
-    # Use a variant attribute for site-specific closings, or a plain string for a single site.
-    # getattr guards against AttributeError if the attribute is missing for the current variant.
-    default_closing = "Thanks for calling. Goodbye!"
-    closing = getattr(conv.variant, "closing_message", default_closing) if conv.variant else default_closing
+    # A missing or blank closing_message falls back to the default.
+    closing = (conv.variant.get("closing_message") if conv.variant else None) or DEFAULT_CLOSING
     return {
         "utterance": closing,
         "hangup": True,
     }
 ~~~
 
-## Goodbye.yaml
+`conv.variant` holds the current variant's attributes as a dictionary that also allows attribute access, so `conv.variant.closing_message` reads the same value. It is `None` when the project has no variants, and `.get()` returns `None` for an attribute the project doesn't define, so the function falls back to the default in both cases.
 
-~~~yaml
-enabled: true
-example_queries:
-  - Goodbye
-  - That's all I need
-  - Thanks, bye
-  - I'm done
-  - No, nothing else
-content: ""
-actions: |-
-  Use {{fn:goodbye_and_hang_up}} to close the call.
-  Do not say anything before calling the function.
+## rules.txt
+
+Add one line to `agent_settings/rules.txt`:
+
+~~~text
+# ENDING THE CALL: when the caller has nothing else, call {{fn:goodbye_and_hang_up}} without saying anything first.
 ~~~
 
-!!! tip "The 'do not say anything' instruction"
-
-    Including "Do not say anything before calling the function" in the topic action suppresses the LLM's tendency to add its own closing line before the function fires. The utterance in the function return value is what the caller hears.
+"Without saying anything first" stops the model adding its own closing line, so the caller hears only the utterance the function returns.
 
 ## Variant attribute for site-specific closing messages
 
@@ -90,15 +80,11 @@ attributes:
       new_york: "Thanks for calling the New York store. Have a great day!"
 ~~~
 
-Then access it in the function via `conv.variant.closing_message` as shown above. Every variant must have a value for every attribute — leave it as an empty string if a variant has no custom closing.
-
-!!! info "`is_default` may be reassigned on push"
-
-    The platform controls which variant is the default. After a push and pull, the `is_default` assignment in your local file may differ from what you wrote — the server picks the canonical default. This does not affect runtime behavior, but expect the value to change on round-trip.
+Every variant must have a value for every attribute. Leave it as an empty string for a variant with no custom closing, and the function uses the default.
 
 ## Testing variants
 
-Use the `--variant` flag with `poly chat` to verify that each variant produces the correct closing message:
+Use the `--variant` flag with `poly chat` to check that each variant produces the right closing message:
 
 ~~~bash
 poly chat --variant london
@@ -107,9 +93,7 @@ poly chat --variant new_york
 
 The agent should end each session with the closing message configured for that variant. If `conv.variant` is `None` (for example, if no variants are pushed yet), the function falls back to the default string.
 
-!!! info "`--variant` resolves against the deployed environment"
-
-    `--variant` looks up the variant name in the environment you are chatting against (default: `main` in sandbox). If you pushed `variant_attributes.yaml` on a feature branch but have not merged it yet, the variant names will not exist in sandbox and the flag will have no effect. Merge the branch first — with [`poly branch merge`](../reference/cli/branch.md#poly-branch-merge) or through Agent Studio — then run `poly chat --variant <name>`.
+`--variant` looks the name up in the last pushed state of your branch, so push any change to `variant_attributes.yaml` first, or use `poly chat --push --variant <name>`.
 
 ## Related pages
 

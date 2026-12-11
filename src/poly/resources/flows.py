@@ -1,4 +1,4 @@
-"""Handling and managing an Agent Studio Flows
+"""Handling and managing a Dialog Studio Flows
 
 Copyright PolyAI Limited
 """
@@ -1308,7 +1308,7 @@ def parse_reasoning_effort(value: "int | str | ReasoningEffort") -> ReasoningEff
         if value not in REASONING_EFFORT_FROM_PROTO_INT:
             raise ValueError(
                 f"Unknown reasoning effort '{value}'. This project may use a newer "
-                "Agent Studio feature - try upgrading polyai-adk."
+                "Dialog Studio feature - try upgrading polyai-adk."
             )
         return REASONING_EFFORT_FROM_PROTO_INT[value]
 

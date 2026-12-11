@@ -55,6 +55,8 @@ from poly.resources.flows import (
 )
 from poly.utils import prepush, stub_gen
 from poly.utils.locked_file import open_locked, read_locked
+from poly.utils.request_context import current_command, running_command, source_headers
+from poly.version import __version__
 
 
 class MergeUtilsTests(unittest.TestCase):
@@ -359,9 +361,7 @@ class GeneratedTypeStubPackageTests(unittest.TestCase):
         and names re-exported in __all__ that the stubs never defined.
         """
         # The stubs import pydantic, which is not a test dependency.
-        fake_pydantic = types.ModuleType("pydantic")
-        fake_pydantic.BaseModel = object
-        sys.modules["pydantic"] = fake_pydantic
+        sys.modules["pydantic"] = _fake_pydantic()
         sys.path.insert(0, self.project_path)
         importlib.invalidate_caches()
 
@@ -382,9 +382,7 @@ class CommittedTypeStubTests(unittest.TestCase):
     def setUp(self) -> None:
         """Fake pydantic (a runtime-only dependency the stubs import)."""
         self._original_pydantic = sys.modules.get("pydantic")
-        fake_pydantic = types.ModuleType("pydantic")
-        fake_pydantic.BaseModel = object
-        sys.modules["pydantic"] = fake_pydantic
+        sys.modules["pydantic"] = _fake_pydantic()
 
     def tearDown(self) -> None:
         """Restore pydantic and drop poly.types submodules imported by the walk."""
@@ -424,6 +422,14 @@ class CommittedTypeStubTests(unittest.TestCase):
             with self.subTest(resource.name):
                 match = absolute_import.search(resource.read_text(encoding="utf-8"))
                 self.assertIsNone(match)
+
+
+def _fake_pydantic() -> types.ModuleType:
+    """A stand-in for the pydantic names the stubs import."""
+    fake = types.ModuleType("pydantic")
+    fake.BaseModel = fake.Json = object
+    fake.StrictBool, fake.StrictStr = bool, str
+    return fake
 
 
 class CodeUtilsTests(unittest.TestCase):
@@ -1997,6 +2003,23 @@ class LockedFileTest(unittest.TestCase):
             f.truncate()
 
         self.assertEqual(read_locked(self.path), b"short")
+
+
+class SourceHeadersTests(unittest.TestCase):
+    """Tests for the headers every platform request starts from."""
+
+    def test_command_header_only_while_a_command_runs(self):
+        """Outside a command there is no X-Poly-Command; inside, it names the command."""
+        ua = {"User-Agent": f"polyai-adk/{__version__}"}
+        self.assertEqual(source_headers("apikey"), {**ua, "X-Poly-Source": "apikey"})
+
+        with running_command("deployments", "list"):
+            self.assertEqual(
+                source_headers(),
+                {**ua, "X-Poly-Source": "adk", "X-Poly-Command": "deployments list"},
+            )
+
+        self.assertIsNone(current_command())
 
 
 if __name__ == "__main__":

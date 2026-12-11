@@ -42,6 +42,8 @@ poly metrics list --json
 
 Show every metric the project can query: built-in metrics such as `poly_score_v2`, `duration` and `handoff`, plus the custom metrics defined in the project. These are the names `poly metrics query` and the `--filter` flags accept (case-insensitive).
 
+`available`, `query` and `score` need an API key with read permission on conversations, but not PII read permission, since they return no PII. [`poly transcripts`](./transcripts.md) needs it, and [`poly conversations search`](./conversations.md#poly-conversations-search) returns free-text fields only with it.
+
 Examples:
 
 ~~~bash
@@ -93,7 +95,7 @@ Buckets are labelled in the timezone they were bucketed in: UTC, or `--timezone`
 | `--any` | Match conversations that satisfy any `--filter` instead of all. |
 | `--having AGG OP VALUE` | Keep only buckets where the aggregate passes the threshold, e.g. `--having avg gte 4`. Repeatable. |
 | `--channel` | Restrict to a channel: `VOICE-SIP`, `CHAT`, `WEBCHAT`, `SMS`, `RCS`. Repeatable. |
-| `--env` | Restrict to an environment: `test`, `sandbox`, `pre-release` (Staging), `live`, `scenarios`. Repeatable. |
+| `--env` | Restrict to an environment: `test`, `sandbox`, `staging`, `live`, `scenarios`. Repeatable. |
 | `--deployment`, `--variant` | Restrict to deployment or variant IDs. Repeatable. |
 | `--sort FIELD[:asc\|desc]` | Secondary sort on a `--by` dimension or an aggregation. |
 | `--limit`, `--offset` | Rows per page (1 to 100, default 20) and rows to skip (up to 1000). Checked locally before the request. |
@@ -160,9 +162,6 @@ poly metrics score --json
   }
 }
 ~~~
-
-!!! info "Permissions"
-    `available`, `query` and `score` need an API key with read permission on conversations. They return no PII, so PII read permission is not required. See [`poly conversations search`](./conversations.md#poly-conversations-search) and [`poly transcripts`](./transcripts.md) for the routes that are PII-gated.
 
 ## `poly metrics export`
 

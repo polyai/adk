@@ -16,6 +16,8 @@ from poly.handlers.platform_api import (
     PlatformAPIHandler,
 )
 from poly.tests.testing_utils import make_mock_response
+from poly.utils.request_context import running_command
+from poly.version import __version__
 
 
 class JwtAuthedAccountAndKeyCalls(unittest.TestCase):
@@ -32,7 +34,6 @@ class JwtAuthedAccountAndKeyCalls(unittest.TestCase):
         self.assertEqual(args[2], "GET")
         self.assertEqual(kwargs["headers"]["Authorization"], "Bearer jwt-token")
         self.assertEqual(kwargs["headers"]["X-Poly-Source"], "adk")
-        self.assertTrue(kwargs["use_jupiter_api"])
 
     @patch("poly.handlers.platform_api.PlatformAPIHandler.make_request")
     def test_get_accounts_internal_hits_expected_url(self, mock_make_request):
@@ -47,7 +48,6 @@ class JwtAuthedAccountAndKeyCalls(unittest.TestCase):
         self.assertEqual(args[2], "GET")
         self.assertEqual(kwargs["headers"]["Authorization"], "Bearer jwt-token")
         self.assertEqual(kwargs["headers"]["X-Poly-Source"], "adk")
-        self.assertTrue(kwargs["use_jupiter_api"])
         self.assertEqual(result, [{"id": "acc-1"}])
 
     @patch("poly.handlers.platform_api.PlatformAPIHandler.make_request")
@@ -73,7 +73,6 @@ class JwtAuthedAccountAndKeyCalls(unittest.TestCase):
         self.assertEqual(args[2], "POST")
         self.assertEqual(kwargs["data"], {"name": "cli-generated-key"})
         self.assertEqual(kwargs["headers"]["Authorization"], "Bearer jwt-token")
-        self.assertTrue(kwargs["use_jupiter_api"])
         self.assertEqual(result, {"key": "sk-new", "name": ""})
 
     @patch("poly.handlers.platform_api.PlatformAPIHandler.make_request")
@@ -117,7 +116,6 @@ class JwtAuthedAccountAndKeyCalls(unittest.TestCase):
         self.assertEqual(args[1:], ("/jupiter/v2/accounts/acc-1/api-keys", "GET"))
         self.assertEqual(kwargs["headers"]["Authorization"], "Bearer jwt-token")
         self.assertEqual(kwargs["headers"]["X-Poly-Source"], "apikey")
-        self.assertTrue(kwargs["use_jupiter_api"])
         self.assertEqual(result, [{"key_prefix": "sk-a", "key_suffix": "7890"}])
 
     @patch("poly.handlers.platform_api.PlatformAPIHandler.make_request")
@@ -147,28 +145,10 @@ class GetBaseUrl(unittest.TestCase):
         for region, url in expected.items():
             self.assertEqual(PlatformAPIHandler.get_base_url(region), url)
 
-    def test_jupiter_regions_map_to_expected_urls(self):
-        """Each known region resolves to its Jupiter API base URL."""
-        expected = {
-            "euw-1": "https://jupiter-api.euw-1.platform.polyai.app",
-            "uk-1": "https://jupiter-api.uk-1.platform.polyai.app",
-            "us-1": "https://jupiter-api.us-1.platform.polyai.app",
-            "dev": "https://jupiter-api.dev.polyai.app",
-            "staging": "https://jupiter-api.staging.polyai.app",
-            "studio": "https://jupiter-api.plg-us-1-prod.polyai.app",
-        }
-        for region, url in expected.items():
-            self.assertEqual(PlatformAPIHandler.get_base_url(region, use_jupiter_api=True), url)
-
     def test_unknown_region_raises_value_error(self):
         """An unrecognised region raises ValueError."""
         with self.assertRaises(ValueError):
             PlatformAPIHandler.get_base_url("mars-1")
-
-    def test_unknown_jupiter_region_raises_value_error(self):
-        """An unrecognised region raises ValueError even for the Jupiter map."""
-        with self.assertRaises(ValueError):
-            PlatformAPIHandler.get_base_url("mars-1", use_jupiter_api=True)
 
     def test_call_bridge_url_is_on_the_regional_api_host(self):
         self.assertEqual(
@@ -292,6 +272,8 @@ class MakeRequest(unittest.TestCase):
         self.assertEqual(headers["X-API-KEY"], "secret-key")
         self.assertTrue(headers["X-PolyAI-Correlation-Id"].startswith("adk-"))
         self.assertEqual(headers["X-Poly-Source"], "adk")
+        self.assertEqual(headers["User-Agent"], f"polyai-adk/{__version__}")
+        self.assertNotIn("X-Poly-Command", headers)
         self.assertEqual(headers["Content-Type"], "application/json")
 
     @patch("poly.handlers.platform_api.retrieve_api_key", return_value="secret-key")
@@ -1071,10 +1053,16 @@ class ExperimentCalls(unittest.TestCase):
     def test_end_experiment_posts_chosen_branch_to_end_url(self, mock_make_request):
         """End posts the winning branch ID to the experiment's /end endpoint."""
         PlatformAPIHandler.end_experiment("eu", "acc-1", "proj-1", "exp-1", "br-v2")
-
-        mock_make_request.assert_called_once_with(
-            "eu", f"{self.BASE}/exp-1/end", "POST", data={"winning_branch_id": "br-v2"}
+        PlatformAPIHandler.end_experiment(
+            "eu", "acc-1", "proj-1", "exp-1", "br-v2", acknowledge_active_experiment=True
         )
+
+        for call, acknowledged in zip(mock_make_request.call_args_list, (False, True)):
+            self.assertEqual(call.args, ("eu", f"{self.BASE}/exp-1/end", "POST"))
+            self.assertEqual(
+                call.kwargs["data"],
+                {"winning_branch_id": "br-v2", "acknowledge_active_experiment": acknowledged},
+            )
 
     @patch("poly.handlers.platform_api.PlatformAPIHandler.make_request")
     def test_update_experiment_patches_only_given_fields(self, mock_make_request):
@@ -1147,6 +1135,27 @@ class ModelLists(unittest.TestCase):
 
         self.assertEqual(result, [{"id": "ASR-1"}])
         mock_make_request.assert_called_once_with("euw-1", "/v1/asr-models", "GET")
+
+
+class CommandHeader(unittest.TestCase):
+    """Requests made while a ``poly`` command runs name it in X-Poly-Command."""
+
+    @patch("poly.handlers.platform_api.retrieve_api_key", return_value="secret-key")
+    @patch("requests.request")
+    def test_api_key_and_jwt_requests_name_the_command(self, mock_request, _mock_key):
+        """Both auth styles carry the command; a JWT request keeps its own source."""
+        mock_request.return_value = make_mock_response(200, json_body={"ok": True})
+
+        with running_command("branch", "list"):
+            PlatformAPIHandler.make_request("studio", "/adk/v1/accounts")
+            api_key_headers = mock_request.call_args.kwargs["headers"]
+            PlatformAPIHandler.get_accounts_internal("studio", "jwt-token", source="apikey")
+            jwt_headers = mock_request.call_args.kwargs["headers"]
+
+        self.assertEqual(api_key_headers["X-Poly-Command"], "branch list")
+        self.assertEqual(jwt_headers["X-Poly-Command"], "branch list")
+        self.assertEqual(jwt_headers["X-Poly-Source"], "apikey")
+        self.assertEqual(jwt_headers["User-Agent"], f"polyai-adk/{__version__}")
 
 
 if __name__ == "__main__":

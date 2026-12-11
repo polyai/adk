@@ -201,12 +201,12 @@ def _from_file_key(key: str) -> str:
 
 
 def to_file_keys(values: Any) -> Any:
-    """Turn Agent Studio's camelCase keys, at every level, into the snake_case of the file."""
+    """Turn Dialog Studio's camelCase keys, at every level, into the snake_case of the file."""
     return _convert_keys(values, utils.to_snake_case)
 
 
 def from_file_keys(values: Any) -> Any:
-    """Turn the file's snake_case keys, at every level, back into Agent Studio's camelCase.
+    """Turn the file's snake_case keys, at every level, back into Dialog Studio's camelCase.
 
     A key already in camelCase is kept as it is.
     """
@@ -253,7 +253,7 @@ def with_branch_ids(data: dict, known_branches: Any) -> dict:
     """Give each branch the id of the saved branch with its `variable`, or a new id.
 
     Saved branches are matched in order, each once. A branch with no match gets an id like
-    Agent Studio's, `b-<uuid>`.
+    Dialog Studio's, `b-<uuid>`.
     """
     branches = data.get("branches")
     if not isinstance(branches, list):
@@ -574,7 +574,7 @@ def _projection_nodes(campaign: dict) -> list[dict]:
 def campaign_names(campaigns: list[dict]) -> dict[str, str]:
     """Return each campaign's name by id, unique once cleaned.
 
-    Agent Studio allows two campaigns the same name, but each needs its own folder. The oldest
+    Dialog Studio allows two campaigns the same name, but each needs its own folder. The oldest
     keeps its name, and a later one whose name cleans to a name taken becomes `<name> (1)`,
     numbered past any name another campaign already has. A name with nothing left once cleaned
     becomes `Campaign`, numbered the same way.
@@ -799,7 +799,7 @@ class OutboundCampaign(MultiResourceYamlResource):
         return utils.compute_hash_from_dict(utils.strip_strings(campaign))
 
     def get_diff(self, other_resource: Resource) -> str:
-        """Diff from Agent Studio's name when pull renamed the campaign."""
+        """Diff from Dialog Studio's name when pull renamed the campaign."""
         if self.platform_label is None or not other_resource:
             return super().get_diff(other_resource)
         saved = utils.dump_yaml(
@@ -1027,7 +1027,7 @@ class OutboundCampaign(MultiResourceYamlResource):
         errors: list[str] = []
         if not isinstance(self.name, str) or not self.name.strip():
             errors.append(
-                "Name is required. If the campaign was deleted or archived in Agent Studio, "
+                "Name is required. If the campaign was deleted or archived in Dialog Studio, "
                 "name it to create it again, or delete its folder."
                 if self.node_entries
                 else "Name is required."
@@ -1128,7 +1128,7 @@ class OutboundCampaign(MultiResourceYamlResource):
 
     @property
     def identity(self) -> tuple:
-        """The name and description, as Agent Studio has them: the fields an update sends."""
+        """The name and description, as Dialog Studio has them: the fields an update sends."""
         return (self.name if self.platform_label is None else self.platform_label, self.description)
 
     def settings_change(self) -> "OutboundCampaignSettings":
@@ -1200,7 +1200,7 @@ def _unsendable_settings_errors(settings: Any) -> list[str]:
         return []
     return [
         f"Settings {', '.join(_file_key(key) for key in unknown)} can't be sent from the ADK, and a settings change "
-        "replaces them all. Change this campaign's settings in Agent Studio, or update the ADK."
+        "replaces them all. Change this campaign's settings in Dialog Studio, or update the ADK."
     ]
 
 
@@ -1482,7 +1482,7 @@ class OutboundCampaignNode(MultiResourceYamlResource):
     kept from the last pull, as a flow step's is. The function code is the
     `OutboundCampaignFunction` in `functions/<node name>.py`, and goes out with the node.
     `platform_label` is set only when pull named the node other than
-    Agent Studio's label, so the saved hash differs and the next push sends the name.
+    Dialog Studio's label, so the saved hash differs and the next push sends the name.
     """
 
     top_level_name = NODES_KEY
@@ -1528,7 +1528,7 @@ class OutboundCampaignNode(MultiResourceYamlResource):
 
     @property
     def platform_name(self) -> str:
-        """The label Agent Studio has for the node: its name, unless pull had to rename it."""
+        """The label Dialog Studio has for the node: its name, unless pull had to rename it."""
         return self.name if self.platform_label is None else self.platform_label
 
     @property
@@ -1579,7 +1579,7 @@ class OutboundCampaignNode(MultiResourceYamlResource):
         return self._file_view(self.name)
 
     def get_diff(self, other_resource: Resource) -> str:
-        """Diff from Agent Studio's label when pull named the node differently."""
+        """Diff from Dialog Studio's label when pull named the node differently."""
         if self.platform_label is None or not other_resource:
             return super().get_diff(other_resource)
         return utils.get_diff(self._file_view(self.platform_label), other_resource.raw)
@@ -1799,7 +1799,7 @@ class OutboundCampaignNode(MultiResourceYamlResource):
         return self._is_replaced() or route_targets(self.data) != route_targets(self.saved_data)
 
     def _function_changed(self) -> bool:
-        """Agent Studio checks the `def` line on create, and when the code or contract changes."""
+        """Dialog Studio checks the `def` line on create, and when the code or contract changes."""
         if self._is_replaced() or self.code != self.saved_code:
             return True
         saved_function = self.saved_data.get("function") or {}

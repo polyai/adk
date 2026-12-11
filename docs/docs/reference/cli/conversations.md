@@ -28,7 +28,7 @@ poly conversations list --limit 20 --offset 10
 poly conversations list --json
 ~~~
 
-The default table view shows conversation ID (rendered as a clickable Agent Studio link), start time, duration, caller number, channel, variant (when present), handoff status, and a short summary heading.
+The default table view shows conversation ID (rendered as a clickable Dialog Studio link), start time, duration, caller number, channel, variant (when present), handoff status, and a short summary heading.
 
 | Flag | Description |
 |---|---|
@@ -60,7 +60,7 @@ poly conversations search --filter conversation_id in id1,id2 --field call_summa
 poly conversations search --sort duration:desc --limit 5 --json
 ~~~
 
-The table shows conversation ID (as an Agent Studio link), start time, duration, then one column per `--field`. Free-text metric fields such as `call_summary`, `email_subject` and the `poly_score_*_summary` reasoning are PII: without PII read permission on the API key the search still succeeds, but those columns come back empty and the CLI says why.
+The table shows conversation ID (as a Dialog Studio link), start time, duration, then one column per `--field`. Free-text metric fields such as `call_summary`, `email_subject` and the `poly_score_*_summary` reasoning are PII: without PII read permission on the API key the search still succeeds, but those columns come back empty and the CLI says why.
 
 | Flag | Description |
 |---|---|
@@ -69,7 +69,7 @@ The table shows conversation ID (as an Agent Studio link), start time, duration,
 | `--filter METRIC OP VALUE` | Only conversations where the condition holds. `METRIC` is a name from [`poly metrics available`](./metrics.md#poly-metrics-available), `conversation_id` (with `eq` or `in`, at most 100 IDs) or `CUSTOM_SCORE_<id>` for an AI Score. `OP` is `eq`, `gt`, `gte`, `lt`, `lte`, `in`, `ex`, `contains`, `not_contains`, `exists`; `in`/`ex` take a comma-separated list. Repeatable. |
 | `--any` | Match conversations that satisfy any `--filter` instead of all. |
 | `--channel` | Restrict to a channel: `VOICE-SIP`, `CHAT`, `WEBCHAT`, `SMS`, `RCS`. Repeatable. |
-| `--env` | Restrict to an environment: `test`, `sandbox`, `pre-release` (Staging), `live`, `scenarios`. Repeatable. |
+| `--env` | Restrict to an environment: `test`, `sandbox`, `staging`, `live`, `scenarios`. Repeatable. |
 | `--field` | Metric field to show per conversation. Repeatable. Defaults to `poly_score_v2`, `duration`, `channel`. `poly_score_v2` is Poly Score (1 to 5), which new conversations get; older conversations carry the previous Poly Score (0 to 10) as `poly_score`. |
 | `--sort FIELD[:asc\|desc]` | Sort by `started_at`, `duration` or `conversation_id`. Defaults to `started_at:desc`. |
 | `--limit`, `--offset` | Conversations per page (1 to 100, default 20) and conversations to skip (up to 1000). |

@@ -18,7 +18,7 @@ Transcripts are PII. Both subcommands need an API key with PII read permission o
 
 ## `poly transcripts search`
 
-Full-text search over transcript turns. Each match is printed with the turns around it, the phrase highlighted, under the conversation ID (an Agent Studio link) and the time of the first match.
+Full-text search over transcript turns. Each match is printed with the turns around it, the phrase highlighted, under the conversation ID (a Dialog Studio link) and the time of the first match.
 
 Examples:
 

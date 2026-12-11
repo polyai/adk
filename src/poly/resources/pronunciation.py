@@ -1,4 +1,4 @@
-"""Handling and managing Agent Studio Pronunciations (TTS Rules)
+"""Handling and managing Dialog Studio Pronunciations (TTS Rules)
 
 Copyright PolyAI Limited
 """

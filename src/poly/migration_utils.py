@@ -100,7 +100,7 @@ def run_migrations(
 def remove_personality_and_role_files(root_path: str) -> None:
     """Delete the personality and role files, which are superseded by the persona.
 
-    Agent Studio replaced both settings with a single free-text persona, so the
+    Dialog Studio replaced both settings with a single free-text persona, so the
     files no longer describe anything the agent uses. They are removed rather
     than left in place so a stale copy can't be edited and pushed.
     """
