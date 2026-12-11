@@ -372,6 +372,7 @@ class ApiIntegrationData:
     name: str
     environments: dict[str, dict[str, str]]
     operations: list[dict[str, Any]]
+    kind: str = ...
 
     def to_dict(self) -> dict[str, Any]: ...
     @classmethod

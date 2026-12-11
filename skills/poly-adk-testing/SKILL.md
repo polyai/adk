@@ -10,7 +10,7 @@ description: >
 metadata:
   author: PolyAI
   license: Apache-2.0
-  version: 0.97.2
+  version: 0.99.3
   requires:
     bins:
       - poly
@@ -30,11 +30,11 @@ Four layers of verification, catching different problems:
 | `poly test run` | Regressions, repeatably | Last **pushed** state |
 | `poly conversations` | What happened on real calls (see `poly-adk-conversations`) | Live traffic |
 
-**`poly chat` and `poly test run` run against the last pushed state, not local files.** Push first, or pass `--push` to push-and-run in one step. Both target the current branch by default; `-e sandbox|pre-release|live` targets a deployed environment instead.
+**`poly chat` and `poly test run` run against the last pushed state, not local files.** Push first, or pass `--push` to push-and-run in one step. Both target the current branch. `poly test run` always does; `poly chat -e staging|live` chats with staging or live instead.
 
 ## 1. Validate while editing
 
-`poly validate` checks local files without contacting the platform — malformed resources, missing required values, and `{{prefix:name}}` references that don't resolve. Run it as you edit, not just before pushing; `poly push` runs the same validation and rejects anything validate rejects.
+`poly validate` checks local files without contacting the platform — malformed resources, missing required values, `{{prefix:name}}` references that don't resolve, and functions, flows, steps or entities that function code refers to but that don't exist. Run it as you edit, not just before pushing; `poly push` runs the same validation and rejects anything validate rejects.
 
 ## 2. Chat with the agent
 
@@ -75,7 +75,7 @@ poly test run --files greeting_flow_test.yaml   # bare names, paths or quoted gl
 poly test run --dry-run          # preview which tests would run
 poly test run --dont-poll        # trigger and exit; check later with poly test show
 poly test run --json             # never polls: returns the pending run and next_command to check on it
-poly test run --tag smoke --name "Pre-release check · booking flow"   # name the run
+poly test run --tag smoke --name "Staging check · booking flow"   # name the run
 poly test list                   # past runs
 poly test show <run_id>                    # run summary + per-test table
 poly test show <run_id> <test_case_id>     # assertion results, function failures, full transcript
@@ -83,7 +83,7 @@ poly test show <run_id> <test_case_id>     # assertion results, function failure
 
 Statuses: `pending`, `in_progress`, `passed`, `failed` (assertion failed), `errored`, `timed_out`. After a run, failures are summarized with assertion reasons and conversation IDs.
 
-Write cases for the paths that are tedious to reach by hand — an unavailable API, a caller changing their mind, variant-specific behavior. For the API case, `api_mocks` forces a named API integration operation to return a fixed response so the test is deterministic (see `poly docs tests`).
+Write cases for the paths that are tedious to reach by hand — an unavailable API, a caller changing their mind, variant-specific behavior. For the API case, `api_mocks` forces a named API integration operation to return a fixed response so the test is deterministic (see `poly docs tests`). Once a mock's rules run out, further calls reach the real API, so end the list with a `repeat: -1` rule.
 
 ## 4. Execute a function in isolation
 
@@ -100,4 +100,4 @@ Both subcommands accept `--region --project_id --branch_id` (all three together)
 
 ## Where each layer fits
 
-Validation and chat belong in the edit loop; the test suite belongs before merging; and after promoting to an environment, re-run chat and tests against it with `-e`. A surprising real conversation found via `poly-adk-conversations` is the raw material for the next test case.
+Validation and chat belong in the edit loop, and the test suite belongs before merging, because merging into `main` deploys to live. After a merge, `poly chat -e live` checks the deployed agent. A surprising real conversation found via `poly-adk-conversations` is the raw material for the next test case.

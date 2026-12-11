@@ -1,4 +1,4 @@
-"""Handling and managing Agent Studio Transcript Corrections (ASR Corrections)
+"""Handling and managing Dialog Studio Transcript Corrections (ASR Corrections)
 
 Copyright PolyAI Limited
 """

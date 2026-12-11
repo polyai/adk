@@ -55,10 +55,6 @@ Covers global functions only, not flow-scoped transition functions or function s
 |---|---|
 | `--args` | JSON object of arguments to pass to the function. Defaults to `{}`. |
 
-!!! info "Unknown function name or ID"
-
-    If no function on the branch matches, the command exits with an error message rather than a traceback.
-
 `--json` output shape:
 
 ~~~json

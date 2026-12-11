@@ -3,14 +3,19 @@
 Copyright PolyAI Limited
 """
 
+import json
 import os
+import subprocess
+import sys
 import unittest
 from unittest.mock import MagicMock, patch
 
 from poly.handlers import posthog as posthog_module
+from poly.handlers import telemetry_sender, usage_data
 from poly.handlers.posthog import (
     TELEMETRY_OPT_OUT_ENV_VARS,
     PosthogHandler,
+    capture_event,
     get_posthog_client,
     get_user_identity,
 )
@@ -358,3 +363,89 @@ class CaptureEventTest(unittest.TestCase):
 
         with patch.dict(os.environ, {"DO_NOT_TRACK": ""}):
             self.assertTrue(capture_event("studio", "e", {}, "acc-1"))
+
+
+class UsageDataTest(unittest.TestCase):
+    """Tests for the usage-data settings, install id and background send."""
+
+    def setUp(self):
+        patch.dict(os.environ, {"CI": ""}).start()
+        self.addCleanup(patch.stopall)
+
+    def _settings(self) -> dict:
+        with open(usage_data.TELEMETRY_FILE_PATH, encoding="utf-8") as f:
+            return json.load(f)
+
+    def test_install_id_is_stored_once_and_reused(self):
+        first = usage_data.install_id()
+        self.assertTrue(first.startswith("anon:"))
+        self.assertEqual(usage_data.install_id(), first)
+        self.assertEqual(self._settings()["install_id"], first)
+
+    def test_ci_stores_no_install_id_and_makes_no_person(self):
+        with patch.dict(os.environ, {"CI": "true"}):
+            usage_data.track("studio", "e")
+        (event,) = usage_data._pending
+        self.assertIs(event["properties"]["$process_person_profile"], False)
+        self.assertNotIn("install_id", self._settings())
+
+    def test_first_run_notice_due_once_and_never_in_ci_or_when_off(self):
+        with open(usage_data.TELEMETRY_FILE_PATH, "w", encoding="utf-8") as f:
+            json.dump({}, f)
+        with patch.dict(os.environ, {"CI": "1"}):
+            self.assertFalse(usage_data.first_run_notice_due())
+        with patch.dict(os.environ, {"DO_NOT_TRACK": "1"}):
+            self.assertFalse(usage_data.first_run_notice_due())
+        self.assertTrue(usage_data.first_run_notice_due())
+        self.assertFalse(usage_data.first_run_notice_due())
+
+    def test_disabled_setting_also_stops_capture_event(self):
+        usage_data.set_telemetry_enabled(False)
+        self.assertFalse(capture_event("studio", "e", {}, "acc-1"))
+
+    def test_sender_is_detached_and_never_waited_on(self):
+        payload = json.dumps([{"event": "e", "distinct_id": "anon:x", "region": "studio"}])
+        usage_data._spawn_sender(payload)
+
+        popen = usage_data._popen
+        self.assertEqual(
+            popen.call_args.args[0], [sys.executable, "-m", "poly.handlers.telemetry_sender"]
+        )
+        if sys.platform != "win32":
+            self.assertTrue(popen.call_args.kwargs["start_new_session"])
+        process = popen.return_value
+        process.stdin.write.assert_called_once_with(payload.encode())
+        process.wait.assert_not_called()
+
+    def test_a_failing_sender_never_raises(self):
+        usage_data.track("studio", "e")
+        with patch.object(usage_data, "_spawn_sender", side_effect=OSError("no fork")):
+            usage_data.send_in_background()
+
+
+class TelemetrySenderTest(unittest.TestCase):
+    """Tests for the detached sender process."""
+
+    def test_sends_each_event_without_geoip_and_flushes(self):
+        client = MagicMock()
+        events = [
+            {"event": "a", "distinct_id": "anon:1", "region": "studio", "properties": {"x": 1}},
+            {"event": "b", "distinct_id": "anon:1", "region": None, "groups": {"cluster": "c"}},
+        ]
+        with patch("poly.handlers.posthog.get_posthog_client", return_value=client) as get:
+            telemetry_sender.send(events)
+
+        self.assertEqual([c.args[0] for c in get.call_args_list], ["studio", ""])
+        self.assertEqual(client.capture.call_count, 2)
+        self.assertTrue(client.capture.call_args.kwargs["disable_geoip"])
+        client.flush.assert_called_once()
+
+    def test_runs_as_a_module_and_ignores_bad_input(self):
+        result = subprocess.run(
+            [sys.executable, "-m", "poly.handlers.telemetry_sender"],
+            input="not json",
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)

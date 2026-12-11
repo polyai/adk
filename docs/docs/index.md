@@ -5,9 +5,9 @@ description: Documentation for the PolyAI Agent Development Kit.
 
 ![PolyAI ADK](assets/poly-ai-adk.png)
 
-Build and edit Agent Studio projects locally with the **PolyAI ADK**, then push them back to Agent Studio to review and deploy.
+Build and edit Dialog Studio projects locally with the **PolyAI ADK**, push your changes to a branch in Dialog Studio to try them, and merge the branch to deploy it.
 
-The ADK gives you a local, Git-like workflow for Agent Studio projects: pull, edit with standard tooling, validate, and push.
+The ADK gives you a local, Git-like workflow for Dialog Studio projects: pull, edit with standard tooling, validate, and push.
 
 ## Prerequisites
 
@@ -27,41 +27,35 @@ To place voice calls with [`poly call`](reference/cli/call.md), install the `cal
 uv tool install "polyai-adk[call]"
 ```
 
-## Authentication
+## Set up
 
-You can login or sign up to a PolyAI Agent Studio account using the `login` command. Select your account's region if you are an enterprise user or "studio" if you have a self-serve account.
+Run [`poly setup`](reference/cli/setup.md) to sign in to (or sign up for) a PolyAI Dialog Studio account, install shell completion and the ADK's AI agent skills, and create or connect a project:
 ```bash
-poly login
+poly setup
 ```
 
-You can also export your API key manually and set it as an environment variable. See [Getting started](get-started/get-started.md#manual-api-key-export).
+When asked for a region, choose `studio` if you have a self-serve account, or `us`, `eu` or `uk` if you are an enterprise user. Signing in can create a self-serve account; enterprise accounts are provisioned by PolyAI, so contact them if you need one. Each step is skipped if it is already done, so `poly setup` is safe to re-run.
 
-!!! warning "Creating an account"
-    It is only possible to create self-serve accounts. If you require an account and are a PolyAI enterprise customer, please get in touch with your PolyAI contact.
+To sign in without the other steps, run [`poly login`](reference/cli/login.md). You can also export your API key manually and set it as an environment variable. See [Getting started](get-started/get-started.md#manual-api-key-export).
 
 ## Start building
 
-Create a new project:
-```bash
-poly project create
-```
-
-Load an existing project:
-```bash
-poly init
-```
+To add more projects later, create a new one with `poly project create` or connect an existing one with `poly init`.
 
 Open your project:
 ```bash
 cd <account_id>/<project_id>
 ```
 
-Begin making changes and use the CLI to sync changes back to Agent Studio
+Create a branch, make your changes, and use the CLI to push them to that branch in Dialog Studio:
 ```bash
-poly diff # See changes made
-poly push # Push changes back to Agent Studio
-poly chat # Test changes by chatting against your agent
+poly branch create <name> # Work on a branch, not main
+poly diff                 # See changes made
+poly push                 # Push changes to your branch
+poly chat                 # Test changes by chatting with your agent
 ```
+
+When the branch works, `poly branch merge '<message>'` merges it into `main`, which deploys it to live.
 
 See [Getting started](get-started/get-started.md) for the full walkthrough.
 
@@ -73,7 +67,7 @@ See [Getting started](get-started/get-started.md) for the full walkthrough.
 
     ---
 
-    Understand what the ADK does and where it fits in the Agent Studio workflow.
+    Understand what the ADK does and where it fits in the Dialog Studio workflow.
     [Read the overview](get-started/what-is-the-adk.md)
 
 -   **Getting started**

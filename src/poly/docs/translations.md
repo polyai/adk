@@ -14,6 +14,8 @@ Each translation has:
 - **name**: Translation key identifier (e.g. `greeting`, `farewell`).
 - **translations**: Map of language codes to localized text strings.
 
+Reference a translation as `{{tn:name}}` in rules, topics, greetings, disclaimers, SMS templates and function delay messages (`@func_latency_control`). Flow step prompts can't reference translations.
+
 ## Example
 ```yaml
 translations:

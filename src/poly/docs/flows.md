@@ -21,13 +21,13 @@ flows/
         └── {function_name}.py      # transition functions (called from advanced steps)
 ```
 
-Directory and file names are cleaned to lowercase snake_case.
+Directory and step file names are cleaned to lowercase snake_case: a flow named `Booking Flow` lives in `flows/booking_flow/`, and a step named `Collect Details` in `steps/collect_details.yaml`. A function step's file is named after its Python function (`function_steps/check_availability.py`).
 
 ## Flow config (`flow_config.yaml`)
 Information about the flow.
 
 Fields:
-- **name**: Human-readable flow name
+- **name** (required): Human-readable flow name. The flow's directory must be this name in lowercase snake_case; a mismatch fails validation.
 - **description**: What this flow does. Can be empty.
 - **start_step** (required): Name of the step to enter when the flow is triggered. Must match a real step name.
 
@@ -41,7 +41,7 @@ start_step: Collect Details
 ## Flow Steps
 A step represents the agent's current position in the flow. There are 3 types of steps: default steps (no code), advanced steps, and function steps.
 
-A step name must be unique within its flow, across step types.
+A step name must be unique within its flow, across step types. It may contain letters (including accented letters), numbers, spaces and `_ & , / . -`.
 
 ### Default Steps (`steps/*.yaml`)
 These steps use only LLM logic to process data and transition to other steps. They can define conditions for how to do this.
@@ -138,7 +138,7 @@ prompt: Please read out your card number.
 
 A model name must be in the region's list, and only one model in the list may have it, or
 `poly validate` fails. With no saved list, run `poly library refresh` first. A model is pulled
-as the IDs Agent Studio stores (`provider` and `model` for `asr`, `provider_model_id` for `llm`)
+as the IDs Dialog Studio stores (`provider` and `model` for `asr`, `provider_model_id` for `llm`)
 when there's no saved list, the list doesn't have it, or more than one model has its name. The
 IDs keep working.
 
@@ -147,16 +147,15 @@ IDs keep working.
 `asr`, `vad`, `barge_in` and `llm` are removed by deleting the section from the file; the step
 then inherits the project default again.
 
-`asr_biasing` and `dtmf_config` behave differently — the platform merges them rather than
-replacing them, so they cannot be removed. Turn them off with `is_enabled: false` instead. A
-disabled `asr_biasing` or `dtmf_config` is written back out as an absent section, so after a
-`poly pull` a disabled section will not appear in the file.
+`asr_biasing` and `dtmf_config` are removed the same way: a missing section is pushed as
+disabled, the same as `is_enabled: false`. A disabled section is written back out as an absent
+section, so after a `poly pull` a disabled section will not appear in the file.
 
 ### Step prompts
 Tips:
 - **Prompts**: for collecting input, presenting info, conversation. **Python**: for comparisons, if/else, routing on state.
-- **No deterministic logic in prompts**: no "If $x == 0 do A" in prompts. Do value checks and routing in Python and transition to the right step.
-- **State in prompts**: use `$variable`, not `conv.state.variable`. No `$var.attribute`; stringify in Python and reference a single state string.
+- **No deterministic logic in prompts**: no "If {{vrbl:x}} is 0 do A" in prompts. Do value checks and routing in Python and transition to the right step.
+- **State in prompts**: use `{{vrbl:variable}}`, not `conv.state.variable`. A reference can't reach into attributes; stringify in Python and reference a single state string.
 - **Flow function reference**: `{{ft:flow_function}}` in advanced step prompts only.
 
 ### Function Steps (`function_steps/*.py`)
@@ -171,10 +170,10 @@ For more information, look at the `functions` docs.
 
 Tips:
 - **Entities**: Read using `conv.entities.entity_name.value`; check with `if conv.entities.entity_name: ...`
-- **State**: `conv.state.variable_name = value` (use `$variable_name` in prompts)
-- **Flow control**: Must call `flow.goto_step('Step Name', 'Reason')` or `conv.exit_flow()`
+- **State**: `conv.state.variable_name = value` (use `{{vrbl:variable_name}}` in prompts)
+- **Flow control**: Must call `flow.goto_step('Step Name')` or `conv.exit_flow()`
 - **Return**: Optional string used as LLM context (what happened and what to tell the user)
-- **Errors**: try/except; log; `flow.goto_step('error_step', 'Reason')` and return context string
+- **Errors**: try/except; log; `flow.goto_step('error_step')` and return context string
 - **Logging/metrics**: `conv.log.info/warning/error(...)`, `conv.write_metric("NAME", value)`
 
 ## Transition functions (`functions/*.py`)
@@ -198,7 +197,7 @@ For more information, look at the `functions` docs.
 
 ## Common mistakes
 - **Flow functions must always advance**: use `flow.goto_step(...)` or return a transition; don't leave the flow stuck on the same step with no navigation.
-- **No deterministic logic in prompts**: don't encode branching in prompts (e.g. "If $x == 0 do A, else B"). Do value checks and routing in Python and transition to the right step.
+- **No deterministic logic in prompts**: don't encode branching in prompts (e.g. "If {{vrbl:x}} is 0 do A, else B"). Do value checks and routing in Python and transition to the right step.
 - **No hardcoded IDs**: use resource names, not internal IDs.
 - **Don't read entities in default step code**: entity values are available in prompts via `{{entity:entity_name}}`.
 - **Function steps must control flow**: every function step must call `flow.goto_step(...)` or `conv.exit_flow()` and return LLM context. Keep complex logic in function steps, not prompts.

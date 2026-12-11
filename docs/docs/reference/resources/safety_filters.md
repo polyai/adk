@@ -145,9 +145,9 @@ categories:
 - Review filter outcomes periodically — the right level depends on caller demographics and use case, not just the deployment.
 - Treat the channel files as overrides, not duplicates: only commit a channel file when it actually differs from the project default.
 
-## On the Agent Studio platform
+## On the Dialog Studio platform
 
-The same settings can be configured in the Agent Studio UI. The platform docs cover the UI workflow and category descriptions in more depth:
+The same settings can be configured in the Dialog Studio UI. The platform docs cover the UI workflow and category descriptions in more depth:
 
 <div class="grid cards" markdown>
 

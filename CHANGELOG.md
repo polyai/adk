@@ -2,6 +2,82 @@
 
 <!-- version list -->
 
+## v0.99.3 (2026-12-11)
+
+### Performance Improvements
+
+- Skip the projection refetch after each command batch
+  ([#483](https://github.com/polyai/adk/pull/483),
+  [`c4d6355`](https://github.com/polyai/adk/commit/c4d63559922fa6c86166c11278091283985258ac))
+
+
+## v0.99.2 (2026-12-10)
+
+### Bug Fixes
+
+- Correct the docs, skills and poly docs after a docs review
+  ([#481](https://github.com/polyai/adk/pull/481),
+  [`f572dee`](https://github.com/polyai/adk/commit/f572dee7440d7c26daf8c1110092916000b4a08e))
+
+- Name environments staging and draft in the CLI ([#477](https://github.com/polyai/adk/pull/477),
+  [`8cd2f62`](https://github.com/polyai/adk/commit/8cd2f62d30ff61aca495e506f8a5111491656050))
+
+- Say Dialog Studio instead of Agent Studio in CLI output
+  ([#478](https://github.com/polyai/adk/pull/478),
+  [`b1a2358`](https://github.com/polyai/adk/commit/b1a2358da90d4948b0791df2dca9c8f594fab1f8))
+
+- Update skills and poly docs for simplified deployments
+  ([#479](https://github.com/polyai/adk/pull/479),
+  [`8c9e430`](https://github.com/polyai/adk/commit/8c9e4309961c34e693d40fa6755e15e1844fe30e))
+
+### Documentation
+
+- Rewrite the docs site for simplified deployments ([#480](https://github.com/polyai/adk/pull/480),
+  [`c3c2f4b`](https://github.com/polyai/adk/commit/c3c2f4b4e9be5370a3e33a32b2ddc9fa26d3a0b5))
+
+
+## v0.99.1 (2026-12-10)
+
+### Bug Fixes
+
+- Send jupiter calls (login, PATs, accounts, API keys) to the updated hosts
+  ([#475](https://github.com/polyai/adk/pull/475),
+  [`b48da04`](https://github.com/polyai/adk/commit/b48da04d4eb6663e1e24967ad6facaad4e4df55e))
+
+
+## v0.99.0 (2026-12-09)
+
+### Chores
+
+- **telemetry**: Name the command and the ADK on every platform request
+  ([#467](https://github.com/polyai/adk/pull/467),
+  [`7d68270`](https://github.com/polyai/adk/commit/7d68270b86584310d41db32ba22479d04cfcdd65))
+
+### Documentation
+
+- Start the homepage with poly setup and call the product Dialog Studio
+  ([#474](https://github.com/polyai/adk/pull/474),
+  [`7a98878`](https://github.com/polyai/adk/commit/7a9887831878b8151f220a9ad94110e00fed79e2))
+
+### Features
+
+- Declare an MCP server as an API integration with kind: mcp
+  ([#459](https://github.com/polyai/adk/pull/459),
+  [`8c3d62b`](https://github.com/polyai/adk/commit/8c3d62bfbf62e4081c0829361a799a1798feee38))
+
+- **telemetry**: Send anonymous usage data per command, with poly telemetry to turn it off
+  ([#468](https://github.com/polyai/adk/pull/468),
+  [`5251219`](https://github.com/polyai/adk/commit/52512196001ed595f98b8f86dbef1b2b1f2892f2))
+
+
+## v0.98.0 (2026-12-09)
+
+### Features
+
+- Support multiple concurrent experiments ([#470](https://github.com/polyai/adk/pull/470),
+  [`6d6123e`](https://github.com/polyai/adk/commit/6d6123e02f2c26ed67f4c8ff4584164b7849fd1c))
+
+
 ## v0.97.2 (2026-12-08)
 
 ### Performance Improvements

@@ -1,4 +1,4 @@
-"""Base class for Agent Studio Resource
+"""Base class for Dialog Studio Resource
 
 Copyright PolyAI Limited
 """
@@ -73,7 +73,7 @@ class ResourceMapping:
 
 @dataclass
 class BaseResource(ABC):
-    """Abstract base class for resources in the Agent Studio."""
+    """Abstract base class for resources in the Dialog Studio."""
 
     resource_id: str
 
@@ -116,7 +116,7 @@ class BaseResource(ABC):
 
 @dataclass
 class Resource(BaseResource, ABC):
-    """Abstract base class for resources in the Agent Studio."""
+    """Abstract base class for resources in the Dialog Studio."""
 
     resource_id: str
     name: str
@@ -352,7 +352,7 @@ class SubResource(BaseResource, ABC):
 
 
 class YamlResource(Resource, ABC):
-    """Abstract base class for YAML resources in the Agent Studio."""
+    """Abstract base class for YAML resources in the Dialog Studio."""
 
     @property
     def raw(self) -> str:

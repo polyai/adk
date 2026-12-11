@@ -22,7 +22,7 @@ With no arguments, reverts every local change in the working tree; pass file pat
 
 !!! warning "Reverting cannot be undone"
 
-    Reverting discards local edits with no way to recover them — run [`poly diff`](./diff.md) or [`poly status`](./status.md) first if you're unsure what will be lost.
+    Reverting discards local edits straight away, without asking, and they can't be recovered. Run [`poly diff`](./diff.md) or [`poly status`](./status.md) first if you're unsure what will be lost.
 
 `--json` output shape:
 

@@ -5,7 +5,7 @@
 Safety filters automatically block harmful content and prevent unsafe agent responses in real-time to protect both callers and your brand.
 They run on both user input and AI output to block risky content before it affects the conversation.
 
-In Agent Studio, content filtering can be set across four categories (violence, hate, sexual, self-harm) at both the project level and per-channel (voice/chat). Each category can be independently enabled and tuned to a sensitivity level.
+In Dialog Studio, content filtering can be set across four categories (violence, hate, sexual, self-harm) at both the project level and per-channel (voice/chat). Each category can be independently enabled and tuned to a sensitivity level.
 
 ## File structure
 ```
@@ -17,11 +17,11 @@ chat/
 └── safety_filters.yaml       # Chat channel overrides
 ```
 
-All three files share the same schema. Channel-level files override the project-level defaults for that channel.
+All three files hold the same `categories` map. Channel files also take a top-level `enabled` flag; the project-level file doesn't. Channel-level files override the project-level defaults for that channel.
 
 ## Fields
 
-- **enabled**: `true` or `false` — whether safety filtering is active.
+- **enabled** (channel files only, required there): `true` or `false` — whether safety filtering is active for the channel. Leave it out of `agent_settings/safety_filters.yaml`: the project-level filter is active whenever any category is enabled, and an `enabled` key there is ignored.
 - **categories**: A map of the four content filter categories. Each category has:
   - **enabled**: `true` or `false` — whether this category is active.
   - **level**: Sensitivity level. One of `lenient`, `medium`, `strict`.
@@ -37,7 +37,7 @@ All three files share the same schema. Channel-level files override the project-
 
 ## Example
 
-General Settings are globally enabled with individual toggles per category
+Project level (`agent_settings/safety_filters.yaml`), with no top-level `enabled`:
 
 ```yaml
 categories:
@@ -55,7 +55,7 @@ categories:
     level: medium
 ```
 
-Per-Channel Settings include a global enabled toggle:
+Channel level (`voice/safety_filters.yaml` or `chat/safety_filters.yaml`), with a top-level `enabled` toggle:
 
 ```yaml
 enabled: true
@@ -76,6 +76,7 @@ categories:
 
 ## Validation rules
 
+- Channel files must set `enabled` to `true` or `false` (unquoted).
 - All four categories (`violence`, `hate`, `sexual`, `self_harm`) must be present.
 - Each category must have both `enabled` and `level` set.
 - `level` must be one of: `lenient`, `medium`, `strict`.

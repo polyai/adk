@@ -23,10 +23,6 @@ Documents live in `context/`, at the top level of the project. Only `.md` files 
     └── SUCCESS_CRITERIA.md
 ~~~
 
-!!! warning "`CONTEXT.MD` must use exact uppercase"
-
-    The platform treats `CONTEXT.MD` as a special file and requires that exact casing. A file whose name matches `context.md` case-insensitively but is not exactly `CONTEXT.MD` will fail validation. All other document filenames preserve whatever case you give them.
-
 ## Contents
 
 The body is plain Markdown, passed through unchanged in both directions. Two consequences:

@@ -11,7 +11,7 @@ description: >
 metadata:
   author: PolyAI
   license: Apache-2.0
-  version: 0.97.2
+  version: 0.99.3
   requires:
     bins:
       - poly
@@ -56,7 +56,7 @@ poly transcripts get <conversation_id>                   # full transcript with 
 - `metrics query` output is a table: `bucket` (when `--interval` is set), the `--by` dimensions, then one column per `--agg`. `--having avg lt 3` keeps only buckets past a threshold.
 - `metrics query` and `metrics score` take `--timezone`: it buckets hours and days in an IANA timezone, and `--from` / `--to` dates with no offset are read in it. Weekly and monthly buckets are always UTC, so with them the dates stay UTC. Bucket labels stay in that timezone (UTC without it), whatever the machine's timezone.
 - `--interval weekly` and `--interval monthly` use whole weeks (from Monday, UTC) and whole months, so the window is widened to match: `--from 2026-10-01 --interval weekly` queries from Monday 28 September. The output says so, and `--json` carries the window used in `window`. The `score` headline covers the same widened window as its table.
-- Transcripts and the free-text fields (`call_summary`, the `poly_score_*_summary` reasoning) are PII. `transcripts search`/`get` return 403 without PII read permission on the key; `conversations search` succeeds but leaves those fields out and the CLI says so. Tell the user to grant PII read on the API key in Agent Studio; do not retry.
+- Transcripts and the free-text fields (`call_summary`, the `poly_score_*_summary` reasoning) are PII. `transcripts search`/`get` return 403 without PII read permission on the key; `conversations search` succeeds but leaves those fields out and the CLI says so. Tell the user to grant PII read on the API key in Dialog Studio; do not retry.
 - Restrict to real traffic with `--env live`; test calls and sandbox runs skew every average.
 
 **Worked example — "what was our Poly Score last week, and which channel is dragging it down?"**
@@ -108,6 +108,6 @@ The test for both: would this line help answer a question you can imagine being 
 
 ## When debugging a specific call
 
-1. `poly conversations get <id>` — read the metadata, logs and transcript; `poly transcripts get <id>` for the timestamped transcript alone. If you only have a phrase the caller used, find the ID with `poly transcripts search "<phrase>"`.
+1. `poly conversations get <id>` — read the metadata and transcript; `poly transcripts get <id>` for the timestamped transcript alone. Neither shows `conv.log` lines from the call; to see a function's logs, reproduce the call with `poly chat --functions --json`, which includes each function call's `logs`. If you only have a phrase the caller used, find the ID with `poly transcripts search "<phrase>"`.
 2. If the wording is right but the *audio* is wrong, it's a channel-settings problem, not a prompt problem: mishearing → `voice/speech_recognition/` (keyphrase boosting, transcript corrections); mispronunciation → `voice/response_control/` (pronunciations). See `poly docs speech_recognition response_control`.
 3. Reproduce with `poly chat` (simulate SIP headers, variant, language — see `poly-adk-testing`), then encode the fix's verification as a test case.

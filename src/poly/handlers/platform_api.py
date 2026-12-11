@@ -1,4 +1,4 @@
-"""Client for the Agent Studio Platform API
+"""Client for the Dialog Studio Platform API
 
 Copyright PolyAI Limited
 """
@@ -19,6 +19,7 @@ from ruamel.yaml import YAML
 from poly.constants import DEFAULT_VOICE_ID_FALLBACK, DEFAULT_VOICE_IDS
 from poly.handlers.utils import camel_to_snake_keys
 from poly.utils import raise_if_no_credentials, retrieve_api_key
+from poly.utils.request_context import source_headers
 
 if ty.TYPE_CHECKING:
     import requests
@@ -142,31 +143,17 @@ class PlatformAPIHandler:
         "studio": "https://api.studio.poly.ai",
     }
 
-    jupiter_region_to_base_url = {
-        "euw-1": "https://jupiter-api.euw-1.platform.polyai.app",
-        "uk-1": "https://jupiter-api.uk-1.platform.polyai.app",
-        "us-1": "https://jupiter-api.us-1.platform.polyai.app",
-        "dev": "https://jupiter-api.dev.polyai.app",
-        "staging": "https://jupiter-api.staging.polyai.app",
-        "studio": "https://jupiter-api.plg-us-1-prod.polyai.app",
-    }
-
     @staticmethod
-    def get_base_url(region: str, use_jupiter_api: bool = False) -> str:
+    def get_base_url(region: str) -> str:
         """Get the base URL for the Platform API based on the region.
 
         Args:
             region (str): The region name
-            use_jupiter_api (bool): Whether to use the Jupiter API
         Returns:
             str: The base URL for the Platform API
         """
-        if use_jupiter_api:
-            if base_url := PlatformAPIHandler.jupiter_region_to_base_url.get(region):
-                return base_url
-        else:
-            if base_url := PlatformAPIHandler.region_to_base_url.get(region):
-                return base_url
+        if base_url := PlatformAPIHandler.region_to_base_url.get(region):
+            return base_url
         raise ValueError(f"Unknown region: {region}")
 
     @staticmethod
@@ -194,7 +181,7 @@ class PlatformAPIHandler:
         """
         return {
             "X-PolyAI-Correlation-Id": f"adk-{uuid.uuid4()}",
-            "X-Poly-Source": "adk",
+            **source_headers(),
             **auth,
         }
 
@@ -270,7 +257,6 @@ class PlatformAPIHandler:
         headers: ty.Optional[dict] = None,
         files: ty.Optional[dict] = None,
         response_format: str = "json",
-        use_jupiter_api: bool = False,
         timeout: ty.Optional[ty.Union[float, tuple[float, float]]] = None,
         sensitive: bool = False,
     ) -> dict:
@@ -288,7 +274,6 @@ class PlatformAPIHandler:
                 the multipart boundary automatically.
             response_format (str): How to parse the response. "json" (default)
                 or "yaml".
-            use_jupiter_api (bool): Whether to use the Jupiter API.
             timeout (float | tuple[float, float] | None): Seconds to wait for the server to
                 connect and to send data, or a (connect, read) pair. None waits forever.
             sensitive (bool): Suppress payload logs and redact errors for secrets.
@@ -298,14 +283,14 @@ class PlatformAPIHandler:
         """
         import requests
 
-        url = PlatformAPIHandler.get_base_url(region, use_jupiter_api) + endpoint
+        url = PlatformAPIHandler.get_base_url(region) + endpoint
         correlation_id = f"adk-{uuid.uuid4()}"
 
         if headers is None:
             headers = {
                 "X-API-KEY": retrieve_api_key(region),
                 "X-PolyAI-Correlation-Id": correlation_id,
-                "X-Poly-Source": "adk",
+                **source_headers(),
             }
             if not files:
                 headers["Content-Type"] = "application/json"
@@ -564,7 +549,7 @@ class PlatformAPIHandler:
             headers={
                 "X-API-KEY": api_key,
                 "X-PolyAI-Correlation-Id": f"adk-{uuid.uuid4()}",
-                "X-Poly-Source": "adk",
+                **source_headers(),
                 "Content-Type": "application/json",
             },
         )
@@ -1094,6 +1079,7 @@ class PlatformAPIHandler:
         project_id: str,
         limit: ty.Optional[int] = None,
         offset: ty.Optional[int] = None,
+        status: ty.Optional[str] = None,
     ) -> dict:
         """List experiments for a project.
 
@@ -1103,6 +1089,7 @@ class PlatformAPIHandler:
             project_id: The project ID.
             limit: Maximum number of experiments to return.
             offset: Number of experiments to skip before collecting results.
+            status: ``"running"`` to list only experiments that have not ended.
 
         Returns:
             dict: Response containing an ``experiments`` list.
@@ -1113,6 +1100,8 @@ class PlatformAPIHandler:
             params["limit"] = limit
         if offset is not None:
             params["offset"] = offset
+        if status is not None:
+            params["status"] = status
         response = PlatformAPIHandler.make_request(region, endpoint, "GET", params=params)
         return camel_to_snake_keys(response)
 
@@ -1147,6 +1136,7 @@ class PlatformAPIHandler:
         project_id: str,
         experiment_id: str,
         chosen_branch_id: str,
+        acknowledge_active_experiment: bool = False,
     ) -> dict:
         """End an experiment and choose a winning branch.
 
@@ -1156,6 +1146,8 @@ class PlatformAPIHandler:
             project_id: The project ID.
             experiment_id: The experiment ID.
             chosen_branch_id: ID of the branch to keep (control or variant).
+            acknowledge_active_experiment: Allow a variant win, which deploys to live,
+                while other experiments are running.
 
         Returns:
             dict: The ended experiment record.
@@ -1163,7 +1155,10 @@ class PlatformAPIHandler:
         endpoint = EXPERIMENT_END_URL.format(
             account_id=account_id, project_id=project_id, experiment_id=experiment_id
         )
-        data = {"winning_branch_id": chosen_branch_id}
+        data = {
+            "winning_branch_id": chosen_branch_id,
+            "acknowledge_active_experiment": acknowledge_active_experiment,
+        }
         response = PlatformAPIHandler.make_request(region, endpoint, "POST", data=data)
         return camel_to_snake_keys(response)
 
@@ -1224,7 +1219,7 @@ class PlatformAPIHandler:
             "Authorization": f"Bearer {jwt_token}",
             "Content-Type": "application/json",
             "X-PolyAI-Correlation-Id": f"adk-{uuid.uuid4()}",
-            "X-Poly-Source": source,
+            **source_headers(source),
         }
 
     @staticmethod
@@ -1243,7 +1238,6 @@ class PlatformAPIHandler:
             "/jupiter/v1/authorise",
             "GET",
             headers=PlatformAPIHandler._jwt_headers(jwt_token),
-            use_jupiter_api=True,
         )
 
     @staticmethod
@@ -1262,7 +1256,6 @@ class PlatformAPIHandler:
             "/jupiter/v2/pats",
             "GET",
             headers=PlatformAPIHandler._jwt_headers(jwt_token),
-            use_jupiter_api=True,
         )
 
     @staticmethod
@@ -1283,7 +1276,6 @@ class PlatformAPIHandler:
             "POST",
             data={"name": name},
             headers=PlatformAPIHandler._jwt_headers(jwt_token),
-            use_jupiter_api=True,
         )
         return response.get("key")
 
@@ -1307,7 +1299,6 @@ class PlatformAPIHandler:
             "/jupiter/v2/accounts",
             "GET",
             headers=PlatformAPIHandler._jwt_headers(jwt_token, source=source),
-            use_jupiter_api=True,
         )
 
     @staticmethod
@@ -1347,7 +1338,6 @@ class PlatformAPIHandler:
             "POST",
             data=body,
             headers=PlatformAPIHandler._jwt_headers(jwt_token, source=source),
-            use_jupiter_api=True,
         )
 
     @staticmethod
@@ -1372,7 +1362,6 @@ class PlatformAPIHandler:
             f"/jupiter/v2/accounts/{account_id}/api-keys",
             "GET",
             headers=PlatformAPIHandler._jwt_headers(jwt_token, source=source),
-            use_jupiter_api=True,
         )
 
     @staticmethod
@@ -1447,7 +1436,7 @@ class PlatformAPIHandler:
         headers = {
             "X-API-KEY": retrieve_api_key(region),
             "X-PolyAI-Correlation-Id": correlation_id,
-            "X-Poly-Source": "adk",
+            **source_headers(),
         }
         if email := os.environ.get("ADK_COMMAND_USER_OVERRIDE"):
             headers["X-PolyAI-Email"] = email
@@ -1514,7 +1503,7 @@ class PlatformAPIHandler:
         headers = {
             "X-API-KEY": retrieve_api_key(region),
             "X-PolyAI-Correlation-Id": correlation_id,
-            "X-Poly-Source": "adk",
+            **source_headers(),
         }
         if email := os.environ.get("ADK_COMMAND_USER_OVERRIDE"):
             headers["X-PolyAI-Email"] = email
@@ -1559,7 +1548,7 @@ class PlatformAPIHandler:
         headers = {
             "X-API-KEY": retrieve_api_key(region),
             "X-PolyAI-Correlation-Id": correlation_id,
-            "X-Poly-Source": "adk",
+            **source_headers(),
             "Content-Type": "audio/wav",
         }
         if email := os.environ.get("ADK_COMMAND_USER_OVERRIDE"):
@@ -1609,7 +1598,7 @@ class PlatformAPIHandler:
         headers = {
             "X-API-KEY": retrieve_api_key(region),
             "X-PolyAI-Correlation-Id": correlation_id,
-            "X-Poly-Source": "adk",
+            **source_headers(),
         }
         if email := os.environ.get("ADK_COMMAND_USER_OVERRIDE"):
             headers["X-PolyAI-Email"] = email
@@ -1694,7 +1683,7 @@ class PlatformAPIHandler:
         headers = {
             "X-API-KEY": retrieve_api_key(region),
             "X-PolyAI-Correlation-Id": correlation_id,
-            "X-Poly-Source": "adk",
+            **source_headers(),
             "Content-Type": "application/json",
         }
         if email := os.environ.get("ADK_COMMAND_USER_OVERRIDE"):

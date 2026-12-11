@@ -1,4 +1,4 @@
-"""Handling and managing Agent Studio Tests
+"""Handling and managing Dialog Studio Tests
 
 Copyright PolyAI Limited
 """
@@ -55,7 +55,7 @@ CHANNEL_TO_INTERNAL = {v: k for k, v in INTERNAL_TO_CHANNEL.items()}
 
 ALLOWED_TYPES = ["string", "integer", "float", "boolean"]
 
-# Value types accepted in YAML under another name than the one Agent Studio stores.
+# Value types accepted in YAML under another name than the one Dialog Studio stores.
 VALUE_TYPE_ALIASES = {"number": "float"}
 
 ALLOWED_ASSERTION_TYPES = ["equals", "any"]
@@ -118,9 +118,9 @@ def format_simulated_at(value: Optional[datetime]) -> Optional[str]:
 
 
 def format_simulated_at_for_api(value: Optional[str]) -> str:
-    """Render a test clock value as Agent Studio stores it: UTC, with milliseconds.
+    """Render a test clock value as Dialog Studio stores it: UTC, with milliseconds.
 
-    Agent Studio reads the value back from its snapshots in this form
+    Dialog Studio reads the value back from its snapshots in this form
     (2026-01-15T09:30:00.000Z), so sending it the same way keeps a branch's
     state identical whether it is rebuilt from history or loaded from a
     snapshot. An empty string is the explicit "clear" signal.
@@ -517,6 +517,48 @@ def _parse_body(body: Any) -> Any:
     return body if parsed is None or isinstance(parsed, str) else parsed
 
 
+MCP_RESULT_KEYS = {"content", "structuredContent", "isError"}
+
+
+def _validate_mcp_response(respond: "ApiResponse", label: str) -> None:
+    """Raise unless `respond` is an MCP tool's mock: status 200, no headers, a tool result body.
+
+    The body is `content` (text blocks only), `structuredContent` (a mapping) and
+    `isError` (a boolean), each optional, as the platform accepts it.
+    """
+    if respond.status != 200:
+        raise ValueError(f"{label}: an MCP tool's mock response is always 200.")
+    if respond.headers:
+        raise ValueError(f"{label}: an MCP tool's mock response has no headers.")
+    body = respond.body
+    if not isinstance(body, dict):
+        raise ValueError(
+            f"{label}: the body must be the tool's result, a mapping with content, "
+            "structuredContent and isError."
+        )
+    unknown = set(body) - MCP_RESULT_KEYS
+    if unknown:
+        raise ValueError(
+            f"{label}: the body has {sorted(unknown)}; a tool's result has only content, "
+            "structuredContent and isError."
+        )
+    content = body.get("content", [])
+    if not isinstance(content, list) or not all(
+        isinstance(block, dict)
+        and set(block) == {"type", "text"}
+        and block["type"] == "text"
+        and isinstance(block["text"], str)
+        for block in content
+    ):
+        raise ValueError(
+            f"{label}: body.content must be a list of text blocks, each {{type: text, text: ...}}."
+        )
+    if "structuredContent" in body and not isinstance(body["structuredContent"], dict):
+        raise ValueError(f"{label}: body.structuredContent must be a mapping.")
+    if "isError" in body and not isinstance(body["isError"], bool):
+        raise ValueError(f"{label}: body.isError must be true or false.")
+
+
 def _same_json(left: Any, right: Any) -> bool:
     """Equality that tells `2` from `2.0`, and `1` from `true`, unlike `==`."""
     if type(left) is not type(right):
@@ -715,12 +757,15 @@ class TestCaseApiMocks:
             for rule in rules
         )
 
-    def validate(self, known_integrations: set[str]) -> None:
+    def validate(
+        self, known_integrations: set[str], mcp_integrations: frozenset[str] = frozenset()
+    ) -> None:
         """Validate the mocked API responses.
 
         `known_integrations` is empty when the project's integrations aren't known
         (e.g. no resource_mappings passed in), in which case the integration-name
-        check is skipped rather than rejecting everything.
+        check is skipped rather than rejecting everything. A rule for an integration in
+        `mcp_integrations` must also be a tool result (see `_validate_mcp_response`).
 
         Operations aren't tracked as standalone resources, so operation names are
         trusted here the same way the platform trusts them when cascading renames.
@@ -752,6 +797,8 @@ class TestCaseApiMocks:
                         raise ValueError(
                             f"{label}: status '{status}' must be an HTTP status code (100-599)."
                         )
+                    if integration_name in mcp_integrations:
+                        _validate_mcp_response(rule.respond, label)
                     if rule.respond.body is not None:
                         _validate_attribute_value(rule.respond.body, f"{label}.body")
                     for header_key in rule.respond.headers:
@@ -823,7 +870,7 @@ class TestCaseApiOperationMock(SubResource):
 @register_resource("test_cases")
 @dataclass
 class TestCase(YamlResource):
-    """Dataclass representing an Agent Studio Test"""
+    """Dataclass representing a Dialog Studio Test"""
 
     __test__ = False
 
@@ -1234,7 +1281,7 @@ class TestCase(YamlResource):
         known_integrations = {
             m.resource_name for m in resource_mappings or [] if m.resource_type is ApiIntegration
         }
-        self.api_mocks.validate(known_integrations)
+        self.api_mocks.validate(known_integrations, kwargs.get("mcp_integrations", frozenset()))
 
         # `fn` is a global function, `ft` a flow function. Both are assertable.
         known_functions = {
@@ -1261,7 +1308,7 @@ class TestCase(YamlResource):
                         "Invalid assertion type for function call assertion argument: "
                         f"{argument.assertion_type}"
                     )
-                # An unset expected value is allowed; Agent Studio only rejects a blank one.
+                # An unset expected value is allowed; Dialog Studio only rejects a blank one.
                 if argument.expected_value is None:
                     continue
                 if utils.is_blank(argument.expected_value):
@@ -1285,24 +1332,13 @@ class TestCase(YamlResource):
         and each pair present in `old_mocks` but gone from `self.api_mocks.mocks`
         becomes its own delete.
         """
-        updated: list[SubResource] = []
-        seen_pairs: set[tuple[str, str]] = set()
-
-        for integration_name, operations in self.api_mocks.mocks.items():
-            for operation_name, rules in operations.items():
-                seen_pairs.add((integration_name, operation_name))
-                old_rules = old_mocks.get(integration_name, {}).get(operation_name)
-                if old_rules != rules:
-                    updated.append(
-                        TestCaseApiOperationMock(
-                            resource_id=f"{self.resource_id}:{integration_name}:{operation_name}",
-                            name="api_mocks",
-                            integration_name=integration_name,
-                            operation_name=operation_name,
-                            rules=rules,
-                            test_case_id=self.resource_id,
-                        )
-                    )
+        mocks = self.api_operation_mocks()
+        updated: list[SubResource] = [
+            mock
+            for mock in mocks
+            if old_mocks.get(mock.integration_name, {}).get(mock.operation_name) != mock.rules
+        ]
+        seen_pairs = {(mock.integration_name, mock.operation_name) for mock in mocks}
 
         deleted: list[SubResource] = [
             TestCaseApiOperationMock(
@@ -1318,6 +1354,21 @@ class TestCase(YamlResource):
         ]
 
         return updated, deleted
+
+    def api_operation_mocks(self) -> list[TestCaseApiOperationMock]:
+        """Every (integration, operation) pair's mock on this test case."""
+        return [
+            TestCaseApiOperationMock(
+                resource_id=f"{self.resource_id}:{integration_name}:{operation_name}",
+                name="api_mocks",
+                integration_name=integration_name,
+                operation_name=operation_name,
+                rules=rules,
+                test_case_id=self.resource_id,
+            )
+            for integration_name, operations in self.api_mocks.mocks.items()
+            for operation_name, rules in operations.items()
+        ]
 
     def get_new_updated_deleted_subresources(
         self, old_resource: Optional["TestCase"] = None
