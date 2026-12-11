@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v0.99.6 (2026-12-11)
+
+### Performance Improvements
+
+- Skip unchanged resources and files when pulling ([#471](https://github.com/polyai/adk/pull/471),
+  [`f1c818f`](https://github.com/polyai/adk/commit/f1c818ff811ed6ba00f9e47c03b945ce8ca77f75))
+
+
 ## v0.99.5 (2026-12-11)
 
 ### Bug Fixes
