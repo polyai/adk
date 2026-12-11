@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v0.99.4 (2026-12-11)
+
+### Bug Fixes
+
+- Check that entities read in functions exist ([#464](https://github.com/polyai/adk/pull/464),
+  [`9b59e6c`](https://github.com/polyai/adk/commit/9b59e6c4e1fe8c05742b788062870570d9ceb089))
+
+
 ## v0.99.3 (2026-12-11)
 
 ### Performance Improvements
