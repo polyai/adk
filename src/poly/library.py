@@ -116,19 +116,13 @@ class TTSVoice:
 
     @property
     def language(self) -> str | None:
-        """The voice's language code, such as ``en-GB``: its accent, else its language code."""
-        metadata = self.metadata or {}
-        return metadata.get("accent") or metadata.get("language_code") or None
+        """The voice's language code, such as ``en-GB``: its accent, as Dialog Studio shows it."""
+        return (self.metadata or {}).get("accent") or None
 
     @property
     def is_imported(self) -> bool:
         """Whether the voice is the account's own rather than the shared library's."""
         return self.owner == "account"
-
-    @property
-    def is_global(self) -> bool:
-        """Whether the voice is in the shared library, so the account can't change it."""
-        return self.owner == "global"
 
     @property
     def is_archived(self) -> bool:
@@ -402,14 +396,6 @@ class Library:
         if not name:
             return []
         return [m for m in self.llm_models if m.name.strip().lower() == name.strip().lower()]
-
-    def get_tts_voice_by_name(self, name: str) -> TTSVoice | None:
-        if not name:
-            return None
-        for tts_voice in self.tts_voices:
-            if tts_voice.name.strip().lower() == name.strip().lower():
-                return tts_voice
-        return None
 
     def get_tts_voice_by_id(self, voice_id: str) -> TTSVoice | None:
         if not voice_id:

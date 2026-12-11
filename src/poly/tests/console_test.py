@@ -1261,9 +1261,35 @@ class PrintTtsVoiceTest(unittest.TestCase):
         self.assertIn("ElevenLabs", output)
         self.assertIn("DAgjOaO8Ats7", output)
 
-    def test_language_shows_the_code_and_its_name(self):
-        """The accent is followed by the language's name when the voice has one."""
-        self.assertIn("en-US (English (United States))", self._render(_voice()))
+    def test_language_is_the_accent_code_alone(self):
+        """The Language row is the accent, with no language name or language_code added."""
+        voice = _voice(
+            metadata={"accent": "en-US", "language": "Polish", "language_code": "pl-PL"}
+        )
+
+        output = self._render(voice)
+
+        self.assertRegex(output, r"Language\s+en-US\s")
+        self.assertNotIn("Polish", output)
+        self.assertNotIn("pl-PL", output)
+
+    def test_free_text_is_printed_literally(self):
+        """Brackets in a name, tag or archive reason are shown as typed, not read as markup."""
+        voice = _voice(
+            name="Bob [/UK]",
+            metadata={
+                "accent": "en-GB",
+                "tags": ["[bold]x"],
+                "archived": True,
+                "archived_by": "[red]someone",
+                "archive_reason": "Replaced by [v2]",
+            },
+        )
+
+        output = self._render(voice)
+
+        for text in ("Bob [/UK]", "[bold]x", "[red]someone", "Replaced by [v2]"):
+            self.assertIn(text, output)
 
     def test_descriptive_fields_are_readable(self):
         """Gender is capitalised, tags are joined and the suggested use loses its underscores."""
@@ -1360,6 +1386,15 @@ class PrintTtsVoicesTest(unittest.TestCase):
 
         self.assertIn("Calm", output)
         self.assertNotIn("PolyVoice", output)
+
+    def test_free_text_is_printed_literally(self):
+        """Brackets in a name or tag are shown as typed, not read as markup."""
+        voice = _voice(name="Bob [/UK]", metadata={"accent": "en-GB", "tags": ["[bold]x"]})
+
+        output = self._render([voice])
+
+        self.assertIn("Bob [/UK]", output)
+        self.assertIn("[bold]x", output)
 
     def test_polyai_voices_are_tagged(self):
         """A PolyAI voice's row carries the PolyAI tag."""

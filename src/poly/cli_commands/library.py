@@ -489,11 +489,8 @@ class LibraryCommand(BaseCommand):
         tts_voices = [
             tts_voice
             for tts_voice in library.tts_voices
-            if (name is None or name.lower() in tts_voice.name.lower())
-            and (
-                language is None
-                or (tts_voice.metadata.get("accent") or "").lower().startswith(language.lower())
-            )
+            if (name is None or name.lower() in (tts_voice.name or "").lower())
+            and (language is None or tts_voice.speaks(language))
             and (gender is None or tts_voice.metadata.get("gender") == gender)
             and (archived or not tts_voice.metadata.get("archived"))
             and (archived or not tts_voice.is_internal)
@@ -518,10 +515,14 @@ class LibraryCommand(BaseCommand):
         library: Library, voice: str, language: Optional[str], output_json: bool = False
     ) -> TTSVoice:
         """Find a voice by name or ID, or report why it can't be found and exit 1."""
+        from rich.markup import escape
+
         try:
             return library.find_tts_voice(voice, language=language)
         except ValueError as e:
-            fail(str(e), output_json)
+            # The message quotes voice names, which are free text, so the console mustn't read
+            # them as markup.
+            fail(str(e) if output_json else escape(str(e)), output_json)
 
     @classmethod
     def show_tts_voice(
@@ -581,6 +582,8 @@ class LibraryCommand(BaseCommand):
         Returns:
             None
         """
+        from rich.markup import escape
+
         from poly.output.console import error, info, success
 
         if refresh:
@@ -592,10 +595,10 @@ class LibraryCommand(BaseCommand):
 
         tts_voice = cls._find_tts_voice(library, voice, language, output_json=output_json)
 
-        samples = tts_voice.metadata.get("sample_voice") or []
-        sample_url = samples[0] if samples else None
+        sample_url = tts_voice.sample_url
         if sample_url is None:
-            fail(f"{tts_voice.name} has no recording to play.", output_json)
+            name = tts_voice.name if output_json else escape(tts_voice.name or "")
+            fail(f"{name} has no recording to play.", output_json)
 
         if output_json:
             json_print(
@@ -612,14 +615,12 @@ class LibraryCommand(BaseCommand):
         try:
             from poly.call.playback import PlaybackError, play_audio_url
         except (ImportError, OSError):
-            from rich.markup import escape
-
             from poly.cli_commands.call import voice_deps_hint
 
             error(escape(voice_deps_hint("poly library voice play")))
             sys.exit(1)
 
-        info(f"Playing {tts_voice.name}. Press Ctrl+C to stop.")
+        info(f"Playing {escape(tts_voice.name or '')}. Press Ctrl+C to stop.")
         try:
             play_audio_url(sample_url)
         except PlaybackError as e:

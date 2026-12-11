@@ -2410,11 +2410,6 @@ def _tts_provider_name(provider: str | None) -> str:
     return _TTS_PROVIDER_NAMES.get(provider, provider.replace("_", " ").title())
 
 
-def _voice_language(voice: dict[str, Any]) -> str:
-    metadata = voice.get("metadata") or {}
-    return metadata.get("accent") or metadata.get("language_code") or "—"
-
-
 def print_tts_voices(tts_voices: "list[TTSVoice]") -> None:
     """Print a table of the TTS voices the project can use, in the order given.
 
@@ -2425,12 +2420,14 @@ def print_tts_voices(tts_voices: "list[TTSVoice]") -> None:
     Args:
         tts_voices: The voices, as the library holds them.
     """
+    from rich.markup import escape
+
     if not tts_voices:
         plain("No voices available.")
         return
 
     def language(voice: "TTSVoice") -> str:
-        return _voice_language({"metadata": voice.metadata})
+        return voice.language or "—"
 
     def identity(voice: "TTSVoice") -> tuple:
         return ((voice.name or "").lower(), voice.provider, language(voice).lower())
@@ -2489,9 +2486,9 @@ def print_tts_voices(tts_voices: "list[TTSVoice]") -> None:
     for voice in tts_voices:
         metadata = voice.metadata or {}
         row = [
-            voice.name or "—",
+            escape(voice.name or "—"),
             _voice_tag(voice),
-            language(voice),
+            escape(language(voice)),
             (metadata.get("gender") or "—").capitalize(),
             _tts_provider_name(voice.provider),
             voice.voice_id or "—",
@@ -2500,7 +2497,7 @@ def print_tts_voices(tts_voices: "list[TTSVoice]") -> None:
             shared = identity_counts[identity(voice)] > 1
             row.append(voice.provider_voice_id or "—" if shared else "")
         if shows_tags:
-            row.append(", ".join(voice.display_tags))
+            row.append(escape(", ".join(voice.display_tags)))
         table.add_row(*row)
 
     console.print(table)
@@ -2527,6 +2524,8 @@ def print_tts_voice(voice: "TTSVoice") -> None:
     Args:
         voice: The voice, as the library holds it.
     """
+    from rich.markup import escape
+
     metadata = voice.metadata or {}
 
     table = Table(show_header=False, box=None, padding=(0, 1))
@@ -2538,34 +2537,30 @@ def print_tts_voice(voice: "TTSVoice") -> None:
     table.add_row("Vendor voice ID", voice.provider_voice_id or "—")
     table.add_row("Owner", "account" if voice.is_imported else "global")
 
-    language = _voice_language({"metadata": metadata})
-    language_name = metadata.get("language")
-    if language_name and language_name != language:
-        language = f"{language} ({language_name})"
-    table.add_row("Language", language)
+    table.add_row("Language", escape(voice.language or "—"))
     table.add_row("Gender", (metadata.get("gender") or "—").capitalize())
 
     if voice.display_tags:
-        table.add_row("Tags", ", ".join(voice.display_tags))
+        table.add_row("Tags", escape(", ".join(voice.display_tags)))
     if metadata.get("suggested_use"):
-        table.add_row("Suggested use", _humanise(metadata["suggested_use"]))
+        table.add_row("Suggested use", escape(_humanise(metadata["suggested_use"])))
     if metadata.get("live_projects") is not None:
         table.add_row("Live projects", str(metadata["live_projects"]))
 
-    samples = metadata.get("sample_voice") or []
-    table.add_row("Sample", samples[0] if samples else "[muted]No recording[/muted]")
+    sample_url = voice.sample_url
+    table.add_row("Sample", escape(sample_url) if sample_url else "[muted]No recording[/muted]")
 
     if metadata.get("archived"):
         archived = "[warning]Yes[/warning]"
         details = [
             _format_iso_timestamp(metadata["archived_at"]) if metadata.get("archived_at") else "",
-            f"by {metadata['archived_by']}" if metadata.get("archived_by") else "",
+            f"by {escape(metadata['archived_by'])}" if metadata.get("archived_by") else "",
         ]
         details_text = " ".join(detail for detail in details if detail)
         if details_text:
             archived += f", {details_text}"
         if metadata.get("archive_reason"):
-            archived += f": {metadata['archive_reason']}"
+            archived += f": {escape(metadata['archive_reason'])}"
         table.add_row("Archived", archived)
 
     body: list[Any] = [table]
@@ -2574,10 +2569,10 @@ def print_tts_voice(voice: "TTSVoice") -> None:
         settings.add_column("Setting", style="muted", no_wrap=True)
         settings.add_column("Value")
         for key in sorted(voice.config):
-            settings.add_row(key, str(voice.config[key]))
+            settings.add_row(escape(key), escape(str(voice.config[key])))
         body += [Text(""), Text(" Default settings", style="label"), settings]
 
-    title = f"[bold]{voice.name or voice.voice_id}[/bold]"
+    title = f"[bold]{escape(voice.name or voice.voice_id)}[/bold]"
     if _voice_tag(voice):
         title += f" {_voice_tag(voice)}"
     console.print(Panel(Group(*body), title=title, title_align="left", border_style="cyan"))

@@ -336,6 +336,15 @@ class TTSVoiceTest(unittest.TestCase):
         self.assertEqual(voice(sample_voice=["a.mp3", "b.mp3"]).sample_url, "a.mp3")
         self.assertIsNone(voice(sample_voice=[]).sample_url)
 
+    def test_language_is_the_accent_only(self):
+        """A voice's language is its accent; language_code neither overrides nor fills it in."""
+        tts_voice = voice(accent="en-US", language_code="pl-PL")
+
+        self.assertEqual(tts_voice.language, "en-US")
+        self.assertTrue(tts_voice.speaks("en"))
+        self.assertFalse(tts_voice.speaks("pl"))
+        self.assertIsNone(voice(language_code="en-GB").language)
+
     def test_dev_only_and_test_voices_are_internal(self):
         """A voice marked dev_only or tagged Test, in any case, is internal."""
         self.assertTrue(voice(dev_only=True).is_internal)
@@ -406,6 +415,13 @@ class FindTTSVoiceTest(unittest.TestCase):
         library = voice_library(retired)
 
         self.assertIs(library.find_tts_voice("Retired"), retired)
+
+    def test_language_code_does_not_pick_a_voice(self):
+        """A language matches the accent only, so a voice with just a language_code has none."""
+        library = voice_library(voice("Anne", language_code="en-GB"))
+
+        with self.assertRaises(ValueError):
+            library.find_tts_voice("Anne", language="en")
 
     def test_archived_voice_is_found_by_its_id(self):
         """An ID always finds its voice, archived or not."""
@@ -479,13 +495,12 @@ class TTSVoiceOwnerTest(unittest.TestCase):
 
         self.assertEqual(tts_voice.owner, "account")
         self.assertTrue(tts_voice.is_imported)
-        self.assertFalse(tts_voice.is_global)
 
     def test_global_voice(self):
         """A global voice is neither imported nor the account's to change."""
         tts_voice = TTSVoice.from_api_response({**VOICE_RESPONSE, "owner": "global"})
 
-        self.assertTrue(tts_voice.is_global)
+        self.assertEqual(tts_voice.owner, "global")
         self.assertFalse(tts_voice.is_imported)
 
     def test_to_dict_returns_the_route_shape(self):

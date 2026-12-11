@@ -18,7 +18,7 @@ from enum import Enum
 from functools import cached_property
 from http import HTTPStatus
 from pathlib import PurePath
-from typing import TYPE_CHECKING, Any, Literal, Optional, TypeAlias
+from typing import TYPE_CHECKING, Any, Optional, TypeAlias
 from zoneinfo import ZoneInfo
 
 import poly.resources.resource_utils as resource_utils
@@ -6272,35 +6272,6 @@ class AgentStudioProject:
             return datetime.strptime(deployment["created_at"], "%a, %d %b %Y %H:%M:%S %Z")
 
         return max(deployments, key=created_at, default=None)
-
-    def get_tts_voices(
-        self,
-        language: Optional[str] = None,
-        gender: Optional[Literal["male", "female", "neutral"]] = None,
-        is_poly_voice: Optional[bool] = None,
-    ) -> list[dict]:
-        """Get the list of available TTS voices.
-
-        Args:
-            language (Optional[str]): The language of the TTS voice.
-            gender (Optional[str]): The gender of the TTS voice.
-            is_poly_voice (Optional[bool]): Whether the voice is a PolyAI voice.
-
-        Returns:
-            list[dict]: The available TTS voices.
-
-        Raises:
-            ValueError: If an invalid gender is specified.
-        """
-        if gender is not None and gender not in ("male", "female", "neutral"):
-            raise ValueError("Invalid gender specified. Must be 'male', 'female', or 'neutral'.")
-        return self.api_handler.get_tts_voices(
-            self.region,
-            self.account_id,
-            language=language,
-            gender=gender,
-            is_poly_voice=is_poly_voice,
-        )
 
     def refresh_library(self, force_refresh: bool = False) -> Library:
         """Load the library for the current region.
