@@ -3190,6 +3190,54 @@ class ValidateProjectTest(unittest.TestCase):
         for file_name in ("topic_1.yaml", "greeting_flow_test.yaml", "webchat_smoke_test.yaml"):
             self.assertIn(file_name, message)
 
+    _CONFLICTED_TOPIC = (
+        "<<<<<<< HEAD\nname: Topic 1\n=======\nname: Topic one\n>>>>>>> theirs\n"
+        "content: c\nexample_queries:\n- q\nenabled: true\n"
+    )
+
+    def test_validate_project_reports_merge_conflicts_in_several_files_as_one(self):
+        """Conflicts alone are still reported as a merge conflict, naming every file."""
+        project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+        conflicted = [
+            os.path.join(TEST_DIR, "topics", "topic_1.yaml"),
+            os.path.join(TEST_DIR, "topics", "topic_2.yaml"),
+        ]
+        with mock_read_from_file({path: self._CONFLICTED_TOPIC for path in conflicted}):
+            with self.assertRaises(resource_utils.MergeConflictError) as cm:
+                project.validate_project()
+        self.assertEqual(sorted(cm.exception.file_paths), sorted(conflicted))
+
+    def test_validate_project_labels_merge_conflicts_among_other_read_errors(self):
+        project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+        with mock_read_from_file(
+            {
+                os.path.join(TEST_DIR, "topics", "topic_1.yaml"): self._CONFLICTED_TOPIC,
+                os.path.join(TEST_DIR, "test_suite", "greeting_flow_test.yaml"): (
+                    "name: Renamed one\nscenario: s\nchannel: voice\n"
+                ),
+            }
+        ):
+            with self.assertRaises(resource_utils.ProjectReadError) as cm:
+                project.validate_project()
+        self.assertEqual(len(cm.exception.errors), 2)
+        conflict_lines = [e for e in cm.exception.errors if e.startswith("Merge conflict: ")]
+        self.assertEqual(len(conflict_lines), 1)
+        self.assertIn("topic_1.yaml", conflict_lines[0])
+
+    def test_validate_project_lets_an_error_that_isnt_a_read_error_through(self):
+        """A bug in the ADK keeps its own type and traceback instead of becoming a read error."""
+        project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+        read = AgentStudioProject.read_local_resource
+
+        def read_with_a_bug_in_topics(self, resource, *args, **kwargs):
+            if resource.resource_type is Topic:
+                raise TypeError("a bug")
+            return read(self, resource, *args, **kwargs)
+
+        with patch.object(AgentStudioProject, "read_local_resource", read_with_a_bug_in_topics):
+            with self.assertRaises(TypeError):
+                project.validate_project()
+
     def test_validate_project_reports_duplicate_entry_names(self):
         """Entries sharing a name are reported, whether new or already on the platform."""
         for names in (["city", "city"], ["customer_name"]):
@@ -10714,9 +10762,8 @@ class OutboundCampaignSyncTest(unittest.TestCase):
         trigger_file = os.path.join(self.folder, "functions", "trigger.py")
         self.assertEqual(conflicts, [trigger_file])
         self.assertEqual(self.project.project_status()[0], [trigger_file])
-        with self.assertRaises(resource_utils.ProjectReadError) as cm:
+        with self.assertRaises(resource_utils.MergeConflictError):
             self.project.push_project(dry_run=True)
-        self.assertIn("resolve the conflict markers", str(cm.exception))
 
     def test_force_pull_removes_function_files_no_node_owns(self):
         data = self._yaml()

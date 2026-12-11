@@ -1831,7 +1831,7 @@ class AgentStudioProject:
 
         # Push Algorithm
         # 1. Get new/kept/deleted resources
-        read_errors: list[str] = []
+        read_errors: list[ValueError] = []
         new_resource_mappings, kept_resource_mappings, deleted_resource_mappings = (
             self.find_new_kept_deleted(
                 self.discover_local_resources(),
@@ -1884,15 +1884,14 @@ class AgentStudioProject:
                     resource_mappings=resource_mappings,
                     original_resource=original_resource,
                 )
-            except Exception as e:
-                read_errors.append(str(e))
+            except ValueError as e:
+                read_errors.append(e)
                 continue
             new_state.setdefault(resource_mapping.resource_type, {})[
                 resource_mapping.resource_id
             ] = local_resource
 
-        if read_errors:
-            raise resource_utils.ProjectReadError(read_errors)
+        resource_utils.raise_read_errors(read_errors)
 
         # 3. Work out kept resources that have changed
         new_resources: ResourceMap = {}
@@ -2901,7 +2900,7 @@ class AgentStudioProject:
         discovered_resources: dict[type[Resource], list[str]],
         conflict_files: Optional[list[str]] = None,
         parent_lookup: Optional[dict[str, Resource]] = None,
-        read_errors: Optional[list[str]] = None,
+        read_errors: Optional[list[ValueError]] = None,
     ) -> tuple[
         list[ResourceMapping],
         list[ResourceMapping],
@@ -2918,9 +2917,10 @@ class AgentStudioProject:
             parent_lookup (Optional[dict[str, Resource]]): Parent branch resources keyed by
                 absolute file path. When provided, a new resource whose file path-matches a
                 parent resource adopts the parent's id at mint time instead of a fresh one.
-            read_errors (Optional[list[str]]): If provided, a file that can't be read while its
-                name is recovered is left out of the results and its error appended here, so
-                the caller can report every such file together. If None, the error propagates.
+            read_errors (Optional[list[ValueError]]): If provided, a file that can't be read
+                while its name is recovered is left out of the results and its error appended
+                here, so the caller can report every such file together. If None, the error
+                propagates.
 
         Returns:
             tuple[
@@ -3023,10 +3023,10 @@ class AgentStudioProject:
                             ),
                             resource_mappings=[],
                         )
-                    except Exception as e:
+                    except ValueError as e:
                         if read_errors is None:
                             raise
-                        read_errors.append(str(e))
+                        read_errors.append(e)
                         continue
                     resource_name = flow_step.name
 
@@ -3053,10 +3053,10 @@ class AgentStudioProject:
                             ),
                             resource_mappings=[],
                         )
-                    except Exception as e:
+                    except ValueError as e:
                         if read_errors is None:
                             raise
-                        read_errors.append(str(e))
+                        read_errors.append(e)
                         continue
                     resource_name = resource.name
 
@@ -3725,7 +3725,7 @@ class AgentStudioProject:
             list[str]: A list of validation error messages.
         """
         # Read local resources
-        read_errors: list[str] = []
+        read_errors: list[ValueError] = []
         new_resource_mappings, kept_resource_mappings, deleted_resource_mappings = (
             self.find_new_kept_deleted(self.discover_local_resources(), read_errors=read_errors)
         )
@@ -3740,15 +3740,14 @@ class AgentStudioProject:
                     resource=resource_mapping,
                     resource_mappings=resource_mappings,
                 )
-            except Exception as e:
-                read_errors.append(str(e))
+            except ValueError as e:
+                read_errors.append(e)
                 continue
             resources.setdefault(resource_mapping.resource_type, {})[
                 resource_mapping.resource_id
             ] = local_resource
 
-        if read_errors:
-            raise resource_utils.ProjectReadError(read_errors)
+        resource_utils.raise_read_errors(read_errors)
 
         new_resources: ResourceMap = {}
         for mapping in new_resource_mappings:
