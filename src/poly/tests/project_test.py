@@ -88,6 +88,7 @@ from poly.tests.testing_utils import (
     mock_read_from_file,
 )
 from poly.utils import merge_strings
+from poly.utils.ty_check import function_code_errors
 
 DIR = os.path.dirname(os.path.abspath(__file__))
 TEST_PROJECT_DIR = os.path.join(DIR, "test_projects")
@@ -3178,6 +3179,349 @@ class ValidateProjectTest(unittest.TestCase):
         )
         self.assertIn("Start step 'missing_step' not found.", error_texts)
 
+    def _validate_edited_copy(
+        self,
+        edits: dict[str, str],
+        parent_pyproject: Optional[str] = None,
+        from_parent: bool = False,
+    ) -> list[str]:
+        """Validate a copy of the test project with lines added after each file's header.
+
+        Function code is checked with ty, which reads the files on disk, so these edit real files
+        rather than mocking reads. `parent_pyproject` is written to the folder above the project.
+        `from_parent` validates from that folder, with the project's root as a relative path.
+        """
+        root = _copy_test_project(self)
+        if parent_pyproject is not None:
+            with open(os.path.join(os.path.dirname(root), "pyproject.toml"), "w") as f:
+                f.write(parent_pyproject)
+        for rel_path, lines in edits.items():
+            path = os.path.join(root, rel_path)
+            with open(path, encoding="utf-8") as f:
+                header, rest = f.read().split("\n", 1)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(f"{header}\n{lines}\n{rest}")
+        if from_parent:
+            self.addCleanup(os.chdir, os.getcwd())
+            os.chdir(os.path.dirname(root))
+            root = os.path.basename(root)
+        return AgentStudioProject.from_dict(deepcopy(PROJECT_DATA), root).validate_project()
+
+    def test_validate_project_reports_an_import_of_a_missing_helper(self):
+        """A merge that drops a helper another function imports only fails at runtime."""
+        errors = self._validate_edited_copy(
+            {"functions/test_function.py": "from functions.format_date import dropped_helper"}
+        )
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn(os.path.join("functions", "test_function.py") + ", line", errors[0])
+        self.assertIn("dropped_helper", errors[0])
+
+    def test_validate_project_ignores_ty_settings_above_the_project(self):
+        """A repository holding many projects can switch rules off for its own ty runs."""
+        errors = self._validate_edited_copy(
+            {"functions/test_function.py": "from functions.format_date import dropped_helper"},
+            parent_pyproject='[tool.ty.rules]\nunresolved-import = "ignore"\n',
+        )
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("dropped_helper", errors[0])
+
+    def test_validate_project_reports_an_import_of_a_missing_module(self):
+        errors = self._validate_edited_copy(
+            {"functions/test_function.py": "from functions.deleted_module import something"}
+        )
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("functions.deleted_module", errors[0])
+
+    def test_validate_project_reports_a_missing_helper_in_a_flows_functions(self):
+        errors = self._validate_edited_copy(
+            {
+                "flows/test_flow/functions/process_data.py": (
+                    "from flows.test_flow.functions.shared_helper import gone"
+                )
+            }
+        )
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("gone", errors[0])
+
+    def test_validate_project_ignores_modules_the_runtime_provides(self):
+        """Packages such as plog exist only on the platform, so they can't resolve locally."""
+        errors = self._validate_edited_copy(
+            {
+                "functions/test_function.py": "import plog\nfrom functions.format_date import format_date"
+            }
+        )
+        self.assertEqual(errors, [])
+
+    def test_validate_project_reports_syntax_errors_in_functions_and_steps(self):
+        """Errors that parse but don't compile. A parse error already fails reading the file."""
+        errors = self._validate_edited_copy(
+            {
+                "functions/test_function.py": "return None",
+                "flows/test_flow/function_steps/process_payment.py": "nonlocal missing",
+            }
+        )
+        self.assertEqual(len(errors), 2, errors)
+        text = "\n".join(errors)
+        self.assertIn(os.path.join("functions", "test_function.py"), text)
+        self.assertIn(os.path.join("function_steps", "process_payment.py"), text)
+        self.assertEqual(text.count("Syntax error in function code"), 2)
+
+    def test_validate_project_leaves_function_step_imports_alone(self):
+        errors = self._validate_edited_copy(
+            {"flows/test_flow/function_steps/process_payment.py": "from functions.gone import x"}
+        )
+        self.assertEqual(errors, [])
+
+    def _validate_with_ty_result(self, **result) -> list[str]:
+        """Validate a copy with a broken import, with ty's run giving this result."""
+        ran = subprocess.CompletedProcess(args=[], **{"stdout": "", "stderr": "", **result})
+        with patch("poly.utils.ty_check.subprocess.run", return_value=ran):
+            return self._validate_edited_copy(
+                {"functions/test_function.py": "from functions.gone import x"}
+            )
+
+    def test_validate_project_reports_when_ty_fails_and_still_runs_the_other_checks(self):
+        failed = subprocess.CompletedProcess(args=[], returncode=2, stdout="", stderr="panic")
+        with patch("poly.utils.ty_check.subprocess.run", return_value=failed):
+            errors = self._validate_edited_copy(
+                {"functions/test_function.py": "from functions.gone import x\nreturn None"}
+            )
+        self.assertEqual(len(errors), 2, errors)
+        self.assertIn("Syntax error in function code", errors[0])
+        self.assertIn("Couldn't check imports between functions with ty", errors[1])
+        self.assertIn("panic", errors[1])
+
+    def test_validate_project_reports_when_ty_cant_run(self):
+        with patch("poly.utils.ty_check.subprocess.run", side_effect=OSError("no ty")):
+            errors = self._validate_edited_copy(
+                {"functions/test_function.py": "from functions.gone import x"}
+            )
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("Couldn't check imports between functions with ty: no ty", errors[0])
+
+    def test_validate_project_reports_when_ty_isnt_installed(self):
+        """Running a missing ty module exits 1 with no output."""
+        with patch("poly.utils.ty_check.find_spec", return_value=None):
+            errors = self._validate_edited_copy(
+                {"functions/test_function.py": "from functions.gone import x"}
+            )
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("ty isn't installed", errors[0])
+
+    def test_validate_project_reports_when_ty_finds_problems_but_lists_none(self):
+        """ty exits 1 only when it reports something, so exit 1 with nothing means it failed."""
+        errors = self._validate_with_ty_result(returncode=1, stdout="", stderr="No module")
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("Couldn't check imports between functions with ty", errors[0])
+        self.assertIn("No module", errors[0])
+
+    def test_validate_project_reports_output_from_ty_it_cant_read(self):
+        for stdout in ("not json", '{"a": 1}', '[{"check_name": "unresolved-import"}]', "[1]"):
+            with self.subTest(stdout=stdout):
+                errors = self._validate_with_ty_result(returncode=1, stdout=stdout)
+                self.assertEqual(len(errors), 1, errors)
+                self.assertIn("Couldn't check imports between functions with ty", errors[0])
+
+    def test_validate_project_reports_imports_when_ci_sets_a_project_dir(self):
+        """GitLab CI sets CI_PROJECT_DIR, which ty would make its paths relative to."""
+        with patch.dict(os.environ, {"CI_PROJECT_DIR": tempfile.gettempdir()}):
+            errors = self._validate_edited_copy(
+                {"functions/test_function.py": "from functions.format_date import dropped_helper"}
+            )
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("dropped_helper", errors[0])
+
+    def test_validate_project_ignores_user_ty_settings(self):
+        config_home = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, config_home, ignore_errors=True)
+        os.makedirs(os.path.join(config_home, "ty"))
+        with open(os.path.join(config_home, "ty", "ty.toml"), "w") as f:
+            f.write('[rules]\nunresolved-import = "ignore"\n')
+        with patch.dict(os.environ, {"XDG_CONFIG_HOME": config_home, "APPDATA": config_home}):
+            errors = self._validate_edited_copy(
+                {"functions/test_function.py": "from functions.format_date import dropped_helper"}
+            )
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("dropped_helper", errors[0])
+
+    def test_validate_project_checks_imports_with_a_relative_root(self):
+        errors = self._validate_edited_copy(
+            {"functions/test_function.py": "from functions.format_date import dropped_helper"},
+            from_parent=True,
+        )
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("dropped_helper", errors[0])
+
+    def test_validate_project_reports_a_missing_name_imported_from_the_functions_package(self):
+        errors = self._validate_edited_copy(
+            {"functions/test_function.py": "from functions import dropped_helper"}
+        )
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("dropped_helper", errors[0])
+
+    def test_validate_project_reports_broken_relative_imports(self):
+        errors = self._validate_edited_copy(
+            {
+                "functions/test_function.py": "from . import dropped_helper",
+                "flows/test_flow/functions/process_data.py": "from .deleted_module import x",
+            }
+        )
+        text = "\n".join(errors)
+        self.assertEqual(len(errors), 2, errors)
+        self.assertIn("dropped_helper", text)
+        self.assertIn(".deleted_module", text)
+
+    def test_validate_project_resolves_relative_imports_within_a_flow(self):
+        """A flow's functions share one folder on the platform, as they do locally."""
+        errors = self._validate_edited_copy(
+            {
+                "flows/test_flow/functions/process_data.py": (
+                    "from .shared_helper import shared_helper"
+                )
+            }
+        )
+        self.assertEqual(errors, [])
+
+    def test_validate_project_allows_imports_that_may_fail(self):
+        """Code that catches a failed import, or imports only for type checkers, expects it."""
+        errors = self._validate_edited_copy(
+            {
+                "functions/test_function.py": (
+                    "from typing import TYPE_CHECKING\n"
+                    "try:\n"
+                    "    from functions.optional_helper import (\n"
+                    "        helper,\n"
+                    "    )\n"
+                    "except ImportError:\n"
+                    "    helper = None\n"
+                    "if TYPE_CHECKING:\n"
+                    "    from functions.typing_only import Thing\n"
+                    "import contextlib\n"
+                    "with contextlib.suppress(ImportError):\n"
+                    "    from functions.suppressed import other"
+                )
+            }
+        )
+        self.assertEqual(errors, [])
+
+    def test_validate_project_accepts_an_import_with_an_ignore_comment(self):
+        """A per-line comment accepts one import, whether ty or the ADK checks it."""
+        errors = self._validate_edited_copy(
+            {
+                "functions/test_function.py": (
+                    "from functions.gone import x  # ty: ignore[unresolved-import]\n"
+                    "from functions.gone_too import y  # type: ignore"
+                ),
+                "flows/test_flow/functions/process_data.py": (
+                    "from ..deleted_module import x  # ty: ignore[unresolved-import]\n"
+                    "from ..format_date import (\n"
+                    "    format_date,\n"
+                    "    dropped_helper,  # ty: ignore\n"
+                    "    also_dropped,\n"
+                    ")"
+                ),
+            }
+        )
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("Module `..format_date` has no member `also_dropped`", errors[0])
+
+    def test_validate_project_reports_imports_in_a_try_that_raises_the_import_error_again(self):
+        errors = self._validate_edited_copy(
+            {
+                "functions/test_function.py": (
+                    "try:\n    from functions.gone import x\nexcept ImportError:\n    raise"
+                )
+            }
+        )
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("functions.gone", errors[0])
+
+    def test_validate_project_reports_imports_in_a_try_that_doesnt_catch_import_errors(self):
+        errors = self._validate_edited_copy(
+            {
+                "functions/test_function.py": (
+                    "try:\n    from functions.gone import x\nexcept ValueError:\n    x = None"
+                )
+            }
+        )
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("functions.gone", errors[0])
+
+    def test_validate_project_resolves_parent_imports_in_a_flow_to_global_functions(self):
+        """On the platform a flow's functions sit in functions/<flow id>/, so `..` is functions/."""
+        errors = self._validate_edited_copy(
+            {"flows/test_flow/functions/process_data.py": "from ..format_date import format_date"}
+        )
+        self.assertEqual(errors, [])
+
+    def test_validate_project_reports_broken_parent_imports_in_a_flow(self):
+        errors = self._validate_edited_copy(
+            {
+                "flows/test_flow/functions/process_data.py": (
+                    "from ..format_date import dropped_helper\nfrom ..deleted_module import x"
+                )
+            }
+        )
+        text = "\n".join(errors)
+        self.assertEqual(len(errors), 2, errors)
+        self.assertIn(os.path.join("flows", "test_flow", "functions", "process_data.py"), text)
+        self.assertIn("Module `..format_date` has no member `dropped_helper`", text)
+        self.assertIn("Cannot resolve imported module `..deleted_module`", text)
+
+    def _function_code_errors(self, files: dict[str, str]) -> list:
+        """ty's errors for a project holding only these files.
+
+        For code the ADK can't load as a project, such as a file that doesn't parse.
+        """
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        for rel_path, code in files.items():
+            path = os.path.join(root, rel_path)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(code)
+        return function_code_errors(root)
+
+    def test_function_code_errors_leaves_syntax_to_function_validation(self):
+        errors = self._function_code_errors({"functions/broken.py": "def f(:\n    pass\n"})
+        self.assertEqual(errors, [])
+
+    def test_function_code_errors_allows_flow_imports_that_pull_writes(self):
+        """A flow folder can start with a digit or be a keyword, so the import isn't Python."""
+        errors = self._function_code_errors(
+            {
+                "flows/2fa_flow/functions/helper.py": "X = 1\n",
+                "flows/2fa_flow/functions/caller.py": (
+                    "from flows.2fa_flow.functions.helper import X\n"
+                ),
+                "flows/class/functions/helper.py": "X = 1\n",
+                "flows/class/functions/caller.py": "import flows.class.functions.helper\n",
+            }
+        )
+        self.assertEqual(errors, [])
+
+    def test_function_code_errors_checks_the_rest_of_a_file_with_a_flow_import_pull_writes(self):
+        """The rewritten import doesn't parse, but the file's other imports are still judged."""
+        errors = self._function_code_errors(
+            {
+                "functions/helper.py": "def helper():\n    pass\n",
+                "flows/2fa_flow/functions/other.py": "X = 1\n",
+                "flows/2fa_flow/functions/caller.py": (
+                    "from flows.2fa_flow.functions.other import X\n"
+                    "try:\n"
+                    "    from functions.optional import y\n"
+                    "except ImportError:\n"
+                    "    y = None\n"
+                    "from ..helper import helper\n"
+                    "from ..helper import dropped\n"
+                ),
+            }
+        )
+        self.assertEqual(
+            [(e.path, e.line) for e in errors], [("flows/2fa_flow/functions/caller.py", 7)]
+        )
+        self.assertIn("dropped", errors[0].message)
+
     def test_validate_project_reports_duplicate_entry_names(self):
         """Entries sharing a name are reported, whether new or already on the platform."""
         for names in (["city", "city"], ["customer_name"]):
@@ -4847,6 +5191,11 @@ class RefreshLibraryTest(unittest.TestCase):
 class ValidateEndToEndVoiceModelTest(unittest.TestCase):
     """validate_resources gives asr_settings.yaml the voice language model to check against."""
 
+    def _project(self) -> AgentStudioProject:
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        return AgentStudioProject.from_dict(deepcopy(PROJECT_DATA), root)
+
     def _resources(self, voice_model_id: str) -> dict:
         asr = AsrSettings(resource_id="asr_settings", name="asr_settings", speech_end_delay_ms=800)
         voice_llm = VoiceLLMSettings(
@@ -4859,7 +5208,7 @@ class ValidateEndToEndVoiceModelTest(unittest.TestCase):
 
     def test_end_to_end_voice_model_refuses_asr_settings(self):
         """A speech end delay alongside an end-to-end voice model is reported."""
-        errors = AgentStudioProject.validate_resources(
+        errors = self._project().validate_resources(
             self._resources("MODEL-2"), resource_mappings=[], library=make_library()
         )
 
@@ -4869,7 +5218,7 @@ class ValidateEndToEndVoiceModelTest(unittest.TestCase):
 
     def test_traditional_voice_model_allows_asr_settings(self):
         """With a voice model that isn't end to end, the same settings are valid."""
-        errors = AgentStudioProject.validate_resources(
+        errors = self._project().validate_resources(
             self._resources("MODEL-1"), resource_mappings=[], library=make_library()
         )
 
