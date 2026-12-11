@@ -258,6 +258,22 @@ class Resource(BaseResource, ABC):
         """
         pass
 
+    @classmethod
+    def read_local_name(cls, file_path: str) -> Optional[str]:
+        """Return the name read_local_resource gives the file, without building the resource.
+
+        Matching files to resources needs only names. A type whose name is a single field
+        overrides this to read just that field, raising the same errors a full read raises
+        for it. None means the file must be read in full.
+
+        Args:
+            file_path (str): The file path to read the name from.
+
+        Returns:
+            Optional[str]: The resource's name, or None to read the file in full.
+        """
+        return None
+
     @staticmethod
     @abstractmethod
     def discover_resources(base_path: str) -> list[str]:

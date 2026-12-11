@@ -391,6 +391,34 @@ def test_code(conv: Conversation, flow: Flow, test_param: int):
             str(cm.exception),
         )
 
+    def test_validate_reports_compile_errors_whether_or_not_it_parses_a_tree(self):
+        """Code calling .functions is compiled from its parsed tree, other code from its source."""
+        bodies = [
+            "    print('hel\n",
+            "    return 1\nnonlocal x\n",
+            "    pass\nreturn 1\n",
+        ]
+        for body in bodies:
+            for call in ("", "    conv.functions.other()\n"):
+                code = f"def test_code(conv: Conversation):\n{call}{body}"
+                with self.subTest(code=code):
+                    function = Function(
+                        resource_id="",
+                        name="test_code",
+                        description="Test description",
+                        code=code,
+                        parameters=[],
+                        latency_control=FunctionLatencyControl(),
+                        function_type=FunctionType.GLOBAL,
+                    )
+                    with self.assertRaises(SyntaxError) as expected:
+                        compile(code, "test_code", "exec")
+                    with self.assertRaises(ValueError) as cm:
+                        function.validate()
+                    self.assertEqual(
+                        str(cm.exception), f"Syntax error in function code: {expected.exception}"
+                    )
+
     def test_read_local_resource(self):
         test_file_pretty_content = """from _gen import *  # <AUTO GENERATED>
 import random

@@ -837,6 +837,27 @@ def process(conv: Conversation):
             {"my_var_name"},
         )
 
+    def test_extract_variable_names_only_at_a_word_boundary(self):
+        """conv.state.<name> counts only when conv isn't part of a longer name or attribute."""
+        cases = {
+            "conv.state.a": {"a"},
+            "(conv.state.b)": {"b"},
+            "x = 1\nconv.state.c = 2": {"c"},
+            "é conv.state.d": {"d"},
+            "myconv.state.e": set(),
+            "_conv.state.f": set(),
+            "self.conv.state.g": set(),
+            "éconv.state.h": set(),
+            "conv.state.method()": set(),
+            "conv.state.method ()": set(),
+            "conv .state.i": set(),
+            "conv.conv.state.j": set(),
+            "myconv.state.k + conv.state.l": {"l"},
+        }
+        for code, expected in cases.items():
+            with self.subTest(code=code):
+                self.assertEqual(resource_utils.extract_variable_names_from_code(code), expected)
+
 
 class ValidateReferencesTests(unittest.TestCase):
     """Direct unit tests for validate_references."""
