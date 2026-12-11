@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v0.99.7 (2026-12-11)
+
+### Bug Fixes
+
+- Check imports between functions with ty ([#410](https://github.com/polyai/adk/pull/410),
+  [`ab50e25`](https://github.com/polyai/adk/commit/ab50e25480c0f3ff2e5630d99d5acfde190ef146))
+
+
 ## v0.99.6 (2026-12-11)
 
 ### Performance Improvements
