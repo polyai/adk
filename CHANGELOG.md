@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.99.3 (2026-12-11)
+
+### Performance Improvements
+
+- Skip the projection refetch after each command batch
+  ([#483](https://github.com/polyai/adk/pull/483),
+  [`c4d6355`](https://github.com/polyai/adk/commit/c4d63559922fa6c86166c11278091283985258ac))
+
+
 ## v0.99.2 (2026-12-10)
 
 ### Bug Fixes
