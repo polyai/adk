@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.99.5 (2026-12-11)
+
+### Bug Fixes
+
+- Keep ruff's fixes and run ruff once for poly format and pull --format
+  ([#461](https://github.com/polyai/adk/pull/461),
+  [`f6bc236`](https://github.com/polyai/adk/commit/f6bc2367a1f4285f62d75aba7f9f5a9df03f160e))
+
+
 ## v0.99.4 (2026-12-11)
 
 ### Bug Fixes
