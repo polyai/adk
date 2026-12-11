@@ -141,7 +141,7 @@ Adding this decorator to a function enables latency control for it. It accepts:
 - Global and transition functions must have a non-empty `@func_description`. Leading and trailing whitespace in the description is trimmed.
 - Every `@func_parameter` needs a description.
 - A `conv.functions.<name>(...)` call must name a global function, and a `flow.functions.<name>(...)` call a function in the same flow. Its arguments must match that function's parameters after `conv` (and `flow`).
-- An entity read by name from `conv.entities` (`conv.entities.<name>`, `conv.entities["<name>"]` or `conv.entities.get("<name>")`) must be declared in `config/entities.yaml`. Otherwise it would read as `None`, or raise `KeyError`, only when the function runs.
+- An entity read by name from `conv.entities` (`conv.entities.<name>`, `conv.entities["<name>"]` or `conv.entities.get("<name>")`) must be declared in `config/entities.yaml`. Otherwise it would read as `None`, or raise `KeyError`, only when the function runs. This check applies to all function types — global, start, end, transition, and function steps. It is skipped when the project has no entities.
 - `delay_before_responses_start` and `silence_after_each_response` (`@func_latency_control`) must each be an integer between 0 and 10, and `delay_responses` cannot be empty once latency control is enabled — all three raise a `ValueError` on push otherwise.
 
 !!! warning "Platform-generated functions can fail validation"
