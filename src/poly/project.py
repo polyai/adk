@@ -11,7 +11,7 @@ import os
 import shutil
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field, fields
 from datetime import UTC, datetime, timedelta
 from enum import Enum
@@ -77,6 +77,7 @@ from poly.resources import (
     SubResourceMap,
     TestCase,
     Topic,
+    Variable,
 )
 from poly.resources.api_integration import MCP_KIND
 from poly.resources.channel_settings import VoiceLLMSettings
@@ -1107,7 +1108,18 @@ class AgentStudioProject:
 
     def _delete_new_resources(self) -> None:
         """Delete locally-new resources that don't exist on the remote."""
-        new_resources, _, _ = self.find_new_kept_deleted(self.discover_local_resources())
+        # Variables have no files, so finding them (which reads every function) is skipped.
+        discovered = self.discover_local_resources(skip=(Variable,))
+        known_files = {
+            os.path.join(self.root_path, file_path) for file_path in self.file_structure_info
+        }
+        # Usually the pull has just written every local file, so none is new and matching them
+        # all to resources would find nothing to delete.
+        if known_files and all(
+            file_path in known_files for paths in discovered.values() for file_path in paths
+        ):
+            return
+        new_resources, _, _ = self.find_new_kept_deleted(discovered)
         pronunciations = []
         for resource_mapping in new_resources:
             # Pronunciation uses position as a "name" — deleting out of order
@@ -1500,6 +1512,17 @@ class AgentStudioProject:
             self._make_resource_mappings(original_resources) + original_slim_resources
         )
 
+        unchanged_types = (
+            set()
+            if force
+            else self._types_unchanged_upstream(
+                original_resources,
+                incoming_resources,
+                original_resource_mappings,
+                incoming_resource_mappings,
+            )
+        )
+
         if format:
             # One ruff run for all the code the loop below formats, so its calls return the results.
             resource_utils.preformat_with_ruff(
@@ -1536,6 +1559,11 @@ class AgentStudioProject:
         # For other resources, we follow the usual process
         for resource_type, incoming in incoming_resources.items():
             if issubclass(resource_type, MultiResourceYamlResource):
+                continue
+            if resource_type in unchanged_types:
+                current += len(incoming)
+                if on_save:
+                    on_save(current, total)
                 continue
 
             for resource_id, incoming_resource in incoming.items():
@@ -1575,6 +1603,22 @@ class AgentStudioProject:
                 else:
                     original_content = ""
                     local_file_path = incoming_resource.get_path(self.root_path)
+
+                incoming_content = incoming_resource.to_pretty(
+                    resource_name=incoming_resource.name,
+                    resource_mappings=incoming_resource_mappings,
+                    library=self.library,
+                )
+
+                # Unchanged upstream and in the same file, so whatever is on disk (edited, deleted
+                # or unreadable) the merge would leave it as it is: skip reading and merging it.
+                if (
+                    original_resource is not None
+                    and incoming_content == original_content
+                    and local_file_path == file_path
+                ):
+                    continue
+
                 try:
                     # Normalise the local resource to ensure formatting differences don't cause unnecessary merge conflicts
                     local_resource, local_file_path = self._read_pulled_resource_locally(
@@ -1605,12 +1649,6 @@ class AgentStudioProject:
                 except Exception:
                     # If can't read file but file exists, use local version
                     local_content = resource_type.read_from_file(local_file_path)
-
-                incoming_content = incoming_resource.to_pretty(
-                    resource_name=incoming_resource.name,
-                    resource_mappings=incoming_resource_mappings,
-                    library=self.library,
-                )
 
                 # If formatting is requested, format the original and incoming contents
                 if format:
@@ -1684,6 +1722,36 @@ class AgentStudioProject:
 
         return files_with_conflicts
 
+    @staticmethod
+    def _types_unchanged_upstream(
+        original_resources: ResourceMap,
+        incoming_resources: ResourceMap,
+        original_resource_mappings: list[ResourceMapping],
+        incoming_resource_mappings: list[ResourceMapping],
+    ) -> set[type[Resource]]:
+        """Return the resource types a merging pull can leave as they are on disk.
+
+        A type whose resources are all unchanged upstream merges back to the local side, as
+        long as each renders as before. Rendering turns IDs into names, so that holds unless
+        a resource it could refer to was renamed or removed; resources added elsewhere can't
+        change it. Then the types that differ, for example ones a newer ADK version added,
+        are the only ones merged.
+        """
+        incoming_names = {
+            (m.resource_type, m.resource_id): (m.resource_name, m.flow_name)
+            for m in incoming_resource_mappings
+        }
+        if any(
+            incoming_names.get((m.resource_type, m.resource_id)) != (m.resource_name, m.flow_name)
+            for m in original_resource_mappings
+        ):
+            return set()
+        return {
+            resource_type
+            for resource_type, incoming in incoming_resources.items()
+            if incoming and original_resources.get(resource_type) == incoming
+        }
+
     def _pulled_code_to_format(
         self,
         original_resources: ResourceMap,
@@ -1695,33 +1763,46 @@ class AgentStudioProject:
     ) -> list[str]:
         """Return the code a formatted pull runs through ruff.
 
-        For each resource formatted with ruff, that is the incoming version and, unless the pull
-        is forced, the original and local versions merged with it.
+        For each resource formatted with ruff, that is the incoming version it saves when the
+        pull is forced or the resource isn't loaded. Otherwise it is the incoming, original and
+        local versions it merges, for resources that changed upstream.
         """
         codes = []
         for resource_type, incoming in incoming_resources.items():
             if not resource_type.formats_with_ruff:
                 continue
             originals = original_resources.get(resource_type) or {}
+            saved_directly = force or (
+                self._not_loaded_resources is not None
+                and resource_type in self._not_loaded_resources
+            )
             for resource_id, incoming_resource in incoming.items():
-                codes.append(
-                    incoming_resource.to_pretty(
-                        resource_name=incoming_resource.name,
-                        resource_mappings=incoming_resource_mappings,
-                        library=self.library,
-                    )
+                incoming_code = incoming_resource.to_pretty(
+                    resource_name=incoming_resource.name,
+                    resource_mappings=incoming_resource_mappings,
+                    library=self.library,
                 )
-                if force:
+                if saved_directly:
+                    codes.append(incoming_code)
                     continue
                 original_resource = originals.get(resource_id)
+                original_code = ""
                 if original_resource is not None:
-                    codes.append(
-                        original_resource.to_pretty(
-                            resource_name=original_resource.name,
-                            resource_mappings=original_resource_mappings,
-                            library=self.library,
-                        )
+                    original_code = original_resource.to_pretty(
+                        resource_name=original_resource.name,
+                        resource_mappings=original_resource_mappings,
+                        library=self.library,
                     )
+                if (
+                    original_resource is not None
+                    and original_code == incoming_code
+                    and original_resource.get_path(self.root_path)
+                    == incoming_resource.get_path(self.root_path)
+                ):
+                    continue  # Unchanged upstream and in the same file, so the merge skips it
+                codes.append(incoming_code)
+                if original_code:
+                    codes.append(original_code)
                 try:
                     local_resource, _ = self._read_pulled_resource_locally(
                         incoming_resource, original_resource, incoming_resource_mappings
@@ -2810,7 +2891,9 @@ class AgentStudioProject:
         return new_files, modified_files, deleted_files
 
     def discover_local_resources(
-        self, conflict_files: Optional[list[str]] = None
+        self,
+        conflict_files: Optional[list[str]] = None,
+        skip: Collection[type[Resource]] = (),
     ) -> DiscoveredResourcePaths:
         """Return a dict of all discovered resources locally
         Using the resource name as the key
@@ -2819,6 +2902,7 @@ class AgentStudioProject:
             conflict_files (Optional[list[str]]): If provided, files whose discovery hits a
                 merge conflict are appended here and that resource type is skipped instead of
                 raising. If None, a MergeConflictError propagates.
+            skip (Collection[type[Resource]]): Resource types not to discover.
 
         Returns:
             DiscoveredResourcePaths: A dictionary mapping resource types to
@@ -2826,6 +2910,8 @@ class AgentStudioProject:
         """
         discovered_resources: DiscoveredResourcePaths = {}
         for resource_class in RESOURCE_NAME_TO_CLASS.values():
+            if resource_class in skip:
+                continue
             try:
                 discovered = resource_class.discover_resources(self.root_path)
             except resource_utils.MergeConflictError as e:
