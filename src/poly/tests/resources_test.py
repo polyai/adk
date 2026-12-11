@@ -15,6 +15,7 @@ import threading
 import typing
 import unittest
 from typing import Optional
+from unittest.mock import patch
 
 import yaml
 from google.protobuf.json_format import MessageToDict
@@ -122,6 +123,7 @@ from poly.resources.phrase_filter import PhraseFilter
 from poly.resources.pronunciation import Pronunciation
 from poly.resources.resource import (
     MultiResourceYamlResource,
+    Resource,
     ResourceMapping,
     _parse_multi_resource_path,
     load_resources_from_projection,
@@ -14152,6 +14154,62 @@ class TestCaseApiMocksTests(unittest.TestCase):
         self.assertIn("api_mocks.crm.get_customer[0]", message)
         self.assertIn("respond.headers", message)
         self.assertIn("must be a mapping", message)
+
+
+class SaveToFileTests(unittest.TestCase):
+    """Tests for Resource.save_to_file."""
+
+    def setUp(self):
+        tmp_dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp_dir)
+        self.path = os.path.join(tmp_dir, "topics", "a.yaml")
+
+    def _set_old_mtime(self):
+        os.utime(self.path, ns=(1_000_000_000, 1_000_000_000))
+
+    def test_writes_a_new_file(self):
+        Resource.save_to_file("name: a\n", self.path)
+
+        with open(self.path, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "name: a\n")
+
+    def test_leaves_a_file_holding_the_same_content_untouched(self):
+        Resource.save_to_file("name: a\ncontent: é\n", self.path)
+        self._set_old_mtime()
+
+        Resource.save_to_file("name: a\ncontent: é\n", self.path)
+
+        self.assertEqual(os.stat(self.path).st_mtime_ns, 1_000_000_000)
+
+    def test_compares_with_the_line_endings_a_write_would_use(self):
+        os.makedirs(os.path.dirname(self.path))
+        with open(self.path, "wb") as f:
+            f.write("name: a\n".replace("\n", os.linesep).encode("utf-8"))
+        self._set_old_mtime()
+
+        Resource.save_to_file("name: a\n", self.path)
+
+        self.assertEqual(os.stat(self.path).st_mtime_ns, 1_000_000_000)
+
+    def test_rewrites_a_file_whose_content_differs(self):
+        Resource.save_to_file("name: a\n", self.path)
+        self._set_old_mtime()
+
+        Resource.save_to_file("name: b\n", self.path)
+
+        with open(self.path, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "name: b\n")
+        self.assertNotEqual(os.stat(self.path).st_mtime_ns, 1_000_000_000)
+
+    def test_rewrites_a_file_of_another_size_without_reading_it(self):
+        Resource.save_to_file("name: a\n", self.path)
+
+        with patch("builtins.open", wraps=open) as opened:
+            Resource.save_to_file("name: longer\n", self.path)
+
+        self.assertEqual([call.args[1] for call in opened.call_args_list], ["w"])
+        with open(self.path, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "name: longer\n")
 
 
 class ParseMultiResourcePathTests(unittest.TestCase):

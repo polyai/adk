@@ -167,6 +167,39 @@ class InitProjectOnSaveTest(unittest.TestCase):
         self.assertIsNotNone(project)
 
 
+class DeleteNewResourcesTest(unittest.TestCase):
+    """Tests for _delete_new_resources, which a forced pull runs after writing every file."""
+
+    def test_nothing_is_matched_when_every_local_file_is_known(self):
+        project = AgentStudioProject.from_dict(PROJECT_DATA, _copy_test_project(self))
+
+        with patch.object(project, "find_new_kept_deleted") as find_new_kept_deleted:
+            project._delete_new_resources()
+
+        find_new_kept_deleted.assert_not_called()
+
+    def test_a_local_file_the_remote_lacks_is_deleted(self):
+        root = _copy_test_project(self)
+        leftover = os.path.join(root, "topics", "local_only.yaml")
+        with open(leftover, "w", encoding="utf-8") as f:
+            f.write("name: Local only\ncontent: hi\n")
+        project = AgentStudioProject.from_dict(PROJECT_DATA, root)
+
+        project._delete_new_resources()
+
+        self.assertFalse(os.path.exists(leftover))
+        self.assertTrue(os.path.exists(os.path.join(root, "topics", "topic_1.yaml")))
+
+    def test_variables_are_not_discovered(self):
+        """Variables have no files to delete, and finding them reads every function."""
+        project = AgentStudioProject.from_dict(PROJECT_DATA, _copy_test_project(self))
+
+        with patch.object(Variable, "discover_resources") as discover_variables:
+            project._delete_new_resources()
+
+        discover_variables.assert_not_called()
+
+
 class SortPathsForReverseDeletionTest(unittest.TestCase):
     """Tests for _sort_paths_for_reverse_deletion (Pronunciation vs lexicographic order)."""
 
@@ -3616,6 +3649,92 @@ class PullProjectTest(unittest.TestCase):
         self.assertIn("values = [1, 2, 3]", "\n".join(saved_together.values()))
         self.assertEqual(runs_together, 2)
         self.assertGreater(runs_one_at_a_time, 2)
+
+    def test_pull_project_format_skips_functions_unchanged_upstream(self):
+        """A formatted pull doesn't run ruff on, or write, functions that didn't change."""
+        project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+        incoming_resources = deepcopy(project.resources)
+        topic = next(iter(incoming_resources[Topic].values()))
+        topic.content += " Edited remotely."
+        self.mock_api_handler.pull_resources.return_value = (incoming_resources, [], {})
+
+        with (
+            patch.object(resource_utils, "_preformatted", (None, {})),
+            patch.object(resource_utils.subprocess, "run", wraps=subprocess.run) as run,
+        ):
+            files_with_conflicts, _ = project.pull_project(force=False, format=True)
+
+        self.assertEqual(files_with_conflicts, [])
+        self.assertEqual(run.call_count, 0)
+        saved_paths = [call.args[1] for call in self.mock_save_to_file.call_args_list]
+        self.assertFalse([path for path in saved_paths if path.endswith(".py")], saved_paths)
+        self.assertIn(topic.get_path(TEST_DIR), saved_paths)
+
+    def test_pull_project_reads_only_files_changed_upstream(self):
+        """A pull reads the local copy only of resources that changed upstream."""
+        project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+        incoming_resources = deepcopy(project.resources)
+        function = incoming_resources[Function]["FUNCTION-test_function"]
+        function.code += "\nvalues = [1, 2, 3]\n"
+        self.mock_api_handler.pull_resources.return_value = (incoming_resources, [], {})
+
+        with patch.object(
+            AgentStudioProject,
+            "_read_pulled_resource_locally",
+            autospec=True,
+            side_effect=AgentStudioProject._read_pulled_resource_locally,
+        ) as read_locally:
+            files_with_conflicts, _ = project.pull_project(force=False)
+
+        self.assertEqual(files_with_conflicts, [])
+        read = [call.args[1].resource_id for call in read_locally.call_args_list]
+        self.assertEqual(read, ["FUNCTION-test_function"])
+
+    def _topic_renders_during_pull(self, incoming_resources: dict) -> int:
+        project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+        self.mock_api_handler.pull_resources.return_value = (incoming_resources, [], {})
+        with patch.object(
+            Topic, "to_pretty", autospec=True, side_effect=Topic.to_pretty
+        ) as to_pretty:
+            files_with_conflicts, _ = project.pull_project(force=False)
+        self.assertEqual(files_with_conflicts, [])
+        return to_pretty.call_count
+
+    def test_pull_project_skips_resource_types_unchanged_upstream(self):
+        """Only the types that changed upstream are rendered and merged."""
+        incoming_resources = deepcopy(AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR).resources)
+        incoming_resources[Function]["FUNCTION-test_function"].code += "\nvalues = [1, 2, 3]\n"
+
+        self.assertEqual(self._topic_renders_during_pull(incoming_resources), 0)
+
+    def test_pull_project_renders_every_type_when_a_resource_is_renamed(self):
+        """A rename can change how other types render, so every type is merged."""
+        incoming_resources = deepcopy(AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR).resources)
+        function = incoming_resources[Function]["FUNCTION-test_function"]
+        incoming_resources[Function]["FUNCTION-test_function"] = dataclasses.replace(
+            function, name="renamed_function"
+        )
+
+        self.assertGreater(self._topic_renders_during_pull(incoming_resources), 0)
+
+    def test_pull_project_writes_a_new_resource_whose_file_is_empty(self):
+        """A resource new upstream is written even when its file has no content."""
+        root = _copy_test_project(self)
+        project = AgentStudioProject.from_dict(PROJECT_DATA, root)
+        incoming_resources = deepcopy(project.resources)
+        rules = next(iter(incoming_resources[SettingsRules].values()))
+        incoming_resources[SettingsRules] = {
+            rules.resource_id: dataclasses.replace(rules, behaviour="")
+        }
+        del project.resources[SettingsRules]
+        os.unlink(rules.get_path(root))  # setUp mocks os.remove
+        self.mock_api_handler.pull_resources.return_value = (incoming_resources, [], {})
+
+        files_with_conflicts, _ = project.pull_project(force=False)
+
+        self.assertEqual(files_with_conflicts, [])
+        saved = [call.kwargs["resource_name"] for call in self.mock_resource_save.call_args_list]
+        self.assertEqual(saved, [rules.name])
 
     def test_pull_project_added_locally_and_remote_different(self):
         """Test pulling when a resource was added locally and exists remotely"""
