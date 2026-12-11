@@ -587,8 +587,9 @@ class AgentStudioProject:
 
         # Load library
         region = config_dict.get("region", "")
+        account_id = config_dict.get("account_id", None)
         try:
-            library = Library.load_library_from_file(region=region)
+            library = Library.load_library_from_file(region=region, account_id=account_id)
         except ValueError as e:
             logger.error(f"Error loading library for region '{region}': {e}")
             library = None
@@ -597,7 +598,7 @@ class AgentStudioProject:
 
         return cls(
             region=region,
-            account_id=config_dict.get("account_id", ""),
+            account_id=account_id,
             project_id=config_dict.get("project_id", ""),
             resources=resources,
             root_path=root_path,
@@ -652,8 +653,9 @@ class AgentStudioProject:
 
         # Load library
         region = data.get("region", "")
+        account_id = data.get("account_id", None)
         try:
-            library = Library.load_library_from_file(region=region)
+            library = Library.load_library_from_file(region=region, account_id=account_id)
         except ValueError as e:
             logger.error(f"Error loading library for region '{region}': {e}")
             library = None
@@ -662,7 +664,7 @@ class AgentStudioProject:
 
         return cls(
             region=data.get("region", ""),
-            account_id=data.get("account_id", ""),
+            account_id=account_id,
             project_id=data.get("project_id", ""),
             resources=resources,
             root_path=root_path,
@@ -6469,7 +6471,9 @@ class AgentStudioProject:
         """
         if not self.library or force_refresh or self.library.is_stale:
             try:
-                library = Library.load_library_from_api(self.region, self.api_handler)
+                library = Library.load_library_from_api(
+                    self.region, self.account_id, self.api_handler
+                )
                 self.library = library
             except Exception as e:
                 if not force_refresh:
