@@ -16,21 +16,23 @@ New to PolyAI? Sign up at [studio.poly.ai](https://studio.poly.ai) and start fre
 
 ## Installation
 
-Via [UV](https://docs.astral.sh/uv/):
+Install with [uv](https://docs.astral.sh/uv/), which fetches Python 3.14 if you don't have it:
+
 ```bash
 uv tool install polyai-adk
 ```
 
-Via Pip:
+Or with pip:
+
 ```bash
-pip install polyai-adk
+pip install polyai-adk   # needs Python 3.14 or newer
 ```
 
 Voice calling (`poly call`) needs extra audio and WebRTC dependencies, which are left out of the default install to keep it small for CI. Install them with the `call` extra:
 
 ```bash
-pip install "polyai-adk[call]"
 uv tool install "polyai-adk[call]"
+pip install "polyai-adk[call]"   # needs Python 3.14 or newer
 ```
 
 Then set up your account, API key, AI skills, and a project:
@@ -60,10 +62,10 @@ poly docs       # Output reference documentation
 
 ## Usage
 
-Install the ADK from PyPI:
+Install the ADK with uv:
 
 ```bash
-pip install polyai-adk
+uv tool install polyai-adk
 ```
 
 Once installed, the `poly` CLI command becomes available.
@@ -101,7 +103,7 @@ Run `poly --help` to see all available commands and options. Each command also s
 
 ### `poly init`
 
-Initialize a new Agent Studio project locally. Runs interactively by default, prompting for region, account, and project. You can also pass these directly:
+Initialize a new Dialog Studio project locally. Runs interactively by default, prompting for region, account, and project. You can also pass these directly:
 
 ```bash
 poly init
@@ -112,7 +114,7 @@ poly init --format   # format resources after init
 
 ### `poly pull`
 
-Pull the latest project configuration from Agent Studio:
+Pull the latest project configuration from Dialog Studio:
 
 ```bash
 poly pull
@@ -122,7 +124,7 @@ poly pull --format    # format resources after pulling
 
 ### `poly push`
 
-Push local changes to Agent Studio:
+Push local changes to Dialog Studio:
 
 ```bash
 poly push
@@ -226,7 +228,7 @@ poly review delete                                        # delete all review gi
 List deployment history for the project:
 
 ```bash
-poly deployments                          # last 10 sandbox deployments
+poly deployments                          # last 10 live deployments
 poly deployments --env live               # live environment
 poly deployments --limit 20 --offset 10   # pagination
 poly deployments --hash abc1234           # start from a specific version

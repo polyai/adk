@@ -2389,6 +2389,29 @@ class ComputeDiffTest(unittest.TestCase):
 
         self.proj.get_deployments.assert_called_once_with(client_env="live")
 
+    def test_only_after_staging_queries_pre_release(self):
+        """after='staging' reads the pre-release deployments and resolves its active hash."""
+        versions = [
+            {"version_hash": "abc123456xyz"},
+            {"version_hash": "def789012xyz"},
+        ]
+        self.proj.get_deployments.return_value = (versions, {"pre-release": "abc123456xyz"})
+
+        compute_diff(TEST_DIR, after="staging")
+
+        self.proj.get_deployments.assert_called_once_with(client_env="pre-release")
+        self.proj.diff_remote_named_versions.assert_called_once_with(
+            before_name="def789012", after_name="abc123456xyz"
+        )
+
+    def test_before_and_after_map_staging_and_keep_branch_names(self):
+        """--before staging becomes pre-release; branch names keep their case."""
+        compute_diff(TEST_DIR, before="Staging", after="My-Feature")
+
+        self.proj.diff_remote_named_versions.assert_called_once_with(
+            before_name="pre-release", after_name="My-Feature"
+        )
+
 
 class RevertTest(unittest.TestCase):
     """Tests for the revert CLI method."""
@@ -4254,7 +4277,7 @@ class DuplicateProjectDeploymentModeTest(unittest.TestCase):
         warning_message = mock_warning.call_args[0][0]
         self.assertIn(self.DUPLICATE_ID, warning_message)
         self.assertIn("Forbidden", warning_message)
-        self.assertIn("Agent Studio", warning_message)
+        self.assertIn("Dialog Studio", warning_message)
 
     @patch("poly.output.console.warning")
     def test_successful_copy_prints_no_warning(self, mock_warning):
@@ -5599,6 +5622,81 @@ class GroupedHelpOutputTest(unittest.TestCase):
         self.assertIn("forgotten", help_text)
 
 
+class EnvironmentNamesTest(unittest.TestCase):
+    """Environment flags advertise staging and draft, and keep the platform names working."""
+
+    def setUp(self):
+        cli = AgentStudioCLI()
+        cli.register_commands()
+        self.parser = cli._create_parser()
+
+    def _parse(self, argv: str) -> Namespace:
+        return self.parser.parse_args(shlex.split(argv))
+
+    def _help(self, *path: str) -> str:
+        parser = self.parser
+        for name in path:
+            action = [a for a in parser._actions if isinstance(a, _SubParsersAction)][0]
+            parser = action.choices[name]
+        return _format_help_at_fixed_width(parser)
+
+    def test_staging_resolves_to_pre_release(self):
+        cases = {
+            "deployments list --env staging": ("env", "pre-release"),
+            "deployments show abc123 --env staging": ("env", "pre-release"),
+            "chat -e staging": ("environment", "pre-release"),
+            "branch create hotfix --env staging": ("environment", "pre-release"),
+            "rtc push --env staging": ("env", "pre-release"),
+            "push --include-rtc --rtc-env staging": ("rtc_env", "pre-release"),
+            "conversations search --env staging": ("env", ["pre-release"]),
+        }
+        for argv, (dest, expected) in cases.items():
+            with self.subTest(argv=argv):
+                self.assertEqual(getattr(self._parse(argv), dest), expected)
+
+    def test_draft_resolves_to_sandbox_for_rtc(self):
+        self.assertEqual(self._parse("rtc pull --env draft").env, "sandbox")
+        self.assertEqual(self._parse("rtc edit --env DRAFT").env, "sandbox")
+        self.assertEqual(self._parse("push --include-rtc --rtc-env draft").rtc_env, "sandbox")
+
+    def test_platform_names_still_parse(self):
+        self.assertEqual(self._parse("deployments list --env sandbox").env, "sandbox")
+        self.assertEqual(self._parse("chat -e pre-release").environment, "pre-release")
+        self.assertEqual(self._parse("rtc push --env sandbox").env, "sandbox")
+
+    def test_draft_is_rtc_only(self):
+        with patch("sys.stderr", new_callable=StringIO), self.assertRaises(SystemExit):
+            self._parse("deployments list --env draft")
+
+    def test_help_advertises_new_names_only(self):
+        cases = {
+            ("deployments", "list"): "{staging,live}",
+            ("chat",): "{branch,staging,live}",
+            ("rtc", "push"): "{draft,staging,live}",
+            ("rtc", "pull"): "{draft,staging,live,all}",
+        }
+        for path, choices in cases.items():
+            with self.subTest(command=" ".join(path)):
+                help_text = self._help(*path)
+                self.assertIn(choices, help_text)
+                self.assertNotIn("sandbox", help_text)
+                self.assertNotIn("pre-release", help_text)
+
+    def test_promote_is_hidden_but_still_parses(self):
+        self.assertNotIn("promote", self._help("deployments"))
+        args = self._parse("deployments promote --from abc123 --to staging")
+        self.assertEqual(args.deployments_subcommand, "promote")
+        self.assertEqual(args.to_env, "pre-release")
+
+    def test_rtc_output_uses_advertised_names(self):
+        from poly.cli_commands.shared import env_label, rtc_env_label
+
+        self.assertEqual(rtc_env_label("sandbox"), "draft")
+        self.assertEqual(rtc_env_label("pre-release"), "staging")
+        self.assertEqual(env_label("pre-release"), "staging")
+        self.assertEqual(env_label("live"), "live")
+
+
 class GroupedBranchHelpOutputTest(unittest.TestCase):
     """Tests for the grouped section headers in `poly branch --help`."""
 
@@ -6025,7 +6123,9 @@ class RefuseIfNotUpgradableTest(unittest.TestCase):
 
     def setUp(self):
         """Simulate a pip install on Windows, with the call extra installed."""
-        self.method = self._patch("poly.cli_commands.update.detect_install_method", return_value="pip")
+        self.method = self._patch(
+            "poly.cli_commands.update.detect_install_method", return_value="pip"
+        )
         self._patch_update("_package_spec", return_value="polyai-adk[call]")
         self._patch("sys.platform", new="win32")
         self._patch("sys.executable", new=self.WINDOWS_PYTHON)
@@ -7539,7 +7639,7 @@ class CampaignCommandTest(unittest.TestCase):
             412,
             "CAMPAIGNS_KEY_MISSING",
             f"[command 1: outboundCampaignResume ({self.CAMPAIGN_ID})] This project isn’t set "
-            "up to run campaigns yet. Publish or resume a campaign once in Agent Studio, then "
+            "up to run campaigns yet. Publish or resume a campaign once in Dialog Studio, then "
             "try again",
         )
 
@@ -7548,7 +7648,7 @@ class CampaignCommandTest(unittest.TestCase):
 
         error = self._output()["error"]
         self.assertIn(f"Could not resume campaign '{self.CAMPAIGN}'", error)
-        self.assertEqual(error.count("in Agent Studio"), 1)
+        self.assertEqual(error.count("in Dialog Studio"), 1)
         self.assertEqual(error.count("set up to run campaigns"), 1)
         self.assertNotIn(self.CAMPAIGN_ID, error)
 
@@ -7624,7 +7724,7 @@ class CampaignCommandTest(unittest.TestCase):
         campaigns[namesake.resource_id] = namesake
 
     def test_campaigns_sharing_a_name_in_agent_studio_are_listed_by_folder(self):
-        """A name two campaigns share in Agent Studio is refused with the folders to use."""
+        """A name two campaigns share in Dialog Studio is refused with the folders to use."""
         self._add_namesake()
 
         with self.assertRaises(SystemExit):
@@ -8620,7 +8720,9 @@ class LibraryCommandTest(unittest.TestCase):
 
     def test_llm_json_lists_polyai_models_first_then_by_name(self):
         """Models flagged polyaiModel come first, and each group is sorted by name."""
-        names = [m["name"] for m in self._json_output(LibraryCommand.list_llm_models, None)["llm_models"]]
+        names = [
+            m["name"] for m in self._json_output(LibraryCommand.list_llm_models, None)["llm_models"]
+        ]
 
         self.assertEqual(
             names,
@@ -8629,7 +8731,9 @@ class LibraryCommandTest(unittest.TestCase):
 
     def test_asr_json_lists_polyai_models_first_then_by_name(self):
         """ASR models from a PolyAI provider or with a poly- model come first, by name."""
-        names = [m["name"] for m in self._json_output(LibraryCommand.list_asr_models, None)["asr_models"]]
+        names = [
+            m["name"] for m in self._json_output(LibraryCommand.list_asr_models, None)["asr_models"]
+        ]
 
         self.assertEqual(
             names,
@@ -8751,7 +8855,7 @@ class LibraryCommandTest(unittest.TestCase):
         self.assertNotIn("PolyAI", rows[-1])
 
     def test_asr_table_tags_polyai_models(self):
-        """The table tags ASR models that Agent Studio counts as PolyAI's."""
+        """The table tags ASR models that Dialog Studio counts as PolyAI's."""
         with console.capture() as capture:
             LibraryCommand.list_asr_models(TEST_DIR, None)
         output = capture.get()

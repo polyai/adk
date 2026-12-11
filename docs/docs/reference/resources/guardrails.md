@@ -40,9 +40,6 @@ agent_settings/
 
 ## Platform guardrails
 
-!!! note "Fixed catalog — enable or disable only"
-    The catalog of platform guardrails is fixed by the platform. You can enable or disable each one, but you cannot create a new platform guardrail or delete an existing one via the ADK.
-
 ### The catalog
 
 | Name | Description |
@@ -107,6 +104,7 @@ Validation rejects a `guardrails.yaml` that doesn't satisfy these rules:
 - Every platform guardrail in the fixed catalog must be present in the file — none can be missing, though any can be `enabled: false`.
 - Every platform and custom guardrail's `enabled` must be a boolean (`true`/`false`, unquoted).
 - A custom guardrail's `name`, `prompt`, and `action` are all required.
+- A project has at most 20 custom guardrails.
 - Any `{{prefix:name}}` reference in a custom guardrail's `action` must use one of the supported prefixes above, and must resolve to a resource that actually exists.
 
 ## Best practices
@@ -129,7 +127,7 @@ Validation rejects a `guardrails.yaml` that doesn't satisfy these rules:
 
     ---
 
-    Personality, role, and rules — the other resources that shape agent behavior.
+    Persona and rules — the other resources that shape agent behavior.
     [Open agent settings](./agent_settings.md)
 
 -   **Functions**

@@ -2,6 +2,31 @@
 
 <!-- version list -->
 
+## v0.99.2 (2026-12-10)
+
+### Bug Fixes
+
+- Correct the docs, skills and poly docs after a docs review
+  ([#481](https://github.com/polyai/adk/pull/481),
+  [`f572dee`](https://github.com/polyai/adk/commit/f572dee7440d7c26daf8c1110092916000b4a08e))
+
+- Name environments staging and draft in the CLI ([#477](https://github.com/polyai/adk/pull/477),
+  [`8cd2f62`](https://github.com/polyai/adk/commit/8cd2f62d30ff61aca495e506f8a5111491656050))
+
+- Say Dialog Studio instead of Agent Studio in CLI output
+  ([#478](https://github.com/polyai/adk/pull/478),
+  [`b1a2358`](https://github.com/polyai/adk/commit/b1a2358da90d4948b0791df2dca9c8f594fab1f8))
+
+- Update skills and poly docs for simplified deployments
+  ([#479](https://github.com/polyai/adk/pull/479),
+  [`8c9e430`](https://github.com/polyai/adk/commit/8c9e4309961c34e693d40fa6755e15e1844fe30e))
+
+### Documentation
+
+- Rewrite the docs site for simplified deployments ([#480](https://github.com/polyai/adk/pull/480),
+  [`c3c2f4b`](https://github.com/polyai/adk/commit/c3c2f4b4e9be5370a3e33a32b2ddc9fa26d3a0b5))
+
+
 ## v0.99.1 (2026-12-10)
 
 ### Bug Fixes

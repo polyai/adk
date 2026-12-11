@@ -26,16 +26,16 @@ Each API integration has:
 
 Each integration supports separate configuration for:
 
-- **sandbox** (draft)
-- **pre_release**
-- **live**
+- **sandbox**: what your branches call when you chat with or test them
+- **pre-release**: staging
+- **live**: what callers reach
 
 Per environment you set:
 
 - **base_url**: Base URL for that environment (e.g. `https://website.com`).
 - **auth_type**: Authentication type (`none`, `basic`, `apiKey`, `oauth2`, `oauth2_client_credentials` or `jwt_client_assertion`).
 
-This lets you test against staging in sandbox and promote without changing code.
+This lets a branch call a test API while live calls production, without changing code.
 
 ## Operations
 
@@ -51,9 +51,9 @@ Each operation is one HTTP endpoint. You define:
 - **response_schemas**: Optional mapping from a response key to a JSON Schema for that response body. Keys are a status code (`'200'`), a status class (`'4XX'`) or `default`. An unquoted `200:` is read as the text `'200'`, and `poly pull` writes status keys quoted.
 - **schema_source**: Where the schemas came from: `observed`, `openapi` or `default`. Hand-written schemas are `manual`, the default, which the file never spells out: a schema without the key is pushed as `manual`, and `poly pull` omits the key for one. The label is pushed as the file has it, so after editing a schema by hand, delete `schema_source` to mark it `manual`.
 
-The optional fields are omitted from the file when empty, and removing one from the file clears it in Agent Studio on the next push.
+The optional fields are omitted from the file when empty, and removing one from the file clears it in Dialog Studio on the next push.
 
-Schemas are nested YAML, not JSON strings, so quote values YAML would otherwise type for you (`type: "null"`, a `pattern` or `const` that looks like a date or number). Each schema must pass the JSON Schema 2020-12 meta-schema, nest objects and arrays at most 64 levels deep and stay under 64 KB as compact JSON. A `pattern` is a JavaScript regular expression, which Agent Studio checks on push.
+Schemas are nested YAML, not JSON strings, so quote values YAML would otherwise type for you (`type: "null"`, a `pattern` or `const` that looks like a date or number). Each schema must pass the JSON Schema 2020-12 meta-schema, nest objects and arrays at most 64 levels deep and stay under 64 KB as compact JSON. A `pattern` is a JavaScript regular expression, which Dialog Studio checks on push.
 
 ## MCP integrations
 
@@ -97,7 +97,7 @@ api_integrations:
 
 ```python
 result = conv.connectors.weather.get_forecast(city="Paris")
-return {"content": result.text}
+return result.text
 ```
 
 An MCP integration is for functions and flows to call a server's tools. A server in `config/mcp.yaml` ([MCP servers](mcp.md)) instead gives its tools to the agent's model, which chooses when to call them during a conversation. Use an MCP integration when your code should call the tools, and `config/mcp.yaml` when the model should.
@@ -107,7 +107,7 @@ An MCP integration is for functions and flows to call a server's tools. A server
 - **In functions and flows**: Call an operation with `conv.api.<api_name>.<operation_name>(...)`. Path variables can be positional or keyword arguments.
 - **Return value**: Calls return a `requests.Response`-like object — use `response.status_code`, `response.text`, `response.json()` as usual.
 - **Query, body, headers**: Operations accept keyword arguments for `params`, `json`, `headers`, etc., similar to a standard HTTP client.
-- **Authentication**: Configured at the API level per environment; credentials are managed by Agent Studio and are not stored in the YAML or embedded in flows and functions.
+- **Authentication**: Configured at the API level per environment; credentials are managed by Dialog Studio and are not stored in the YAML or embedded in flows and functions.
 
 ## Example
 
@@ -161,13 +161,13 @@ In a function you might call:
 ```python
 response = conv.api.salesforce.get_contact("123")
 data = response.json()
-return {"content": f"Status: {data.get('status', 'unknown')}."}
+return f"Status: {data.get('status', 'unknown')}."
 ```
 
 ```python
 response = conv.api.salesforce.update_contact(
-    params={"id": "123"},
-    json={"phone_number": "456"}
+    contact_id="123",
+    json={"phone_number": "456"},
 )
 ```
 

@@ -1,4 +1,4 @@
-"""Handling and managing an Agent Studio Function
+"""Handling and managing a Dialog Studio Function
 
 Copyright PolyAI Limited
 """
@@ -230,7 +230,7 @@ class LatencyControl(SubResource):
 @register_resource("functions")
 @dataclass
 class Function(Resource):
-    """Dataclass representing an Agent Studio function"""
+    """Dataclass representing a Dialog Studio function"""
 
     description: str
     code: str

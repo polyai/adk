@@ -5,7 +5,7 @@ description: Documentation for the PolyAI Agent Development Kit.
 
 ![PolyAI ADK](assets/poly-ai-adk.png)
 
-Build and edit Dialog Studio projects locally with the **PolyAI ADK**, then push them back to Dialog Studio to review and deploy.
+Build and edit Dialog Studio projects locally with the **PolyAI ADK**, push your changes to a branch in Dialog Studio to try them, and merge the branch to deploy it.
 
 The ADK gives you a local, Git-like workflow for Dialog Studio projects: pull, edit with standard tooling, validate, and push.
 
@@ -34,12 +34,9 @@ Run [`poly setup`](reference/cli/setup.md) to sign in to (or sign up for) a Poly
 poly setup
 ```
 
-When asked for a region, choose `studio` if you have a self-serve account, or `us`, `eu` or `uk` if you are an enterprise user. Each step is skipped if it is already done, so `poly setup` is safe to re-run.
+When asked for a region, choose `studio` if you have a self-serve account, or `us`, `eu` or `uk` if you are an enterprise user. Signing in can create a self-serve account; enterprise accounts are provisioned by PolyAI, so contact them if you need one. Each step is skipped if it is already done, so `poly setup` is safe to re-run.
 
 To sign in without the other steps, run [`poly login`](reference/cli/login.md). You can also export your API key manually and set it as an environment variable. See [Getting started](get-started/get-started.md#manual-api-key-export).
-
-!!! warning "Creating an account"
-    It is only possible to create self-serve accounts. If you require an account and are a PolyAI enterprise customer, please get in touch with your PolyAI contact.
 
 ## Start building
 
@@ -50,12 +47,15 @@ Open your project:
 cd <account_id>/<project_id>
 ```
 
-Begin making changes and use the CLI to sync changes back to Dialog Studio
+Create a branch, make your changes, and use the CLI to push them to that branch in Dialog Studio:
 ```bash
-poly diff # See changes made
-poly push # Push changes back to Dialog Studio
-poly chat # Test changes by chatting against your agent
+poly branch create <name> # Work on a branch, not main
+poly diff                 # See changes made
+poly push                 # Push changes to your branch
+poly chat                 # Test changes by chatting with your agent
 ```
+
+When the branch works, `poly branch merge '<message>'` merges it into `main`, which deploys it to live.
 
 See [Getting started](get-started/get-started.md) for the full walkthrough.
 

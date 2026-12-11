@@ -442,7 +442,7 @@ class SourcererSDK:
             - If successful:
                 - sequence: The new sequence number after the sync (as string)
                 - snapshotKey: Key of the snapshot the sync produced
-            - If conflicts detected (Agent Studio answers 200, not 400 as for a merge):
+            - If conflicts detected (Dialog Studio answers 200, not 400 as for a merge):
                 - outcome: "conflicts"
                 - conflicts: List of conflict objects, each containing:
                     - path: Path to the conflicted field

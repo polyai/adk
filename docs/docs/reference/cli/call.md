@@ -19,7 +19,7 @@ poly call --no-echo-cancellation
 `poly call` needs the audio and WebRTC dependencies from the `call` extra, which the default install leaves out:
 
 ~~~bash
-uv tool install "polyai-adk[call]"   # or: pip install "polyai-adk[call]"
+uv tool install "polyai-adk[call]"
 ~~~
 
 Without them, `poly call` exits before connecting and prints the install command for how the ADK was installed.
@@ -46,10 +46,7 @@ On a laptop **speaker**, the agent's own speech can be picked up by your microph
 poly call --no-echo-cancellation
 ~~~
 
-If the echo-cancellation library can't be loaded, the call continues without it and prints a warning rather than failing.
-
-!!! tip "Headphones are the zero-echo fallback"
-    Software echo cancellation is strong but not perfect under heavy mic/speaker drift. Headphones remove the echo path entirely — use them if you still hear the agent interrupting itself.
+If the echo-cancellation library can't be loaded, the call continues without it and prints a warning rather than failing. If you still hear the agent interrupting itself, use headphones, which remove the echo entirely.
 
 #### `poly call` flags summary
 

@@ -22,20 +22,16 @@ Commands are listed under section headers so related ones stay together:
 
 | Section | Commands |
 |---|---|
-| Getting started | `init`, `setup`, `login`, `apikey`, `studio`, `project` |
+| Getting started | `init`, `setup`, `login`, `apikey`, `studio`, `project`, `update` |
 | Project sync | `pull`, `push`, `status`, `revert`, `format`, `validate`, `diff`, `review`, `branch`, `test`, `rtc`, `chat`, `call` |
-| Builder API | `deployments`, `metrics`, `conversations`, `audio-cache`, `functions`, `campaign`, `library` |
-| Other | `template`, `docs`, `telemetry`, `completion` |
+| Builder API | `deployments`, `metrics`, `conversations`, `transcripts`, `audio-cache`, `functions`, `campaign`, `secrets`, `library` |
+| Other | `template`, `fetch`, `docs`, `telemetry`, `completion` |
 
 Each command also supports its own help output. For example:
 
 ~~~bash
 poly push --help
 ~~~
-
-!!! tip "Use help output as the source of truth"
-
-    The installed CLI is the fastest way to confirm the commands and flags available in your local environment.
 
 ## Commands
 
@@ -51,12 +47,14 @@ poly push --help
 | [`poly template`](./cli/template.md) | Browse and load example project templates |
 | [`poly completion`](./cli/completion.md) | Output a shell completion script |
 | [`poly telemetry`](./cli/telemetry.md) | Show or change whether the CLI sends usage data |
+| `poly update` | Update the CLI and its AI agent skills to the latest version |
 
 ### Editing and syncing
 
 | Command | Purpose |
 |---|---|
 | [`poly pull`](./cli/pull.md) | Pull remote configuration into the local project |
+| `poly fetch` | Fetch the latest project state from Dialog Studio without changing local files |
 | [`poly push`](./cli/push.md) | Push local changes to Dialog Studio |
 | [`poly status`](./cli/status.md) | List changed files |
 | [`poly diff`](./cli/diff.md) | Show local changes in detail |
@@ -79,6 +77,7 @@ poly push --help
 | [`poly call`](./cli/call.md) | Voice-call the agent using your microphone and speaker |
 | [`poly test`](./cli/test.md) | Run and inspect simulated conversation tests |
 | [`poly conversations`](./cli/conversations.md) | List and inspect real conversations |
+| [`poly transcripts`](./cli/transcripts.md) | Search transcripts for a phrase, or read one conversation's transcript |
 | [`poly metrics`](./cli/metrics.md) | Define and manage the project's custom metrics |
 | [`poly docs`](./cli/docs.md) | Output resource documentation |
 
@@ -86,11 +85,12 @@ poly push --help
 
 | Command | Purpose |
 |---|---|
-| [`poly deployments`](./cli/deployments.md) | List, promote, and roll back deployments |
+| [`poly deployments`](./cli/deployments.md) | List, inspect, and roll back deployments |
 | [`poly rtc`](./cli/rtc.md) | Manage per-environment Real-Time Configuration |
 | [`poly audio-cache`](./cli/audio-cache.md) | Inspect and replace cached TTS audio |
 | [`poly functions`](./cli/functions.md) | Run and validate Functions via the REST API |
 | [`poly campaign`](./cli/campaign.md) | Validate, preview, test, publish, pause, resume and archive outbound campaigns |
+| [`poly secrets`](./cli/secrets.md) | Manage account secrets |
 | [`poly library`](./cli/library.md) | List the language and ASR models available in the region |
 | [`poly studio`](./cli/studio.md) | Open the project in the Dialog Studio web app |
 
@@ -104,10 +104,6 @@ Most commands accept the same four flags:
 | `--json` | Print a single JSON object on stdout, for scripting. See below. |
 | `--verbose` | Show full error tracebacks. |
 | `--debug` | Display debug logs. |
-
-!!! tip "Run commands from the project folder"
-
-    ADK commands are expected to be run from within your local project directory. If needed, use `--path` to point to a project explicitly.
 
 ## Regions
 
@@ -147,8 +143,7 @@ poly chat --json -m 'Hello'
 poly chat --json --input-file ./script.txt
 poly deployments show abc123def --json
 poly deployments list --json
-poly deployments promote --from <id> --to pre-release --force --json
-poly deployments rollback --to <id> --force --json
+poly deployments rollback --to <version_hash> --force --json
 poly metrics list --json
 poly metrics export --json
 poly metrics add --name BOOKING_CONFIRMED --type bool --json
@@ -179,17 +174,10 @@ When `--json` is used:
 - stdout contains exactly one JSON object
 - the process exits with code `0` on success and non-zero on failure
 - human-readable console messages are suppressed
-- error responses always include `{ "success": false, "error": "...", "traceback": "..." }`
+- on failure, the object has `"success": false` and the reason in `"error"`; some `review` and `branch` subcommands put it in `"message"` instead
+- only an unexpected error also includes a `"traceback"`
 
 The exact top-level keys vary by command — each command's page documents its own output shape.
-
-!!! info "`--interactive` and `--json` cannot be used together"
-
-    `poly branch merge --interactive` requires a terminal for its conflict-resolution prompts and is incompatible with `--json`.
-
-!!! info "`--json` implies `--force` for deployments commands"
-
-    When `--json` is used with `poly deployments promote` or `poly deployments rollback`, the confirmation prompt is automatically skipped (equivalent to passing `--force`).
 
 ### Advanced JSON-driven workflows
 

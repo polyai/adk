@@ -195,4 +195,4 @@ class CallCommand(BaseCommand):
         success("Call ended.")
         if conversation_ids:
             call_url = project.get_conversation_url(conversation_ids[-1])
-            info(f"Review this call in Agent Studio: [link={call_url}]{call_url}[/link]")
+            info(f"Review this call in Dialog Studio: [link={call_url}]{call_url}[/link]")

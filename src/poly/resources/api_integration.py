@@ -1,4 +1,4 @@
-"""Handling and managing Agent Studio API Configs
+"""Handling and managing Dialog Studio API Configs
 
 Copyright PolyAI Limited
 """

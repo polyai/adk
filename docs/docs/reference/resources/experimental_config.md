@@ -79,10 +79,6 @@ poly validate
 
 When `ADK_EXPERIMENTAL_CONFIG_SCHEMA_PATH` is set, the ADK uses that file instead of the bundled schema. When the variable is unset or empty, validation falls back to the bundled schema.
 
-!!! info "Validate before pushing"
-
-    Experimental config can affect runtime behavior in subtle ways. Always run `poly validate` locally before pushing changes.
-
 ## When to use it
 
 Use experimental config when you need behavior that goes beyond the standard Dialog Studio settings.
@@ -282,7 +278,7 @@ Per-step settings (nested under `steps`) include:
 | `first_digit_timeout` | integer | Timeout in seconds for the first DTMF digit input for this step. Minimum: `1`. |
 
 !!! warning "Override keys must match `name:` exactly, or they silently do nothing"
-    `flow_overrides` and `flow_overrides.<flow>.steps` keys are matched against the flow's and step's `name:` field (not the directory slug), including case and whitespace. A key that doesn't match passes `poly validate` — the schema has no way to check it — but the override is never applied at runtime, with no error surfaced beyond a Datadog warning. When a flow or step is renamed, update the override key too. This applies to every `flow_overrides` map in this file, including [`llm.flow_overrides`](#include_kb_functions_in_flows).
+    `flow_overrides` and `flow_overrides.<flow>.steps` keys are matched against the flow's and step's `name:` field (not the directory slug), including case and whitespace. A key that doesn't match passes `poly validate` — the schema has no way to check it — but the override is never applied at runtime, and no error is shown. When a flow or step is renamed, update the override key too. This applies to every `flow_overrides` map in this file, including [`llm.flow_overrides`](#include_kb_functions_in_flows).
 
 Example:
 

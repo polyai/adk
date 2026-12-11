@@ -26,10 +26,6 @@ The extension is published on **Open VSX**, so it works in both VS Code and Curs
 
 Once installed, the extension auto-detects local ADK projects and exposes resource-aware navigation, validation, and commands.
 
-!!! tip "The CLI stays the source of truth"
-
-    The extension is additive: every workflow still runs through the `poly` command, so anything you do in the editor you can also do in a terminal.
-
 ## Next steps
 
 <div class="grid cards" markdown>

@@ -5260,7 +5260,7 @@ class PushReconcileTest(unittest.TestCase):
             f.write(contents.replace(old, new, 1))
 
     def _push(self, incoming: dict, force: bool = False) -> dict:
-        """Push with Agent Studio serving incoming, and return what was queued."""
+        """Push with Dialog Studio serving incoming, and return what was queued."""
         self.mock_api_handler.pull_resources.return_value = (incoming, [], {})
         self.mock_api_handler.queue_resources.reset_mock()
         project = AgentStudioProject.from_dict(deepcopy(PROJECT_DATA), self.root)
@@ -5421,7 +5421,7 @@ class PronunciationAlignmentTest(unittest.TestCase):
 class TopicTagsSyncTest(unittest.TestCase):
     """Pushing and pulling topic tags against a real copy of the test project.
 
-    A force push compares local files straight against Agent Studio. A plain push pulls and
+    A force push compares local files straight against Dialog Studio. A plain push pulls and
     merges first.
     """
 
@@ -5446,7 +5446,7 @@ class TopicTagsSyncTest(unittest.TestCase):
         self.topic_file = os.path.join(self.root, "topics", "topic_1.yaml")
 
     def _project(self, saved_tags: Optional[list[str]] = None) -> AgentStudioProject:
-        """Load the project with Topic 1 saved in Agent Studio with the given tags."""
+        """Load the project with Topic 1 saved in Dialog Studio with the given tags."""
         project_data = deepcopy(PROJECT_DATA)
         if saved_tags is not None:
             project_data["resources"]["topics"][self.TOPIC_ID]["tags"] = saved_tags
@@ -5467,7 +5467,7 @@ class TopicTagsSyncTest(unittest.TestCase):
         return self.mock_api_handler.queue_resources.call_args.kwargs
 
     def _incoming_with_tags(self, project: AgentStudioProject, tags: list[str]) -> None:
-        """Serve Agent Studio as the project's resources with Topic 1 tagged."""
+        """Serve Dialog Studio as the project's resources with Topic 1 tagged."""
         incoming = deepcopy(project.resources)
         incoming[Topic][self.TOPIC_ID].tags = tags
         self.mock_api_handler.pull_resources.return_value = (incoming, [], {})
@@ -9253,7 +9253,7 @@ class CreateCallSessionTest(unittest.TestCase):
 
 
 class PullRemoteRenameTest(unittest.TestCase):
-    """Pulling a single-file resource that was renamed in Agent Studio."""
+    """Pulling a single-file resource that was renamed in Dialog Studio."""
 
     @staticmethod
     def _topic_projection(name: str, content: str = "Opening hours") -> dict:
@@ -9366,7 +9366,7 @@ class OutboundCampaignSyncTest(unittest.TestCase):
             file.write(code)
 
     def _push(self) -> list[tuple[str, dict]]:
-        """A dry-run push, replayed against Agent Studio's checks on the saved nodes."""
+        """A dry-run push, replayed against Dialog Studio's checks on the saved nodes."""
         saved_nodes = {
             (node.campaign_id, node.node_id): (
                 node.platform_name,
@@ -9387,7 +9387,7 @@ class OutboundCampaignSyncTest(unittest.TestCase):
         commands: list[tuple[str, dict]],
         nodes: dict[tuple[str, str], tuple[str, str]],
     ) -> None:
-        """Replay the node commands against five of Agent Studio's node checks.
+        """Replay the node commands against five of Dialog Studio's node checks.
 
         Only these are modelled: a label is non-blank and unique once trimmed, a campaign's
         last trigger isn't deleted, no second trigger is created, and no update changes a
@@ -9452,7 +9452,7 @@ class OutboundCampaignSyncTest(unittest.TestCase):
         ]
 
     def _push_for_real(self) -> tuple[bool, str]:
-        """Push without a dry run, with Agent Studio accepting every command."""
+        """Push without a dry run, with Dialog Studio accepting every command."""
         self._handler_patch = patch.object(
             AgentStudioProject, "api_handler", new_callable=MagicMock
         )
@@ -9720,7 +9720,7 @@ class OutboundCampaignSyncTest(unittest.TestCase):
         )
 
     def test_renaming_the_trigger_updates_it_under_its_old_id(self):
-        """Agent Studio refuses to delete a campaign's only trigger."""
+        """Dialog Studio refuses to delete a campaign's only trigger."""
         self._rename_trigger("Start")
 
         [(command_type, payload)] = self._push()
@@ -9891,7 +9891,7 @@ class OutboundCampaignSyncTest(unittest.TestCase):
         self.assertEqual(commands[1][1]["label"], "End 2")
 
     def test_changing_a_node_type_replaces_it_under_a_new_id(self):
-        """Agent Studio refuses to change a node's type, so the node is replaced."""
+        """Dialog Studio refuses to change a node's type, so the node is replaced."""
         data = self._yaml()
         index = data["nodes"].index(self._node(data, "First call"))
         data["nodes"][index] = {
@@ -10041,7 +10041,7 @@ class OutboundCampaignSyncTest(unittest.TestCase):
         self.assertIn("+name: End", diff)
 
     def test_unlabelled_node_from_pull_is_named_by_the_next_push(self):
-        """Agent Studio reports a node without a label until the name pull gave it is pushed."""
+        """Dialog Studio reports a node without a label until the name pull gave it is pushed."""
         self._pull_into_new_project(campaign_projection(end_label=None))
         self.assertEqual(self._node(self._yaml(), "End")["type"], "end")
         self.project = AgentStudioProject.from_dict(self.project.to_dict(), self.root)
@@ -10079,7 +10079,7 @@ class OutboundCampaignSyncTest(unittest.TestCase):
         self.assertEqual([node["name"] for node in self._yaml()["nodes"]], ["Wait"])
         errors = "\n".join(self.project.validate_project())
         self.assertIn(os.path.join("outbound_campaigns", "reminders", "campaign.yaml"), errors)
-        self.assertIn("If the campaign was deleted or archived in Agent Studio", errors)
+        self.assertIn("If the campaign was deleted or archived in Dialog Studio", errors)
         success, message, commands = self.project.push_project(dry_run=True)
         self.assertFalse(success)
         self.assertEqual(commands, [])
@@ -10540,7 +10540,7 @@ class OutboundCampaignSyncTest(unittest.TestCase):
     def _projection_from_state(
         self, labels: Optional[dict[str, str]] = None, names: Optional[dict[str, str]] = None
     ) -> dict:
-        """The saved state as Agent Studio would serve it, with nodes and campaigns renamed."""
+        """The saved state as Dialog Studio would serve it, with nodes and campaigns renamed."""
         labels, names = labels or {}, names or {}
         entities = {}
         for campaign_id, campaign in self.project.resources[OutboundCampaign].items():
@@ -10642,7 +10642,7 @@ class OutboundCampaignSyncTest(unittest.TestCase):
                 self._assert_pushed_code_survives_a_remote_rename(*args)
 
     def test_retyped_node_with_a_legacy_def_line_fails_validation(self):
-        """A retype is pushed as a create, and Agent Studio checks the def line on create."""
+        """A retype is pushed as a create, and Dialog Studio checks the def line on create."""
         projection = campaign_projection()
         self._entity(projection)["nodes"]["entities"]["call-1"]["data"]["function"]["code"] = (
             "def call_args(contact):\n    return {}\n"
@@ -11074,7 +11074,7 @@ class OutboundCampaignSyncTest(unittest.TestCase):
         self._write_yaml(data, folder)
 
     def test_pulled_dangling_route_only_fails_when_its_routes_change(self):
-        """Agent Studio leaves routes dangling when a node is deleted."""
+        """Dialog Studio leaves routes dangling when a node is deleted."""
 
         def dangle(nodes: dict) -> None:
             nodes["trigger-1"]["data"]["routes"].append({"targetNodeId": "gone-1"})
@@ -11091,7 +11091,7 @@ class OutboundCampaignSyncTest(unittest.TestCase):
         self.assertIn("'gone-1' is not a node in this campaign.", message)
 
     def test_pulled_legacy_def_line_only_fails_when_its_code_changes(self):
-        """Agent Studio checks the def line only when the code or its contract changes."""
+        """Dialog Studio checks the def line only when the code or its contract changes."""
         legacy = "def map_contacts(rows):\n    return {}\n"
 
         def legacy_code(nodes: dict) -> None:
@@ -11142,7 +11142,7 @@ class OutboundCampaignSyncTest(unittest.TestCase):
         self.assertEqual(self.project.project_status(), ([], [], [], []))
 
     def test_campaigns_with_the_same_name_are_both_pulled_and_the_rename_pushed(self):
-        """Agent Studio allows duplicate names; one must not stop the pull for the project."""
+        """Dialog Studio allows duplicate names; one must not stop the pull for the project."""
         other = campaign_projection(campaign_id="CMPGN-TWO")["outboundCampaigns"][
             "outboundCampaigns"
         ]

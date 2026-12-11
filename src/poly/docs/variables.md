@@ -8,7 +8,7 @@ Variables are virtual resources that represent state values used in the agent's 
 
 When you write `conv.state.customer_name = "Alice"` in a function, `customer_name` becomes a tracked variable. The ADK discovers these by scanning all function files (global functions, flow functions, and function steps) for state attribute access patterns.
 
-Variables can be referenced in prompts and templates using `$variable_name` or `{{vrbl:variable_name}}` - these are interchangeable. Prefer `{{vrbl:variable_name}}` as it is validated by the ADK.
+Variables are referenced in prompts and templates as `{{vrbl:variable_name}}`, which the ADK validates.
 
 ## Setting state in code
 ```python
@@ -26,22 +26,19 @@ if conv.state.is_verified:
 
 ## Using variables in prompts and templates
 
-In flow step prompts, topic actions, SMS templates, and other text fields, use either syntax - they are interchangeable:
-
-- `{{vrbl:variable_name}}` (preferred - validated by the ADK)
-- `$variable_name`
+In flow step prompts, topic actions, SMS templates, and other text fields, use `{{vrbl:variable_name}}`:
 
 ```
-The customer's name is $customer_name and their balance is $account_balance.
+The customer's name is {{vrbl:customer_name}} and their balance is {{vrbl:account_balance}}.
 ```
 
 ```yaml
 text: "Hi {{vrbl:customer_name}}, your booking is confirmed for {{vrbl:booking_date}}."
 ```
 
-Do not use `conv.state.variable` syntax in prompts - use `$variable` or `{{vrbl:variable}}` only.
+Do not use `conv.state.variable` syntax in prompts - use `{{vrbl:variable}}` only.
 
-Do not use `$var.attribute` - stringify complex objects in Python first, then store the string in state.
+A reference can't reach into a value's attributes - stringify complex objects in Python first, then store the string in state.
 
 ## Best practices
 - Variables are discovered automatically - no manual registration needed.

@@ -309,7 +309,7 @@ def group_outbound_campaign_changes(
     renamed folder keeps its campaign's and nodes' ids first, so a node that changes type is
     replaced under its kept campaign. Code changes then go out with the node that has its
     final id. Deleting a campaign deletes its nodes with it, and the label changes left go
-    before any create, since Agent Studio refuses a label another node still has.
+    before any create, since Dialog Studio refuses a label another node still has.
     """
     pair_renamed_campaigns(state, new_resources, updated_resources, deleted_resources)
     pair_renamed_triggers(state, new_resources, updated_resources, deleted_resources)
@@ -361,7 +361,7 @@ def pair_renamed_triggers(
 ) -> None:
     """Push a renamed trigger as an update of the saved one.
 
-    Agent Studio refuses deleting a campaign's last trigger and creating a second, so a
+    Dialog Studio refuses deleting a campaign's last trigger and creating a second, so a
     campaign whose one saved trigger is deleted and one new trigger created keeps its id.
     """
     for campaign_id in {
@@ -489,7 +489,7 @@ def replace_retyped_campaign_nodes(
 ) -> None:
     """Push a node whose type changed as a delete and a create under a new id.
 
-    Agent Studio refuses to change a node's type, so the node is replaced as a rename would
+    Dialog Studio refuses to change a node's type, so the node is replaced as a rename would
     replace it, and the routes leading to it follow it to its new id. Validation lets the
     trigger change type only when the campaign has another trigger.
     """
@@ -569,7 +569,7 @@ def relabel_campaign_nodes_first(
 ) -> None:
     """Send node deletes and label changes before anything is created.
 
-    Agent Studio refuses a label another node still has. A kept node changes label when its
+    Dialog Studio refuses a label another node still has. A kept node changes label when its
     trigger is renamed, when pull gave it a name, or when only the case or punctuation of its
     name changed. A node taking a label other relabelled nodes give up goes after them.
     """

@@ -1,4 +1,4 @@
-"""Handling and managing an Agent Studio KB Topic
+"""Handling and managing a Dialog Studio KB Topic
 
 Copyright PolyAI Limited
 """
@@ -28,9 +28,9 @@ FLOW_FUNCTION_REGEX = re.compile(r"{{ft:([\w-]+)}}")
 
 TOPIC_REFERENCES = ["global_functions", "sms", "handoff", "attributes", "variables", "translations"]
 
-# Agent Studio reserves this prefix for guardrails, matched without regard to case.
+# Dialog Studio reserves this prefix for guardrails, matched without regard to case.
 GUARDRAIL_NAME_PREFIX = "Guardrail - "
-# Agent Studio uses this character to separate a topic's example queries.
+# Dialog Studio uses this character to separate a topic's example queries.
 EXAMPLE_QUERY_SEPARATOR = "|"
 
 
@@ -71,7 +71,7 @@ class TopicTags(SubResource):
 @register_resource("topics")
 @dataclass
 class Topic(YamlResource):
-    """Dataclass representing an Agent Studio KB Topic"""
+    """Dataclass representing a Dialog Studio KB Topic"""
 
     actions: str
     content: str
@@ -231,7 +231,7 @@ class Topic(YamlResource):
     def _validate_tags(self) -> None:
         """Validate the topic's tags.
 
-        Length is not checked: Agent Studio's tag input limits it, but imported topics can
+        Length is not checked: Dialog Studio's tag input limits it, but imported topics can
         carry longer tags, and validation must pass on what a pull writes.
         """
         if any(not tag.strip() for tag in self.tags):

@@ -10,9 +10,6 @@ Chat settings configure how the agent behaves on the web chat channel.
 They are defined in <code>chat/configuration.yaml</code>.
 </p>
 
-!!! note "Platform-provisioned — update only"
-    Chat settings are created automatically when a project is created. They can be updated with `poly push` but not created from scratch. See the [equivalent note on agent settings](./agent_settings.md) for details.
-
 ## Location
 
 ~~~text
@@ -20,6 +17,8 @@ chat/
 ├── configuration.yaml
 └── safety_filters.yaml       # Optional
 ~~~
+
+Dialog Studio creates the greeting, style prompt and safety filters with the project. `poly push` updates them but can't create or delete them.
 
 ## What chat settings control
 
@@ -79,7 +78,7 @@ The greeting is the first message the agent sends when a chat session starts.
 | Field | Required | Description |
 |---|---|---|
 | `welcome_message` | No | Text of the greeting. Can be empty. Supports [`{{attr:...}}`](./variants.md), [`{{vrbl:...}}`](./variables.md), and [`{{tn:...}}`](./translations.md) references. |
-| `language_code` | Yes | BCP-47 language code, for example `en-GB` or `en-US`. |
+| `language_code` | No | BCP-47 language code, for example `en-GB` or `en-US`. Defaults to `en-GB`. |
 
 ### Example
 
@@ -117,10 +116,6 @@ This is separate from the agent's broader persona. Use it to control how the age
 style_prompt:
   prompt: You are a helpful and professional web chat assistant. Keep responses concise and use formatting where appropriate.
 ~~~
-
-!!! tip "Keep chat guidance channel-specific"
-
-    Use the style prompt for instructions that only apply to chat, such as formatting, brevity, or written tone. Use agent settings for broader identity and behavioral guidance.
 
 ## Safety filters
 
