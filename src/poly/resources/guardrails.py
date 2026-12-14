@@ -1,4 +1,4 @@
-"""Handling and managing Agent Studio Guardrails (platform and custom)
+"""Handling and managing Dialog Studio Guardrails (platform and custom)
 
 Copyright PolyAI Limited
 """
@@ -102,7 +102,7 @@ class _GuardrailYamlResource(MultiResourceYamlResource):
 @register_resource("platform_guardrails")
 @dataclass
 class PlatformGuardrail(_GuardrailYamlResource):
-    """Dataclass representing an Agent Studio platform guardrail's toggle state.
+    """Dataclass representing a Dialog Studio platform guardrail's toggle state.
 
     Platform guardrails are provided by the platform (the catalog of possible
     guardrails is fixed) — only the ``enabled`` toggle can be updated locally.
@@ -232,7 +232,7 @@ class PlatformGuardrail(_GuardrailYamlResource):
 @register_resource("custom_guardrails")
 @dataclass
 class CustomGuardrail(_GuardrailYamlResource):
-    """Dataclass representing an Agent Studio custom guardrail.
+    """Dataclass representing a Dialog Studio custom guardrail.
 
     Stored as an optional ``custom_guardrails`` list in the same
     ``agent_settings/guardrails.yaml`` file used by ``PlatformGuardrail``.

@@ -276,7 +276,7 @@ class MergeBranch(unittest.TestCase):
         self.assertEqual(errors, [{"path": [], "message": "API Error 400: boom"}])
 
     def test_sync_conflicts_are_returned_not_reported_as_synced(self):
-        """Agent Studio answers a sync with conflicts as 200 with outcome "conflicts"."""
+        """Dialog Studio answers a sync with conflicts as 200 with outcome "conflicts"."""
         handler = self._handler_on_branch()
         conflict = {"path": ["topics", "t-1", "content"], "type": "modify"}
         handler._sdk.sync_branch.return_value = {

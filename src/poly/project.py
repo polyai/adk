@@ -1,4 +1,4 @@
-"""Agent Studio project management
+"""Dialog Studio project management
 
 Copyright PolyAI Limited
 """
@@ -12,7 +12,7 @@ import os
 import shutil
 import time
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from dataclasses import dataclass, field, fields
 from datetime import UTC, datetime, timedelta
 from enum import Enum
@@ -57,6 +57,7 @@ from poly.migration_utils import (
     run_migrations,
 )
 from poly.resources import (
+    ApiIntegration,
     AsrSettings,
     BaseFlowStep,
     ChildTopic,
@@ -77,7 +78,9 @@ from poly.resources import (
     SubResourceMap,
     TestCase,
     Topic,
+    Variable,
 )
+from poly.resources.api_integration import MCP_KIND
 from poly.resources.channel_settings import VoiceLLMSettings
 from poly.resources.outbound_campaign import (
     campaign_folder_of,
@@ -92,6 +95,7 @@ from poly.resources.resource import (
 from poly.utils import prepush
 from poly.utils.commands import queue_set_default_commands
 from poly.utils.locked_file import open_locked, read_locked
+from poly.utils.ty_check import ImportCheckError, function_code_errors
 from poly.version import __version__ as ADK_VERSION
 
 if TYPE_CHECKING:
@@ -458,7 +462,7 @@ def _build_metric_query(
 
 @dataclass
 class AgentStudioProject:
-    """Dataclass representing an Agent Studio Project"""
+    """Dataclass representing a Dialog Studio Project"""
 
     region: str
     account_id: str
@@ -512,7 +516,7 @@ class AgentStudioProject:
         if branch_id != self.branch_id:
             self.branch_id = branch_id
             if branch_id:
-                self.save_config()  # The branch changed, e.g. it was deleted in Agent Studio
+                self.save_config()  # The branch changed, e.g. it was deleted in Dialog Studio
         return self._api_handler
 
     def build_project_config(self) -> dict:
@@ -757,7 +761,7 @@ class AgentStudioProject:
         projection_json: Optional[dict[str, Any]] = None,
         on_save: Callable[[int, int], None] | None = None,
     ) -> tuple["AgentStudioProject", dict[str, Any]]:
-        """Get project from the Agent Studio Interactor
+        """Get project from the Dialog Studio Interactor
 
         Args:
             base_path (str): The base path where the project will be saved
@@ -871,7 +875,7 @@ class AgentStudioProject:
         preserve_not_loaded_resources: bool = False,
         projection_json: Optional[dict[str, Any]] = None,
     ) -> tuple[dict[str, list["Resource"]], dict[str, Any]]:
-        """Load the current state of project on Agent Studio into memory.
+        """Load the current state of project on Dialog Studio into memory.
 
         Pulls resources from the API (or a projection dict), updates in-memory
         state and the status file, but does **not** touch working-tree files.
@@ -985,7 +989,7 @@ class AgentStudioProject:
         projection_json: Optional[dict[str, Any]] = None,
         on_save: Callable[[int, int], None] | None = None,
     ) -> tuple[list[str], dict[str, Any]]:
-        """Pull the project configuration from the Agent Studio Interactor.
+        """Pull the project configuration from the Dialog Studio Interactor.
 
         If there are local changes, it will merge them with the incoming changes.
         If there are merge conflicts, it will return a list of files with conflicts.
@@ -1120,7 +1124,18 @@ class AgentStudioProject:
 
     def _delete_new_resources(self) -> None:
         """Delete locally-new resources that don't exist on the remote."""
-        new_resources, _, _ = self.find_new_kept_deleted(self.discover_local_resources())
+        # Variables have no files, so finding them (which reads every function) is skipped.
+        discovered = self.discover_local_resources(skip=(Variable,))
+        known_files = {
+            os.path.join(self.root_path, file_path) for file_path in self.file_structure_info
+        }
+        # Usually the pull has just written every local file, so none is new and matching them
+        # all to resources would find nothing to delete.
+        if known_files and all(
+            file_path in known_files for paths in discovered.values() for file_path in paths
+        ):
+            return
+        new_resources, _, _ = self.find_new_kept_deleted(discovered)
         pronunciations = []
         for resource_mapping in new_resources:
             # Pronunciation uses position as a "name" — deleting out of order
@@ -1513,6 +1528,29 @@ class AgentStudioProject:
             self._make_resource_mappings(original_resources) + original_slim_resources
         )
 
+        unchanged_types = (
+            set()
+            if force
+            else self._types_unchanged_upstream(
+                original_resources,
+                incoming_resources,
+                original_resource_mappings,
+                incoming_resource_mappings,
+            )
+        )
+
+        if format:
+            # One ruff run for all the code the loop below formats, so its calls return the results.
+            resource_utils.preformat_with_ruff(
+                self._pulled_code_to_format(
+                    original_resources,
+                    incoming_resources,
+                    original_resource_mappings,
+                    incoming_resource_mappings,
+                    force=force,
+                )
+            )
+
         # Merging is done on a per file basis.
         # For most resources - a resource is a single file
         # For MultiResourceYamlResources - a resource is a part of a file,
@@ -1537,6 +1575,11 @@ class AgentStudioProject:
         # For other resources, we follow the usual process
         for resource_type, incoming in incoming_resources.items():
             if issubclass(resource_type, MultiResourceYamlResource):
+                continue
+            if resource_type in unchanged_types:
+                current += len(incoming)
+                if on_save:
+                    on_save(current, total)
                 continue
 
             for resource_id, incoming_resource in incoming.items():
@@ -1576,6 +1619,22 @@ class AgentStudioProject:
                 else:
                     original_content = ""
                     local_file_path = incoming_resource.get_path(self.root_path)
+
+                incoming_content = incoming_resource.to_pretty(
+                    resource_name=incoming_resource.name,
+                    resource_mappings=incoming_resource_mappings,
+                    library=self.library,
+                )
+
+                # Unchanged upstream and in the same file, so whatever is on disk (edited, deleted
+                # or unreadable) the merge would leave it as it is: skip reading and merging it.
+                if (
+                    original_resource is not None
+                    and incoming_content == original_content
+                    and local_file_path == file_path
+                ):
+                    continue
+
                 try:
                     # Normalise the local resource to ensure formatting differences don't cause unnecessary merge conflicts
                     local_resource, local_file_path = self._read_pulled_resource_locally(
@@ -1606,12 +1665,6 @@ class AgentStudioProject:
                 except Exception:
                     # If can't read file but file exists, use local version
                     local_content = resource_type.read_from_file(local_file_path)
-
-                incoming_content = incoming_resource.to_pretty(
-                    resource_name=incoming_resource.name,
-                    resource_mappings=incoming_resource_mappings,
-                    library=self.library,
-                )
 
                 # If formatting is requested, format the original and incoming contents
                 if format:
@@ -1684,6 +1737,102 @@ class AgentStudioProject:
                 resource_type.delete_resource(resource.get_path(self.root_path))
 
         return files_with_conflicts
+
+    @staticmethod
+    def _types_unchanged_upstream(
+        original_resources: ResourceMap,
+        incoming_resources: ResourceMap,
+        original_resource_mappings: list[ResourceMapping],
+        incoming_resource_mappings: list[ResourceMapping],
+    ) -> set[type[Resource]]:
+        """Return the resource types a merging pull can leave as they are on disk.
+
+        A type whose resources are all unchanged upstream merges back to the local side, as
+        long as each renders as before. Rendering turns IDs into names, so that holds unless
+        a resource it could refer to was renamed or removed; resources added elsewhere can't
+        change it. Then the types that differ, for example ones a newer ADK version added,
+        are the only ones merged.
+        """
+        incoming_names = {
+            (m.resource_type, m.resource_id): (m.resource_name, m.flow_name)
+            for m in incoming_resource_mappings
+        }
+        if any(
+            incoming_names.get((m.resource_type, m.resource_id)) != (m.resource_name, m.flow_name)
+            for m in original_resource_mappings
+        ):
+            return set()
+        return {
+            resource_type
+            for resource_type, incoming in incoming_resources.items()
+            if incoming and original_resources.get(resource_type) == incoming
+        }
+
+    def _pulled_code_to_format(
+        self,
+        original_resources: ResourceMap,
+        incoming_resources: ResourceMap,
+        original_resource_mappings: list[ResourceMapping],
+        incoming_resource_mappings: list[ResourceMapping],
+        *,
+        force: bool,
+    ) -> list[str]:
+        """Return the code a formatted pull runs through ruff.
+
+        For each resource formatted with ruff, that is the incoming version it saves when the
+        pull is forced or the resource isn't loaded. Otherwise it is the incoming, original and
+        local versions it merges, for resources that changed upstream.
+        """
+        codes = []
+        for resource_type, incoming in incoming_resources.items():
+            if not resource_type.formats_with_ruff:
+                continue
+            originals = original_resources.get(resource_type) or {}
+            saved_directly = force or (
+                self._not_loaded_resources is not None
+                and resource_type in self._not_loaded_resources
+            )
+            for resource_id, incoming_resource in incoming.items():
+                incoming_code = incoming_resource.to_pretty(
+                    resource_name=incoming_resource.name,
+                    resource_mappings=incoming_resource_mappings,
+                    library=self.library,
+                )
+                if saved_directly:
+                    codes.append(incoming_code)
+                    continue
+                original_resource = originals.get(resource_id)
+                original_code = ""
+                if original_resource is not None:
+                    original_code = original_resource.to_pretty(
+                        resource_name=original_resource.name,
+                        resource_mappings=original_resource_mappings,
+                        library=self.library,
+                    )
+                if (
+                    original_resource is not None
+                    and original_code == incoming_code
+                    and original_resource.get_path(self.root_path)
+                    == incoming_resource.get_path(self.root_path)
+                ):
+                    continue  # Unchanged upstream and in the same file, so the merge skips it
+                codes.append(incoming_code)
+                if original_code:
+                    codes.append(original_code)
+                try:
+                    local_resource, _ = self._read_pulled_resource_locally(
+                        incoming_resource, original_resource, incoming_resource_mappings
+                    )
+                except Exception:  # noqa: BLE001
+                    continue  # The merge reads it again and handles the error
+                codes.append(
+                    local_resource.to_pretty(
+                        resource_name=incoming_resource.name,
+                        resource_mappings=incoming_resource_mappings,
+                        library=self.library,
+                    )
+                )
+        return codes
 
     def _read_pulled_resource_locally(
         self,
@@ -1789,7 +1938,7 @@ class AgentStudioProject:
         projection_json: Optional[dict[str, Any]] = None,
         parent_projection_json: Optional[dict[str, Any]] = None,
     ) -> tuple[bool, str, list[Message]]:
-        """Push the project configuration to the Agent Studio Interactor.
+        """Push the project configuration to the Dialog Studio Interactor.
 
         Args:
             force (bool): If True, overwrite remote changes.
@@ -1849,10 +1998,12 @@ class AgentStudioProject:
 
         # Push Algorithm
         # 1. Get new/kept/deleted resources
+        read_errors: list[ValueError] = []
         new_resource_mappings, kept_resource_mappings, deleted_resource_mappings = (
             self.find_new_kept_deleted(
                 self.discover_local_resources(),
                 parent_lookup=parent_branch_paths_to_resource,
+                read_errors=read_errors,
             )
         )
         local_resource_mappings = new_resource_mappings + kept_resource_mappings
@@ -1894,14 +2045,20 @@ class AgentStudioProject:
                 )
             else:
                 original_resource = None
-            local_resource = self.read_local_resource(
-                resource=resource_mapping,
-                resource_mappings=resource_mappings,
-                original_resource=original_resource,
-            )
+            try:
+                local_resource = self.read_local_resource(
+                    resource=resource_mapping,
+                    resource_mappings=resource_mappings,
+                    original_resource=original_resource,
+                )
+            except ValueError as e:
+                read_errors.append(e)
+                continue
             new_state.setdefault(resource_mapping.resource_type, {})[
                 resource_mapping.resource_id
             ] = local_resource
+
+        resource_utils.raise_read_errors(read_errors)
 
         # 3. Work out kept resources that have changed
         new_resources: ResourceMap = {}
@@ -2132,6 +2289,9 @@ class AgentStudioProject:
 
         If a function is new or updated and it references a variable, update the variable references.
 
+        An API integration whose kind changed has its old operations deleted, its kind updated,
+        and the file's operations and its test case mocks sent after that update.
+
         Args:
             state (ResourceMap): State of the project after pushes.
             new_resources (ResourceMap): New resources to be pushed.
@@ -2157,6 +2317,13 @@ class AgentStudioProject:
             queue_command=lambda command: self.api_handler.queue_command(command),
         )
         prepush.pair_renamed_test_cases(state, new_resources, updated_resources, deleted_resources)
+        prepush.create_operations_after_kind_change(
+            state,
+            new_resources,
+            updated_resources,
+            post_push_new_resources,
+            post_push_updated_resources,
+        )
         prepush.group_outbound_campaign_changes(
             state,
             new_resources,
@@ -2748,7 +2915,9 @@ class AgentStudioProject:
         return new_files, modified_files, deleted_files
 
     def discover_local_resources(
-        self, conflict_files: Optional[list[str]] = None
+        self,
+        conflict_files: Optional[list[str]] = None,
+        skip: Collection[type[Resource]] = (),
     ) -> DiscoveredResourcePaths:
         """Return a dict of all discovered resources locally
         Using the resource name as the key
@@ -2757,6 +2926,7 @@ class AgentStudioProject:
             conflict_files (Optional[list[str]]): If provided, files whose discovery hits a
                 merge conflict are appended here and that resource type is skipped instead of
                 raising. If None, a MergeConflictError propagates.
+            skip (Collection[type[Resource]]): Resource types not to discover.
 
         Returns:
             DiscoveredResourcePaths: A dictionary mapping resource types to
@@ -2764,6 +2934,8 @@ class AgentStudioProject:
         """
         discovered_resources: DiscoveredResourcePaths = {}
         for resource_class in RESOURCE_NAME_TO_CLASS.values():
+            if resource_class in skip:
+                continue
             try:
                 discovered = resource_class.discover_resources(self.root_path)
             except resource_utils.MergeConflictError as e:
@@ -2860,6 +3032,11 @@ class AgentStudioProject:
                 saved_node and saved_node.campaign_published
             )
 
+        if resource_class == ApiIntegration and original_resource:
+            if not isinstance(original_resource, ApiIntegration):
+                raise TypeError(f"Original resource is not an ApiIntegration: {original_resource}")
+            additional_kwargs["known_kind"] = original_resource.kind
+
         if resource_class == MCPServer and original_resource:
             if not isinstance(original_resource, MCPServer):
                 raise TypeError(f"Original resource is not an MCPServer: {original_resource}")
@@ -2932,6 +3109,7 @@ class AgentStudioProject:
         discovered_resources: dict[type[Resource], list[str]],
         conflict_files: Optional[list[str]] = None,
         parent_lookup: Optional[dict[str, Resource]] = None,
+        read_errors: Optional[list[ValueError]] = None,
     ) -> tuple[
         list[ResourceMapping],
         list[ResourceMapping],
@@ -2948,6 +3126,10 @@ class AgentStudioProject:
             parent_lookup (Optional[dict[str, Resource]]): Parent branch resources keyed by
                 absolute file path. When provided, a new resource whose file path-matches a
                 parent resource adopts the parent's id at mint time instead of a fresh one.
+            read_errors (Optional[list[ValueError]]): If provided, a file that can't be read
+                while its name is recovered is left out of the results and its error appended
+                here, so the caller can report every such file together. If None, the error
+                propagates.
 
         Returns:
             tuple[
@@ -3039,33 +3221,26 @@ class AgentStudioProject:
                 if resource_type == FlowConfig:
                     resource_name = flow_name
 
-                # Resource name in file path is cleaned, so we need to get the original name
-                if resource_type in (FlowStep, Topic, ChildTopic):
-                    resource_name = self._read_local_name(
-                        ResourceMapping(
-                            resource_id="temp_id",
-                            resource_type=resource_type,
-                            resource_name=resource_name,
-                            file_path=file_path,
-                            flow_name=flow_name,
-                            resource_prefix=resource_type.get_resource_prefix(file_path=file_path),
-                        ),
-                        known_files,
-                    )
-
-                if issubclass(resource_type, MultiResourceYamlResource):
-                    resource = self.read_local_resource(
-                        ResourceMapping(
-                            resource_id="temp_id",
-                            resource_type=resource_type,
-                            resource_name=resource_name,
-                            file_path=file_path,
-                            flow_name=flow_name,
-                            resource_prefix=resource_type.get_resource_prefix(file_path=file_path),
-                        ),
-                        resource_mappings=[],
-                    )
-                    resource_name = resource.name
+                mapping = ResourceMapping(
+                    resource_id="temp_id",
+                    resource_type=resource_type,
+                    resource_name=resource_name,
+                    file_path=file_path,
+                    flow_name=flow_name,
+                    resource_prefix=resource_type.get_resource_prefix(file_path=file_path),
+                )
+                try:
+                    # Resource name in file path is cleaned, so we need to get the original name
+                    if resource_type in (FlowStep, Topic, ChildTopic):
+                        resource_name = self._read_local_name(mapping, known_files)
+                    elif issubclass(resource_type, MultiResourceYamlResource):
+                        resource = self.read_local_resource(mapping, resource_mappings=[])
+                        resource_name = resource.name
+                except ValueError as e:
+                    if read_errors is None:
+                        raise
+                    read_errors.append(e)
+                    continue
 
                 if resource_type is Pronunciation:
                     local_pronunciations.append((file_path, resource_name, resource))
@@ -3590,7 +3765,7 @@ class AgentStudioProject:
 
     @property
     def studio_base_url(self) -> str:
-        """Base Agent Studio URL for this project's region."""
+        """Base Dialog Studio URL for this project's region."""
         region_link_map = {"uk-1": "uk", "euw-1": "eu", "us-1": "us", "studio": ""}
         short = region_link_map.get(self.region, self.region)
         domain = f"studio.{short}.poly.ai" if short else "studio.poly.ai"
@@ -3704,6 +3879,18 @@ class AgentStudioProject:
             except Exception as e:  # noqa: BLE001
                 errors.append(f"{file_path}: {e}")
 
+        ruff_contents = []
+        for resource_mapping in regular_mappings:
+            if resource_mapping.resource_type.formats_with_ruff:
+                try:
+                    ruff_contents.append(
+                        resource_mapping.resource_type.read_from_file(resource_mapping.file_path)
+                    )
+                except Exception:  # noqa: BLE001
+                    pass  # The loop below reports it
+        # One ruff run for all of them, so the format calls below return its results.
+        resource_utils.preformat_with_ruff(ruff_contents)
+
         for resource_mapping in regular_mappings:
             try:
                 content = resource_mapping.resource_type.read_from_file(resource_mapping.file_path)
@@ -3730,8 +3917,9 @@ class AgentStudioProject:
             list[str]: A list of validation error messages.
         """
         # Read local resources
+        read_errors: list[ValueError] = []
         new_resource_mappings, kept_resource_mappings, deleted_resource_mappings = (
-            self.find_new_kept_deleted(self.discover_local_resources())
+            self.find_new_kept_deleted(self.discover_local_resources(), read_errors=read_errors)
         )
         local_resource_mappings = new_resource_mappings + kept_resource_mappings
 
@@ -3739,13 +3927,19 @@ class AgentStudioProject:
 
         resources: ResourceMap = {}
         for resource_mapping in local_resource_mappings:
-            local_resource = self.read_local_resource(
-                resource=resource_mapping,
-                resource_mappings=resource_mappings,
-            )
+            try:
+                local_resource = self.read_local_resource(
+                    resource=resource_mapping,
+                    resource_mappings=resource_mappings,
+                )
+            except ValueError as e:
+                read_errors.append(e)
+                continue
             resources.setdefault(resource_mapping.resource_type, {})[
                 resource_mapping.resource_id
             ] = local_resource
+
+        resource_utils.raise_read_errors(read_errors)
 
         new_resources: ResourceMap = {}
         for mapping in new_resource_mappings:
@@ -3766,8 +3960,8 @@ class AgentStudioProject:
             library=self.library,
         )
 
-    @staticmethod
     def validate_resources(
+        self,
         resources_dict: ResourceMap,
         resource_mappings: list[ResourceMapping],
         new_resources: Optional[ResourceMap] = None,
@@ -3810,6 +4004,13 @@ class AgentStudioProject:
             # Functions check their calls to other functions against those functions' parameters
             if issubclass(resource_type, Function):
                 additional_kwargs["functions"] = resources_dict.get(Function, {})
+            # Test cases check an MCP tool's mocks against the tool result shape
+            if issubclass(resource_type, TestCase):
+                additional_kwargs["mcp_integrations"] = frozenset(
+                    integration.name
+                    for integration in resources_dict.get(ApiIntegration, {}).values()
+                    if integration.kind == MCP_KIND
+                )
             for resource_id, resource in resources.items():
                 try:
                     kwargs = {}
@@ -3852,7 +4053,25 @@ class AgentStudioProject:
             except ValueError as e:
                 validation_errors.append(f"Validation error: {e}")
 
+        validation_errors.extend(self._function_code_errors())
         return validation_errors
+
+    def _function_code_errors(self) -> list[str]:
+        """Imports between functions that don't resolve.
+
+        Each file compiles on its own, so a function importing a helper that no longer exists
+        only fails at runtime; ty resolves imports across the project. If ty can't run, that is
+        an error too, so the check can't pass without having run.
+        """
+        try:
+            errors = function_code_errors(self.root_path)
+        except ImportCheckError as e:
+            return [f"Validation error: Couldn't check imports between functions with ty: {e}"]
+        messages = []
+        for error in errors:
+            path = os.path.join(self.root_path, *error.path.split("/"))
+            messages.append(f"Validation error in {path}, line {error.line}: {error.message}")
+        return messages
 
     def merge_branch(
         self,
@@ -4345,7 +4564,7 @@ class AgentStudioProject:
 
     @property
     def outbound_campaigns_enabled(self) -> bool:
-        """Whether outbound campaigns are turned on for this project in Agent Studio."""
+        """Whether outbound campaigns are turned on for this project in Dialog Studio."""
         return self.api_handler.feature_flag_enabled(
             key="outbound-campaigns",
             region=self.region,

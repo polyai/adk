@@ -15,7 +15,7 @@ from poly.output.json_output import json_print
 
 
 class ReviewCommand(BaseCommand):
-    """Create a GitHub Gist of Agent Studio project changes to share for review."""
+    """Create a GitHub Gist of Dialog Studio project changes to share for review."""
 
     command = "review"
 
@@ -27,9 +27,9 @@ class ReviewCommand(BaseCommand):
         review_parser = subparsers.add_parser(
             "review",
             parents=[parents.verbose, parents.json],
-            help="Create a GitHub Gist of Agent Studio project changes to share changes.",
+            help="Create a GitHub Gist of Dialog Studio project changes to share changes.",
             description=(
-                "Make a review page against project configuration in Agent Studio.\n\n"
+                "Make a review page against project configuration in Dialog Studio.\n\n"
                 "If you do not specify --before/--after, it compares your local project "
                 "to the remote version (local vs remote).\n"
                 "If you provide --before and --after, it compares those versions or "

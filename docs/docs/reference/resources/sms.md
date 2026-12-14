@@ -9,10 +9,6 @@ description: Define reusable SMS messages that the agent can send during a conve
 SMS templates define reusable text messages that the agent can send during a conversation, such as confirmations, links, or verification codes.
 </p>
 
-!!! note "Enterprise feature"
-
-    SMS templates require an enterprise Agent Studio account.
-
 Templates support dynamic content through variables stored in conversation state.
 
 ## Location
@@ -41,8 +37,8 @@ If needed, you can define different sender numbers for different environments:
 
 | Environment | Description |
 |---|---|
-| `sandbox` | Sender number for sandbox use |
-| `pre_release` | Sender number for pre-release use |
+| `sandbox` | Sender number used when you chat with or test a branch |
+| `pre_release` | Sender number for staging |
 | `live` | Sender number for production use |
 
 ## Example
@@ -129,10 +125,6 @@ conv.state.booking_ref = "ABC123"
 - keep templates short and clear
 - configure `env_phone_numbers` when sender numbers differ between environments
 - prefer template references over hard-coded SMS text in prompts
-
-!!! tip "Treat templates as reusable resources"
-
-    SMS templates are easier to manage when each template has one clear purpose and a stable name.
 
 ## Related pages
 

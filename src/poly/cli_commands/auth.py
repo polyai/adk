@@ -20,7 +20,7 @@ from poly.utils.credentials import (
     save_api_key_credential_file,
 )
 
-# Agent Studio refuses to create a PAT for a user who already holds this many.
+# Dialog Studio refuses to create a PAT for a user who already holds this many.
 MAX_PATS_PER_USER = 2
 
 
@@ -82,7 +82,7 @@ def _authenticate_and_save_key(jwt_access_token: str, region: str) -> None:
 
     The saved PAT for `region` is kept when it is still one of the signed-in user's PATs.
     Otherwise a new one is created, since the platform only shows a PAT's secret once. A
-    user already at the PAT limit is told to delete one in Agent Studio first.
+    user already at the PAT limit is told to delete one in Dialog Studio first.
     Waits for a new key to become active before returning, so a command run
     immediately afterwards (e.g. project creation) does not fail against a key
     the platform has not finished activating.
@@ -118,7 +118,7 @@ def _authenticate_and_save_key(jwt_access_token: str, region: str) -> None:
     if len(user_pats) >= MAX_PATS_PER_USER:
         error(
             f"You already have {len(user_pats)} personal access tokens on {region}, the"
-            " maximum. Delete one in Agent Studio (your account's Personal Access Token tab),"
+            " maximum. Delete one in Dialog Studio (your account's Personal Access Token tab),"
             " then run this command again."
         )
         sys.exit(1)
@@ -177,7 +177,7 @@ def _signin(region: str, auth_details: AuthDetails | None = None) -> str:
 
 
 class LoginCommand(BaseCommand):
-    """Log in to an existing Agent Studio account and save API key credentials."""
+    """Log in to an existing Dialog Studio account and save API key credentials."""
 
     command = "login"
 
@@ -189,9 +189,9 @@ class LoginCommand(BaseCommand):
         login_parser = subparsers.add_parser(
             "login",
             parents=[parents.verbose, parents.debug],
-            help="Log in to an existing Agent Studio account",
+            help="Log in to an existing Dialog Studio account",
             description=(
-                "Log in to your existing Agent Studio account and save API key credentials"
+                "Log in to your existing Dialog Studio account and save API key credentials"
                 " for CLI access.\n\n"
                 "This command will open a browser window for you to authenticate and authorize"
                 " the CLI. After successful authentication, the necessary API key credentials"
@@ -216,14 +216,14 @@ class LoginCommand(BaseCommand):
 
     @classmethod
     def login(cls, region: str | None = None) -> None:
-        """Log in to an existing Agent Studio account and save API key credentials."""
+        """Log in to an existing Dialog Studio account and save API key credentials."""
         import questionary
 
         from poly.output.console import plain, print_welcome_message, success
 
         print_welcome_message()
         plain(
-            "This will guide you through logging in to your Agent Studio account"
+            "This will guide you through logging in to your Dialog Studio account"
             " and setting up your API key for use with the ADK."
         )
         questionary.press_any_key_to_continue("Press any key to continue...").ask()

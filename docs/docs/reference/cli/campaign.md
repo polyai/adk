@@ -21,13 +21,17 @@ Outbound campaigns must be turned on for the project; otherwise every subcommand
 
 With `--json`, every `"success": false` result carries a short `error`. Once the project is loaded, it also carries `campaign`.
 
-Agent Studio lets two campaigns share a name, and a pull renames the newer one `{name} (1)` until a push sends that name. Until then, the shared name matches both: name the campaign by its new name or its folder.
+Dialog Studio lets two campaigns share a name, and a pull renames the newer one `{name} (1)` until a push sends that name. Until then, the shared name matches both: name the campaign by its new name or its folder.
 
 `--state` values are read as JSON when they parse as JSON, so `attempts=2`, `booked=true` and `note=null` give a number, a boolean and `null`. Any other value, such as `plan=gold`, is kept as a string. `--contact` and `--sample-outputs` take a JSON file. `--run` and `--last-send` take the JSON the previous step printed.
 
 | Argument | Description |
 |---|---|
 | `name` | The campaign's name or folder. |
+
+!!! warning "Five subcommands act on live"
+
+    `test`, `publish`, `pause`, `resume` and `archive` take effect straight away: `test` calls and texts the number you give it, and the others change what the live campaign does. Each asks for confirmation unless you pass `--force` or `--json`.
 
 ## `poly campaign validate`
 
@@ -120,10 +124,6 @@ poly campaign test 'Appointment reminders' --phone +15550100 --start-node 'Remin
 | `--timeout` | Seconds to wait for the step. Defaults to `600`. |
 | `--force` | Run without confirmation. Implied by `--json`. |
 
-!!! warning "This contacts a real phone"
-
-    `poly campaign test` runs the live campaign and calls or texts the number you give it.
-
 `--json` output shape:
 
 ~~~json
@@ -155,6 +155,8 @@ Its `result` names the nodes as `preview`'s does, as they are on `main`. The res
 ## `poly campaign publish`
 
 Publish the campaign's draft to live and start it. A paused campaign stays paused.
+
+Campaigns must first be set up for the project in Dialog Studio. If the platform says the project is not set up yet, publish or resume a campaign once in Dialog Studio, then run the command again.
 
 Examples:
 
@@ -224,10 +226,6 @@ poly campaign resume 'Appointment reminders'
 }
 ~~~
 
-!!! info "Set up campaigns once in Agent Studio"
-
-    Publishing or resuming needs the project's campaigns to have been set up, which only Agent Studio can do. If the platform says the project is not set up yet, publish or resume a campaign once in Agent Studio, then try again.
-
 ## `poly campaign archive`
 
 Archive a draft or paused campaign. Archiving cannot be undone, and an archived campaign is no longer pulled.
@@ -251,7 +249,3 @@ poly campaign archive 'Appointment reminders'
   "action": "archive"
 }
 ~~~
-
-!!! warning "These commands act on live"
-
-    `publish`, `pause`, `resume` and `archive` change what the live campaign does straight away. Each asks for confirmation unless you pass `--force` or `--json`. If one fails, the error is the platform's; running the command again shows where the campaign is.

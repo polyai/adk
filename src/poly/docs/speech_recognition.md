@@ -17,14 +17,14 @@ The voice channel's ASR model and turn-taking. Update only: the file can't be cr
 
 `asr_model` is optional: left out, the voice channel uses Auto, and removing it resets it on the
 next push. Give the model's `name`, as `poly library asr` lists it. A model is pulled as the
-`provider` and `model` Agent Studio stores when there's no saved list, the list doesn't have it,
+`provider` and `model` Dialog Studio stores when there's no saved list, the list doesn't have it,
 or more than one model has its name.
 
 `speech_end_delay_ms` is optional: left out, it uses the platform default, and removing it
 resets it on the next push.
 
 `barge_in` is always in the file, and can't be removed: set `enabled: false` to turn barge-in
-off. Older projects that set barge-in with Agent Studio's earlier ASR setting pull `enabled`
+off. Older projects that set barge-in with Dialog Studio's earlier ASR setting pull `enabled`
 from that setting, and the first change pushed to `barge_in` stores the whole section.
 
 ### Fields
@@ -41,7 +41,7 @@ An `asr_model` name not in the region's list fails `poly validate`. `asr_model` 
 neither applies then.
 
 If PolyAI manages the project's voice configuration, `speech_end_delay_ms` is overwritten at
-runtime. You can check on the project's **Voice › Model** page in Agent Studio, which shows a
+runtime. You can check on the project's **Voice › Model** page in Dialog Studio, which shows a
 **Best defaults** tag when it's managed.
 
 ### Example
@@ -88,7 +88,7 @@ A `corrections` list where each entry has:
 - **description**: What this correction fixes.
 - **regular_expressions**: List of regex rules, each with:
   - **regular_expression** (required): Regex pattern to match.
-  - **replacement** (required): Replacement string (supports capture groups like `\1`).
+  - **replacement** (optional, default `""`): Replacement string (supports capture groups like `\1`).
   - **replacement_type**: `full` (replace entire match, default) or `partial`/`substring` (replace within context).
 
 ### Example

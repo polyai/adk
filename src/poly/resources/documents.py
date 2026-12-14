@@ -72,7 +72,7 @@ class Document(Resource):
             )
 
     def _validate_path(self) -> None:
-        """Check the file name is a path Agent Studio accepts for a document."""
+        """Check the file name is a path Dialog Studio accepts for a document."""
         if not DOCUMENT_PATH_PATTERN.fullmatch(self.path):
             raise ValueError(
                 f"Document file name '{self.path}' contains invalid characters. Use only "
@@ -83,7 +83,7 @@ class Document(Resource):
 
     @classmethod
     def validate_collection(cls, resources: dict[str, "Document"]) -> None:
-        """Check the project holds no more documents than Agent Studio allows."""
+        """Check the project holds no more documents than Dialog Studio allows."""
         if len(resources) > MAX_DOCUMENTS:
             raise ValueError(
                 f"A project can have at most {MAX_DOCUMENTS} context documents, "

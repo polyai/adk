@@ -18,7 +18,7 @@ Topics live in the `topics/` directory.
 Each topic is stored as its own YAML file:
 
 ~~~text
-topics/{Topic Name}.yaml
+topics/{topic_name}.yaml
 ~~~
 
 The filename is derived from the topic's `name` field, cleaned to lowercase snake_case — a topic named `Opening Hours & Locations` is stored as `topics/opening_hours_locations.yaml`.
@@ -31,7 +31,7 @@ Each topic has five main fields, plus optional tags:
 |---|---|
 | `name` | The display name of the topic. This is the canonical name — the filename is derived from it. Can contain spaces, punctuation, and mixed case. |
 | `enabled` | Whether the topic is active. Default: `true`. |
-| `tags` | Optional labels for grouping and filtering topics in Agent Studio. See [Tags](#tags). |
+| `tags` | Optional labels for grouping and filtering topics in Dialog Studio. See [Tags](#tags). |
 | `example_queries` | Example user inputs that should retrieve the topic. |
 | `content` | Factual information retrieved by RAG. |
 | `actions` | Behavioral instructions the agent should follow when the topic is matched. |
@@ -101,7 +101,7 @@ This split is important: content is for facts, actions are for behavior.
 
 ## Tags
 
-`tags` is an optional list of labels for grouping and filtering topics in Agent Studio. Tags don't change how the agent behaves.
+`tags` is an optional list of labels for grouping and filtering topics in Dialog Studio. Tags don't change how the agent behaves.
 
 - `poly pull` writes `tags` only for topics that have tags.
 - A topic file without a `tags` key has no tags, so deleting the key clears them when you push.
@@ -117,7 +117,7 @@ This is the material that gets retrieved via RAG and made available to the agent
 
 - keep it factual
 - do not trigger behavior from content — no [`{{fn:...}}`](./functions.md)/[`{{ft:...}}`](./functions.md) function calls, no [`{{twilio_sms:...}}`](./sms.md) sends, no [`{{ho:...}}`](./handoffs.md) handoffs
-- references to factual resources are fine — [`{{attr:...}}`](./variants.md), [`{{tn:...}}`](./translations.md), and [`{{vrbl:...}}`/`$variable`](./variables.md) just substitute a value, so they're safe to use in content
+- references to factual resources are fine — [`{{attr:...}}`](./variants.md), [`{{tn:...}}`](./translations.md), and [`{{vrbl:...}}`](./variables.md) just substitute a value, so they're safe to use in content
 - use multi-line YAML (`|-`) for longer content
 
 ## Actions
@@ -136,7 +136,7 @@ This is the only place inside a topic where you should use references and behavi
 | `{{twilio_sms:template_name}}` | Reference an [SMS template](./sms.md) |
 | `{{ho:handoff_name}}` | Reference a [handoff](./handoffs.md) |
 | `{{tn:translation_key}}` | Reference a [translation](./translations.md) |
-| `$variable` | Reference a [state variable](./variables.md) |
+| `{{vrbl:variable}}` | Reference a [state variable](./variables.md) |
 
 ### Writing good actions
 
@@ -165,7 +165,9 @@ Use markdown headers like `##` and `###` to break up branches or conditions.
 
 - The filename must match the cleaned version of `name` — a mismatch raises a validation error on `pull` or `push`.
 - `name` cannot start with `Guardrail - `, which is reserved for guardrails.
+- A topic has at most 20 `example_queries`.
 - An example query cannot be empty or contain `|`.
+- `content` and `actions` cannot reference flow functions (`{{ft:...}}`) or entities (`{{entity:...}}`).
 
 ## Best practices
 
@@ -174,10 +176,7 @@ Use markdown headers like `##` and `###` to break up branches or conditions.
 - split large topics when they become too broad
 - prefer structured `##` branches in actions
 - disable topics with `enabled: false` during development instead of deleting them
-
-!!! tip "Tell, don't script"
-
-    Prefer instructions like "Tell the user that ..." over hard-coded dialog such as `Say: '...'`. This lets the agent vary phrasing naturally, especially across languages.
+- write "Tell the user that ..." rather than `Say: '...'`, so the agent can vary its phrasing, especially across languages
 
 ## Related pages
 

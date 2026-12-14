@@ -1,4 +1,4 @@
-"""Handling and managing an Agent Studio SMS Templates
+"""Handling and managing a Dialog Studio SMS Templates
 
 Copyright PolyAI Limited
 """

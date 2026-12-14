@@ -15,7 +15,10 @@ from typing import TYPE_CHECKING, Any, Optional
 
 from poly.cli_commands.base import BUILDER_API_GROUP, BaseCommand, Parents
 from poly.cli_commands.shared import (
+    DEPLOYED_ENV_CHOICES,
+    EnvChoices,
     branch_id_map,
+    env_type,
     fail,
     fetch_branch_id_map,
     load_project,
@@ -49,8 +52,12 @@ class DeploymentsCommand(BaseCommand):
             formatter_class=RawTextHelpFormatter,
         )
 
+        # `promote` is left out of the metavar and registered without help, so it
+        # still parses but isn't listed: merging into main deploys to live.
         deployments_subparsers = deployments_parser.add_subparsers(
-            dest="deployments_subcommand", required=True
+            dest="deployments_subcommand",
+            required=True,
+            metavar="{list,show,rollback,experiment}",
         )
 
         deployment_list_parser = deployments_subparsers.add_parser(
@@ -69,13 +76,10 @@ class DeploymentsCommand(BaseCommand):
         deployment_list_parser.add_argument(
             "--env",
             "-e",
-            type=str,
+            type=env_type,
             default=None,
-            choices=["sandbox", "pre-release", "live"],
-            help=(
-                "Environment to list deployments for. Defaults to live for projects using"
-                " simplified deployments, otherwise sandbox."
-            ),
+            choices=DEPLOYED_ENV_CHOICES,
+            help="Environment to list deployments for. Defaults to live.",
         )
         deployment_list_parser.add_argument(
             "--limit",
@@ -121,19 +125,15 @@ class DeploymentsCommand(BaseCommand):
         deployment_show_parser.add_argument(
             "--env",
             "-e",
-            type=str,
+            type=env_type,
             default=None,
-            choices=["sandbox", "pre-release", "live"],
-            help=(
-                "Environment to query. Defaults to live for projects using simplified"
-                " deployments, otherwise sandbox."
-            ),
+            choices=DEPLOYED_ENV_CHOICES,
+            help="Environment to query. Defaults to live.",
         )
 
         deployment_promote_parser = deployments_subparsers.add_parser(
             "promote",
             parents=[parents.path, parents.json, parents.verbose, parents.debug],
-            help="Promote a deployment to the next environment.",
             description=(
                 "Promote a deployment to the next environment.\n\nExamples:\n  poly deployments promote --from <deployment_id> --to <target_env>\n"
             ),
@@ -149,9 +149,9 @@ class DeploymentsCommand(BaseCommand):
         deployment_promote_parser.add_argument(
             "--to",
             dest="to_env",
-            type=str,
+            type=env_type,
             required=True,
-            choices=["pre-release", "live"],
+            choices=EnvChoices(["staging", "live"], hidden=("pre-release",)),
             help="Target environment to promote to.",
         )
         deployment_promote_parser.add_argument(
@@ -175,11 +175,10 @@ class DeploymentsCommand(BaseCommand):
         deployment_rollback_parser = deployments_subparsers.add_parser(
             "rollback",
             parents=[parents.path, parents.json, parents.verbose, parents.debug],
-            help="Rollback main to a previous version.",
+            help="Roll live back to a previous version.",
             description=(
-                "Rollback a deployment to a previous version.\n\n"
-                "Targets live for projects using simplified deployments, otherwise"
-                " sandbox.\n\nExamples:\n  poly deployments rollback --to <deployment_id>\n"
+                "Roll live back to a previous version.\n\n"
+                "Examples:\n  poly deployments rollback --to <version_hash>\n"
             ),
             formatter_class=RawTextHelpFormatter,
         )
@@ -892,7 +891,7 @@ class DeploymentsCommand(BaseCommand):
 
     @staticmethod
     def _default_experiment_name() -> str:
-        """Generate a default experiment name matching the Agent Studio UI format."""
+        """Generate a default experiment name matching the Dialog Studio UI format."""
         from datetime import datetime
 
         now = datetime.now()

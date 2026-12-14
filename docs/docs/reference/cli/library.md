@@ -5,7 +5,7 @@ description: Reference for the `poly library` command.
 
 # `poly library`
 
-List the language models and ASR models Agent Studio offers in a region. `poly library` requires a subcommand.
+List the language models and ASR models Dialog Studio offers in a region. `poly library` requires a subcommand.
 
 Examples:
 

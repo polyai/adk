@@ -235,7 +235,7 @@ class Library:
 
 # Model references in resource files.
 #
-# Agent Studio stores a model by its IDs. On disk a reference is written as the model's name
+# Dialog Studio stores a model by its IDs. On disk a reference is written as the model's name
 # when the library has exactly one model with that name, and as the IDs otherwise. A name is
 # turned back into IDs when the files are read, so a name left on a loaded resource is one the
 # library couldn't resolve.
