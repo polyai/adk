@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v0.100.1 (2026-12-14)
+
+### Performance Improvements
+
+- Complete branch names from the saved list ([#409](https://github.com/polyai/adk/pull/409),
+  [`ff03c37`](https://github.com/polyai/adk/commit/ff03c3757aed74225125bd49d8948319ab06d598))
+
+
 ## v0.100.0 (2026-12-14)
 
 ### Features
