@@ -116,6 +116,8 @@ nav:
       - Build a restaurant booking agent: tutorials/restaurant-booking-agent.md
       - Examples:
           - Examples: examples/index.md
+          - Transfer a caller to a person: examples/transfer-to-a-person.md
+          - Time-aware greeting: examples/time-aware-greeting.md
           - Venue-specific goodbye: examples/venue-specific-goodbye.md
 
   - Reference:
