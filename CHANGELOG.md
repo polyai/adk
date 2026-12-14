@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.99.8 (2026-12-14)
+
+### Bug Fixes
+
+- Report every file that can't be read, not just the first
+  ([#465](https://github.com/polyai/adk/pull/465),
+  [`e927f27`](https://github.com/polyai/adk/commit/e927f27b7ab39c4deb78e58e7523ea1a5b363a9d))
+
+
 ## v0.99.7 (2026-12-11)
 
 ### Bug Fixes
