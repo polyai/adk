@@ -32,9 +32,14 @@ _IMPORT_ERROR_CATCHERS = {"ImportError", "ModuleNotFoundError", "Exception", "Ba
 # folder starts with a digit or is a keyword. Prefixing the folder makes the file parse with every
 # line where it was; nothing here looks up the folder's name.
 _FLOW_IMPORT_FOLDER = re.compile(r"\bflows\.(\w+)\.functions\b")
-# Comments that make ty ignore an unresolved import on their line.
+# The rules ty reports an unresolved import under: a module it can't find, and a name the module
+# doesn't define.
+_UNRESOLVED_IMPORT_RULES = ("import-not-found", "missing-module-member")
+# Comments that make ty ignore an unresolved import on their line. ty still honours
+# `unresolved-import`, the former name of both rules.
 _IGNORE_COMMENT = re.compile(
-    r"#\s*(?:type:\s*ignore\b|ty:\s*ignore(?:\[[^\]]*\bunresolved-import\b|(?!\[)))"
+    r"#\s*(?:type:\s*ignore\b|ty:\s*ignore(?:\[[^\]]*"
+    r"\b(?:import-not-found|missing-module-member|unresolved-import)\b|(?!\[)))"
 )
 
 
@@ -79,10 +84,10 @@ def function_code_errors(root_path: str) -> list[CodeError]:
             (
                 diagnostic["location"]["path"].replace("\\", "/"),
                 int(diagnostic["location"]["positions"]["begin"]["line"]),
-                diagnostic["description"].removeprefix("unresolved-import: "),
+                diagnostic["description"].removeprefix(f"{diagnostic['check_name']}: "),
             )
             for diagnostic in _run_ty(root_path, targets)
-            if diagnostic.get("check_name") == "unresolved-import"
+            if diagnostic.get("check_name") in _UNRESOLVED_IMPORT_RULES
         ]
     except (
         OSError,
