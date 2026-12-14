@@ -207,8 +207,7 @@ class ChatCommand(BaseCommand):
                 else:
                     error(f"Input file not found: {args.input_file}")
                 sys.exit(1)
-            with src:
-                input_messages = [line.rstrip("\r\n") for line in src]
+            input_messages = src.splitlines()
         elif args.messages:
             input_messages = args.messages
         cls.chat(

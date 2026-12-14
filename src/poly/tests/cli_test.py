@@ -1988,6 +1988,29 @@ class ChatArgumentsTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             AgentStudioCLI().main(["chat", "--sip-header", "X-Customer-ID"])
 
+    @patch("poly.cli_commands.chat.ChatCommand.chat")
+    def test_input_file_lines_are_sent_as_messages(self, mock_chat):
+        with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as f:
+            f.write("Hello\r\nI'd like to book a table\n/exit\n")
+        self.addCleanup(os.remove, f.name)
+
+        AgentStudioCLI().main(["chat", "--input-file", f.name])
+
+        self.assertEqual(
+            mock_chat.call_args.kwargs["input_messages"],
+            ["Hello", "I'd like to book a table", "/exit"],
+        )
+
+    @patch("poly.cli_commands.chat.ChatCommand.chat")
+    def test_input_file_dash_reads_stdin(self, mock_chat):
+        with patch("sys.stdin", StringIO("Hello\nWhat time do you open?\n")):
+            AgentStudioCLI().main(["chat", "--input-file", "-"])
+
+        self.assertEqual(
+            mock_chat.call_args.kwargs["input_messages"],
+            ["Hello", "What time do you open?"],
+        )
+
 
 class ChatCommandTest(unittest.TestCase):
     """Tests for ChatCommand.chat.
