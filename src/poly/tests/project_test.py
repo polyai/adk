@@ -5726,6 +5726,51 @@ class UpdatePulledResourcesDeleteAbsentTypesTest(unittest.TestCase):
             "delete_resource should be called for every entity when Entity type is absent",
         )
 
+    def test_absent_type_keeps_a_locally_edited_resource(self):
+        """A resource edited since the last pull survives its whole type being deleted upstream."""
+        project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+        incoming_resources = deepcopy(project.resources)
+        del incoming_resources[Topic]
+        self.mock_api_handler.pull_resources.return_value = (incoming_resources, [], {})
+        edited, *unedited = project.resources[Topic].values()
+        edited.content += " as last pulled"
+
+        project.pull_project(force=False)
+
+        removed_paths = [call[0][0] for call in self.mock_os_remove.call_args_list]
+        self.assertNotIn(edited.get_path(TEST_DIR), removed_paths)
+        for topic in unedited:
+            self.assertIn(topic.get_path(TEST_DIR), removed_paths)
+
+    def test_absent_multi_resource_type_keeps_a_locally_edited_entry(self):
+        project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+        incoming_resources = deepcopy(project.resources)
+        del incoming_resources[Entity]
+        self.mock_api_handler.pull_resources.return_value = (incoming_resources, [], {})
+        edited, *unedited = project.resources[Entity].values()
+        edited.description += " as last pulled"
+
+        MultiResourceYamlResource._file_cache.clear()
+        with patch.object(Entity, "delete_resource") as mock_delete:
+            project.pull_project(force=False)
+        MultiResourceYamlResource._file_cache.clear()
+
+        deleted_paths = {call[0][0] for call in mock_delete.call_args_list}
+        self.assertEqual(deleted_paths, {entity.get_path(TEST_DIR) for entity in unedited})
+
+    def test_forced_pull_deletes_an_edited_resource_of_an_absent_type(self):
+        project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+        incoming_resources = deepcopy(project.resources)
+        del incoming_resources[Topic]
+        self.mock_api_handler.pull_resources.return_value = (incoming_resources, [], {})
+        edited = next(iter(project.resources[Topic].values()))
+        edited.content += " as last pulled"
+
+        project.pull_project(force=True)
+
+        removed_paths = [call[0][0] for call in self.mock_os_remove.call_args_list]
+        self.assertIn(edited.get_path(TEST_DIR), removed_paths)
+
     def test_absent_multi_resource_type_deletion_reaches_disk(self):
         """The deletions are batched into the file cache, so they have to be flushed.
 
@@ -10974,7 +11019,10 @@ class OutboundCampaignSyncTest(unittest.TestCase):
         self.assertEqual(commands, [])
 
     def test_campaign_removed_remotely_with_a_local_node_fails_validation(self):
-        """A local node keeps the campaign's file, which then has nodes but no campaign."""
+        """Local nodes keep the campaign's file, which then has nodes but no campaign.
+
+        The new node and the edited one stay; the unedited nodes go with the campaign.
+        """
         data = self._yaml()
         self._node(data, "First call")["default_route"] = "Wait"
         data["nodes"].append(
@@ -10989,7 +11037,7 @@ class OutboundCampaignSyncTest(unittest.TestCase):
         )
 
         self.assertEqual(conflicts, [])
-        self.assertEqual([node["name"] for node in self._yaml()["nodes"]], ["Wait"])
+        self.assertEqual([node["name"] for node in self._yaml()["nodes"]], ["First call", "Wait"])
         errors = "\n".join(self.project.validate_project())
         self.assertIn(os.path.join("outbound_campaigns", "reminders", "campaign.yaml"), errors)
         self.assertIn("If the campaign was deleted or archived in Dialog Studio", errors)

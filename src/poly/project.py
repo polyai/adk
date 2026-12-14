@@ -1513,7 +1513,11 @@ class AgentStudioProject:
                 and resource_type in self._not_loaded_resources
             ):
                 continue
-            deleted_paths = {res.get_path(self.root_path) for res in original.values()}
+            deleted_paths = {
+                res.get_path(self.root_path)
+                for res in original.values()
+                if force or not self._edited_locally(res, original_resource_mappings)
+            }
             for file_path in self._sort_paths_for_reverse_deletion(deleted_paths, resource_type):
                 resource_type.delete_resource(file_path, save_to_cache=True)
 
@@ -1771,7 +1775,8 @@ class AgentStudioProject:
             ):
                 continue
             for resource in original.values():
-                resource_type.delete_resource(resource.get_path(self.root_path))
+                if force or not self._edited_locally(resource, original_resource_mappings):
+                    resource_type.delete_resource(resource.get_path(self.root_path))
 
         return files_with_conflicts
 
@@ -3125,6 +3130,22 @@ class AgentStudioProject:
             ):
                 return relative
         return os.path.relpath(path, self.root_path)
+
+    def _edited_locally(self, pulled: Resource, resource_mappings: list[ResourceMapping]) -> bool:
+        """Return whether the local copy of a pulled resource differs from it.
+
+        A resource that is gone locally isn't edited. One that can't be read counts as edited,
+        so it is never deleted unseen.
+        """
+        try:
+            local = self.read_local_resource(
+                self._make_resource_mapping(pulled), resource_mappings=resource_mappings
+            )
+        except FileNotFoundError:
+            return False
+        except (ValueError, TypeError):
+            return True
+        return local.is_modified(pulled.compute_hash())
 
     def _kept_resource_changed(self, local_resource: Resource, file_path: str) -> bool:
         """Return whether a kept resource differs from the last pull.
