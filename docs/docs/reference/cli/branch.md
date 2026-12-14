@@ -85,8 +85,8 @@ poly branch create my-feature --from other-branch
 | Flag | Description |
 |---|---|
 | `--env`, `--environment` | Fill the new branch with a deployed environment's snapshot, replacing the state of the branch it was created from. Choices: `staging`, `live`. |
-| `--from BRANCH` | Source the new branch from a different existing branch instead of your current one: `main`, or a branch made directly from `main`. |
-| `--force`, `-f` | With `--env`, create the branch even if you have unpushed local changes. The environment's snapshot replaces them. |
+| `--from BRANCH` | Source the new branch from a different existing branch instead of your current one: `main`, or a branch made directly from `main`. Your files are pulled from that branch. |
+| `--force`, `-f` | With `--env`, or `--from` a branch other than your current one, create the branch even if you have unpushed local changes. The pulled files replace them. |
 
 When `--env live` or `--env staging` is specified:
 
@@ -94,6 +94,8 @@ When `--env live` or `--env staging` is specified:
 - the new branch is created from your current branch, or from the branch given with `--from`
 - the version of the deployed environment is pulled into your local files
 - that version is immediately pushed to the new branch, leaving a clean slate for hotfix changes
+
+Created from your current branch, the new branch keeps your unpushed changes. Created `--from` a different branch, it holds that branch's content, so your files are pulled from it, as [`poly branch switch`](#poly-branch-switch) does: with unpushed changes the command fails unless `--force` is passed, which discards them.
 
 !!! warning "Merging an `--env` branch can roll back `main`"
 

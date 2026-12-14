@@ -323,7 +323,9 @@ class BranchCreateFromEnvTest(unittest.TestCase):
         call_kwargs = self.proj.pull_project_from_env.call_args[1]
         self.assertEqual(call_kwargs["env"], "live")
         self.assertIs(call_kwargs["format"], False)
-        self.proj.create_branch.assert_called_once_with("my-branch", source_branch_name=None)
+        self.proj.create_branch.assert_called_once_with(
+            "my-branch", source_branch_name=None, force=True
+        )
         self.proj.push_project.assert_called_once_with(
             force=True,
             skip_validation=True,
@@ -341,7 +343,9 @@ class BranchCreateFromEnvTest(unittest.TestCase):
         call_kwargs = self.proj.pull_project_from_env.call_args[1]
         self.assertEqual(call_kwargs["env"], "pre-release")
         self.assertIs(call_kwargs["format"], False)
-        self.proj.create_branch.assert_called_once_with("my-branch", source_branch_name=None)
+        self.proj.create_branch.assert_called_once_with(
+            "my-branch", source_branch_name=None, force=False
+        )
         self.proj.push_project.assert_called_once_with(
             force=True,
             skip_validation=True,
@@ -364,7 +368,9 @@ class BranchCreateFromEnvTest(unittest.TestCase):
             BranchCommand.branch_create(TEST_DIR, "my-branch", env="live", force=False)
 
         self.assertIn("No resources returned from environment 'live'", str(ctx.exception))
-        self.proj.create_branch.assert_called_once_with("my-branch", source_branch_name=None)
+        self.proj.create_branch.assert_called_once_with(
+            "my-branch", source_branch_name=None, force=False
+        )
         self.proj.pull_project_from_env.assert_called_once()
         pull_kwargs = self.proj.pull_project_from_env.call_args[1]
         self.assertEqual(pull_kwargs["env"], "live")
@@ -376,7 +382,9 @@ class BranchCreateFromEnvTest(unittest.TestCase):
         BranchCommand.branch_create(TEST_DIR, "my-branch", env="sandbox", force=False)
 
         self.proj.pull_project_from_env.assert_not_called()
-        self.proj.create_branch.assert_called_once_with("my-branch", source_branch_name=None)
+        self.proj.create_branch.assert_called_once_with(
+            "my-branch", source_branch_name=None, force=False
+        )
         self.proj.push_project.assert_not_called()
 
     @patch("poly.output.console.error")
@@ -427,7 +435,9 @@ class BranchCreateFromEnvTest(unittest.TestCase):
         BranchCommand.branch_create(TEST_DIR, "my-branch", env=None, force=False)
 
         # No source branch is passed: the CLI relies on the project's own branch state.
-        self.proj.create_branch.assert_called_once_with("my-branch", source_branch_name=None)
+        self.proj.create_branch.assert_called_once_with(
+            "my-branch", source_branch_name=None, force=False
+        )
         message = mock_success.call_args[0][0]
         self.assertIn("my-branch", message)
         self.assertIn("feature-a", message)
@@ -438,7 +448,7 @@ class BranchCreateFromEnvTest(unittest.TestCase):
         self.proj.branch_id = "branch-a-id"
         self.proj.get_current_branch.return_value = "feature-a"
 
-        def create_and_switch(_branch_name, source_branch_name=None):
+        def create_and_switch(_branch_name, source_branch_name=None, force=False):
             self.proj.branch_id = "new-branch-id"
             return "new-branch-id"
 
@@ -462,7 +472,9 @@ class BranchCreateFromEnvTest(unittest.TestCase):
         BranchCommand.branch_create(TEST_DIR, "my-branch", env=None, force=False)
 
         self.proj.pull_project_from_env.assert_not_called()
-        self.proj.create_branch.assert_called_once_with("my-branch", source_branch_name=None)
+        self.proj.create_branch.assert_called_once_with(
+            "my-branch", source_branch_name=None, force=False
+        )
         self.proj.push_project.assert_not_called()
 
     def test_branch_create_env_does_not_push_when_create_branch_fails(self):
@@ -474,7 +486,9 @@ class BranchCreateFromEnvTest(unittest.TestCase):
             BranchCommand.branch_create(TEST_DIR, "my-branch", env="live", force=False)
 
         self.assertEqual(ctx.exception.code, 1)
-        self.proj.create_branch.assert_called_once_with("my-branch", source_branch_name=None)
+        self.proj.create_branch.assert_called_once_with(
+            "my-branch", source_branch_name=None, force=False
+        )
         self.proj.pull_project_from_env.assert_not_called()
         self.proj.push_project.assert_not_called()
 
@@ -528,7 +542,9 @@ class BranchCreateFromSourceBranchTest(unittest.TestCase):
 
         BranchCommand.run(args)
 
-        self.proj.create_branch.assert_called_once_with("my-branch", source_branch_name="feature-b")
+        self.proj.create_branch.assert_called_once_with(
+            "my-branch", source_branch_name="feature-b", force=False
+        )
 
     @patch("poly.cli_commands.branch.json_print")
     def test_json_output_reports_the_source_branch_as_the_base(self, mock_json):
@@ -546,6 +562,15 @@ class BranchCreateFromSourceBranchTest(unittest.TestCase):
                 "new_branch_id": "new-branch-id",
                 "branch_name": "my-branch",
             },
+        )
+
+    @patch("poly.output.console.success")
+    def test_force_is_forwarded_to_discard_changes(self, _mock_success):
+        """--force lets create --from replace uncommitted changes, as switch --force does."""
+        BranchCommand.branch_create(TEST_DIR, "my-branch", force=True, source_branch="feature-b")
+
+        self.proj.create_branch.assert_called_once_with(
+            "my-branch", source_branch_name="feature-b", force=True
         )
 
     @patch("poly.cli_commands.branch.json_print")

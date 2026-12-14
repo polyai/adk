@@ -713,8 +713,11 @@ class BranchCommand(BaseCommand):
         else:
             base_branch_id = project.branch_id
             base_branch_name = project.get_current_branch()
+        pulls_source = base_branch_id != project.branch_id
         try:
-            new_branch_id = project.create_branch(branch_name, source_branch_name=source_branch)
+            new_branch_id = project.create_branch(
+                branch_name, source_branch_name=source_branch, force=force
+            )
         except (ValueError, PlatformAPIError) as e:
             if output_json:
                 json_print({"success": False, "error": str(e)})
@@ -742,6 +745,8 @@ class BranchCommand(BaseCommand):
         else:
             error("Failed to create the branch.")
             sys.exit(1)
+        if pulls_source:
+            success(f"Pulled {project.account_id}/{project.project_id}")
 
         # Pushes existing state of env to provide clean slate for hotfixes.
         if env in ["pre-release", "live"]:

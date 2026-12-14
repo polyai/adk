@@ -5633,6 +5633,7 @@ class SwitchBranchTest(unittest.TestCase):
         )
 
         self.mock_api.create_branch.assert_called_once_with("feature-b", "id-a")
+        self.mock_pull.assert_not_called()
 
     def test_create_switches_to_existing_branch_without_creating(self):
         self.mock_get_diffs.return_value = {}
@@ -7843,10 +7844,18 @@ class CreateBranchDeploymentModeTest(unittest.TestCase):
         self.project._api_handler = self.mock_api
         self.save_config_patcher = patch.object(AgentStudioProject, "save_config")
         self.mock_save_config = self.save_config_patcher.start()
+        self.pull_patcher = patch.object(
+            AgentStudioProject, "pull_project", return_value=([], {})
+        )
+        self.mock_pull = self.pull_patcher.start()
+        self.diffs_patcher = patch.object(AgentStudioProject, "get_diffs", return_value={})
+        self.mock_get_diffs = self.diffs_patcher.start()
         self._set_current_branch("main")
 
     def tearDown(self):
         self.save_config_patcher.stop()
+        self.pull_patcher.stop()
+        self.diffs_patcher.stop()
 
     def _set_deployment_mode(self, mode: str) -> None:
         """Put the project in the given deployment mode."""
@@ -7992,6 +8001,55 @@ class CreateBranchDeploymentModeTest(unittest.TestCase):
         self.assertEqual(new_branch_id, "new-branch-id")
         self.mock_api.create_branch.assert_called_once_with("my-feature", "branch-feature-b")
         self.assertEqual(self.project.branch_id, "new-branch-id")
+
+    def _on_feature_a(self) -> None:
+        self._set_deployment_mode("releases_branches")
+        self._set_current_branch("branch-feature-a")
+        self.mock_api.get_branches.return_value = {
+            "main": {"branchId": "main", "name": "main"},
+            "feature-a": {"branchId": "branch-feature-a", "parentBranchId": "main"},
+        }
+
+    def test_creating_from_another_branch_pulls_its_files(self):
+        """The new branch holds the source branch's content, so its files are pulled, as a
+        switch does."""
+        self._on_feature_a()
+
+        self.project.create_branch("my-feature", source_branch_name="main")
+
+        self.mock_pull.assert_called_once_with(force=True)
+
+    def test_creating_from_another_branch_with_changes_is_refused(self):
+        """Uncommitted changes would be replaced, so nothing is created without force."""
+        self._on_feature_a()
+        self.mock_get_diffs.return_value = {"topics/a.yaml": "changed"}
+
+        with self.assertRaisesRegex(ValueError, "uncommitted changes"):
+            self.project.create_branch("my-feature", source_branch_name="main")
+
+        self.mock_api.create_branch.assert_not_called()
+        self.mock_pull.assert_not_called()
+        self.assertEqual(self.project.branch_id, "branch-feature-a")
+
+    def test_force_creates_from_another_branch_and_discards_changes(self):
+        self._on_feature_a()
+        self.mock_get_diffs.return_value = {"topics/a.yaml": "changed"}
+
+        self.project.create_branch("my-feature", source_branch_name="main", force=True)
+
+        self.mock_api.create_branch.assert_called_once_with("my-feature", "main")
+        self.mock_pull.assert_called_once_with(force=True)
+
+    def test_creating_from_the_current_branch_leaves_the_files(self):
+        """A branch made from the current branch holds what the files already track."""
+        self._set_deployment_mode("releases_branches")
+        self._set_current_branch("main")
+        self.mock_api.get_branches.return_value = {"main": {"branchId": "main"}}
+
+        self.project.create_branch("my-feature", source_branch_name="main")
+        self.project.create_branch("other-feature")
+
+        self.mock_pull.assert_not_called()
 
     def test_unknown_source_branch_is_rejected_without_creating(self):
         """Naming a branch that does not exist remotely fails before anything is created."""

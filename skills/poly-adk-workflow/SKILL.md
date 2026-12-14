@@ -102,7 +102,7 @@ A project looks like:
 
 ```bash
 poly pull                        # 1. start from the latest state on main
-poly branch create <name> --from main  # 2. create + switch to a branch (keeps local edits)
+poly branch create <name> --from main  # 2. create + switch to a branch from main
 # 3. edit resource files on disk
 poly status                      # 4. see unpushed local changes
 poly diff                        #    inspect them in detail
