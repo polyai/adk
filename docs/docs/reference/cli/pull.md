@@ -16,7 +16,7 @@ poly pull --format
 poly pull --include-rtc
 ~~~
 
-Without `--force`, `poly pull` merges what changed in Dialog Studio into your files. When every resource of a type has been deleted in Dialog Studio, the ones you haven't changed are deleted locally, and the ones you have changed are kept, so your next `poly push` sends them back.
+Without `--force`, `poly pull` merges what changed in Dialog Studio into your files. A resource deleted in Dialog Studio that you haven't changed locally is deleted when you pull.
 
 If the branch you are currently on no longer exists in Dialog Studio, `poly pull` automatically switches to the `main` branch and displays a warning message with the new branch name.
 
