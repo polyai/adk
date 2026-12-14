@@ -389,6 +389,11 @@ class ChatLLMSettings(ChannelLLMSettings):
             )
         }
 
+    def validate(self, resource_mappings: list[ResourceMapping] = None, **kwargs) -> None:
+        """Validate the chat LLM settings."""
+        super().validate(resource_mappings=resource_mappings, **kwargs)
+        utils.validate_webchat_siblings(type(self), resource_mappings)
+
 
 @dataclass
 class ChannelGreeting(MultiResourceYamlResource):
