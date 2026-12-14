@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.100.0 (2026-12-14)
+
+### Features
+
+- Save branch names so poly status doesn't fetch them
+  ([#403](https://github.com/polyai/adk/pull/403),
+  [`5e8abe5`](https://github.com/polyai/adk/commit/5e8abe50df4e1cf44b4f4d4197c81206a7c9349f))
+
+
 ## v0.99.9 (2026-12-14)
 
 ### Performance Improvements
