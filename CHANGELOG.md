@@ -2,6 +2,30 @@
 
 <!-- version list -->
 
+## v0.100.2 (2026-12-14)
+
+### Bug Fixes
+
+- Read chat --input-file messages line by line instead of crashing
+  ([#489](https://github.com/polyai/adk/pull/489),
+  [`e2ca8d0`](https://github.com/polyai/adk/commit/e2ca8d0a9e7ade26328d90d9374545558685a72a))
+
+### Continuous Integration
+
+- Stop trusting the coverage artifact and move bot secrets into environments
+  ([#486](https://github.com/polyai/adk/pull/486),
+  [`06d0726`](https://github.com/polyai/adk/commit/06d0726b22373546a32faa24e14aa5d11dfbc77f))
+
+### Documentation
+
+- Add transfer to a person and time-aware greeting examples
+  ([#484](https://github.com/polyai/adk/pull/484),
+  [`41b2ede`](https://github.com/polyai/adk/commit/41b2edea5cb0d69fec4ed29382bc806a0ebf7848))
+
+- Say Dialog Studio in the poly status reference ([#485](https://github.com/polyai/adk/pull/485),
+  [`54b994f`](https://github.com/polyai/adk/commit/54b994f58cf4710193560bac78c9f858b70bda6f))
+
+
 ## v0.100.1 (2026-12-14)
 
 ### Performance Improvements
