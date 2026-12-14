@@ -15,10 +15,10 @@ Handoffs configure SIP call transfers for voice agents. `config/handoffs.yaml` h
 Each handoff has:
 - **name** (string): Identifier for the handoff, up to 100 characters, unique within the file. Referenced in rules as `{{ho:handoff_name}}`.
 - **description** (string): What this handoff does, up to 300 characters.
-- **is_default** (bool): Whether this is the default handoff.
+- **is_default** (bool): Whether this is the default handoff. Exactly one handoff must have `is_default: true`; zero or more than one fails validation.
 - **sip_config** (object): Transfer method configuration (see below).
 - **sip_headers** (list, optional): Custom SIP headers as `key`/`value` pairs, both text. A `key` is at most 100 letters, digits or `!#$%&'*+-.^_~`; a `value` is at most 1,000 printable ASCII characters.
-- **transfer_test_calls** (bool, optional): Whether test calls (from Agent Studio and the ADK) really transfer to this destination. Defaults to `true`; set `false` to stop test calls transferring here. A pull only writes it when it is `false`.
+- **transfer_test_calls** (bool, optional): Whether test calls (from Dialog Studio and the ADK) really transfer to this destination. Defaults to `true`, so test calls ring the real number. Set it to `false` to avoid ringing real lines while testing. A pull only writes it when it is `false`.
 
 ## SIP config types
 
@@ -28,12 +28,14 @@ Each handoff has:
 | **refer** | Transfer existing call | `phone_number` (E.164, up to 100 characters) |
 | **bye** | End call | No extra fields |
 
+To send callers to an ordinary phone number, use `refer` with the number in E.164 format: `+` and the country code, such as `+442071234567`. `invite` is for advanced SIP setups.
+
 ## Example
 ```yaml
 handoffs:
   - name: escalation_handoff
     description: Transfer to a live agent for complex issues
-    is_default: false
+    is_default: true
     sip_config:
       method: refer
       phone_number: "+15551234567"
@@ -49,7 +51,7 @@ handoffs:
 
 ## Reasons
 
-A reason tells the agent when to hand off and what to do on each channel. When a project has reasons, the agent hands off by reason, and the reason's outcome for the conversation's channel decides what happens. A project without reasons keeps handing off to destinations as before.
+A reason tells the agent when to hand off and what to do on each channel. When a project has reasons, the agent hands off by reason, and the reason's outcome for the conversation's channel decides what happens. A project without reasons hands off directly to destinations.
 
 Each reason has:
 - **name** (string): Up to 100 characters, unique within the file.
@@ -65,9 +67,9 @@ Wording and messages are up to 300 characters and may reference a state variable
 
 A reason is always available to the agent. There is no setting for this yet.
 
-The file is the whole list: a push deletes reasons that aren't in `reasons`, and a file without `reasons` has none.
+The file is the whole list: a push deletes reasons that aren't in `reasons`, and a file without `reasons` has none. Run `poly pull` before editing `handoffs.yaml`, so the file holds every reason and destination the project already has.
 
-To delete a destination that a reason transfers to, point the reason at another destination in the same push; `poly validate` refuses a `transfer_to` that names no destination. A destination deleted in Agent Studio moves its reasons to the default destination, and the next pull shows that. If no destination is left, the reason keeps the deleted destination's id, and `poly validate` reports it until you add one.
+To delete a destination that a reason transfers to, point the reason at another destination in the same push; `poly validate` refuses a `transfer_to` that names no destination. A destination deleted in Dialog Studio moves its reasons to the default destination, and the next pull shows that. If no destination is left, the reason keeps the deleted destination's id, and `poly validate` reports it until you add one.
 
 ## Default transfer message
 
@@ -83,13 +85,13 @@ transfer_message:
 ## Example with reasons
 ```yaml
 handoffs:
-  - name: Front desk
+  - name: front_desk
     description: Reception
     is_default: true
     sip_config:
       method: refer
       phone_number: "+15551234567"
-  - name: Billing
+  - name: billing
     description: Billing team
     is_default: false
     sip_config:
@@ -101,7 +103,7 @@ reasons:
     key: BILLING_DISPUTE
     description: The caller disputes a charge on their bill.
     call:
-      transfer_to: Billing
+      transfer_to: billing
       wording: I'll put you through to our billing team.
     chat:
       message: Explain that billing disputes are handled by phone and give the billing number.
@@ -120,7 +122,7 @@ transfer_message:
 - **In topics/flows**: Instruct the LLM to call a function that performs the handoff (e.g. `{{fn:transfer_call}}`).
 
 ## Best practices
-- Use clear, descriptive handoff names.
+- Use clear, descriptive snake_case handoff names (e.g. `front_desk`), so `{{ho:front_desk}}` references resolve.
 - Use E.164 format for phone numbers.
 - One handoff config per purpose (don't reuse the same config for different transfer destinations).
 - Write a reason's `description` as the situation the agent should recognise, not as an instruction to transfer.

@@ -42,7 +42,7 @@ def _parse_bool_flag(value: str) -> bool:
 
 
 class MetricsCommand(BaseCommand):
-    """Manage custom metrics in the Agent Studio project."""
+    """Manage custom metrics in the Dialog Studio project."""
 
     command = "metrics"
     group = BUILDER_API_GROUP
@@ -53,9 +53,9 @@ class MetricsCommand(BaseCommand):
         metrics_parser = subparsers.add_parser(
             "metrics",
             parents=[parents.verbose],
-            help="Manage custom metrics in the Agent Studio project.",
+            help="Manage custom metrics in the Dialog Studio project.",
             description=(
-                "Manage custom metrics in the Agent Studio project.\n\n"
+                "Manage custom metrics in the Dialog Studio project.\n\n"
                 "Define custom metrics (list, add, edit, import, export) and read\n"
                 "metric values (available, query, score).\n\n"
                 "Examples:\n"

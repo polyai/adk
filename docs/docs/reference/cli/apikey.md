@@ -23,9 +23,9 @@ poly apikey --region studio --type model --expires-in 30d
 
 ### Key types and expiry
 
-`--type` picks what the key can call. It maps to the two choices on Agent Studio's API keys page:
+`--type` picks what the key can call. It maps to the two choices on Dialog Studio's API keys page:
 
-| `--type` | Can call | Agent Studio shows | Exported as |
+| `--type` | Can call | Dialog Studio shows | Exported as |
 |---|---|---|---|
 | `agent` (default) | Every API: ADK work, the Data API, the Builder and Data MCP servers, and the Models API | All APIs | `POLY_API_KEY`, and saved to `~/.poly/credentials.json` |
 | `model` | Only the Models / realtime API | Model API | `POLY_MODEL_API_KEY` only |
@@ -46,9 +46,6 @@ Each type has its own variable, so the two keys live side by side: creating, reu
 
 Exit codes: `0` on success, `1` on a sign-in, account, or API failure, `2` when the platform doesn't accept the `POLY_API_KEY` in your profile for the account and `--force` was not passed.
 
-!!! info "Which region should I pick?"
-    `--region` is required. `studio` is the self-serve cluster individual developers sign up on via GitHub. Pick a production region (`us`, `uk`, `eu`) only if you already have an enterprise account provisioned there; those regions require signing in through the standard email/SSO login page rather than GitHub, since the GitHub-only client only exists for `studio`.
-
 ### Windows
 
 Install [uv](https://docs.astral.sh/uv/) with `winget install astral-sh.uv`. If `poly` is not found after installing, run `uv tool update-shell` and open a new terminal. `POLY_API_KEY` is written to your user environment (`HKCU\Environment`) rather than a shell profile file — it is visible in new terminals and under System Properties → Environment Variables → User variables.
@@ -57,7 +54,7 @@ Install [uv](https://docs.astral.sh/uv/) with `winget install astral-sh.uv`. If 
 |---|---|
 | `--region REGION` | Region/cluster to create the key for. Required. One of `us`, `eu`, `uk`, `studio` — see [Regions](../cli.md#regions). |
 | `--key-name NAME` | Name for the account-scoped API key. Defaults to `cli-generated-key` for `studio`, or `cli-generated-key-<region>` for any other region, with `-model` added for a model key. |
-| `--type {agent,model}` | What the key can call. `agent` (default) is every API ("All APIs" in Agent Studio); `model` is the Models / realtime API only ("Model API"), exported as `POLY_MODEL_API_KEY` instead. See [Key types and expiry](#key-types-and-expiry). |
+| `--type {agent,model}` | What the key can call. `agent` (default) is every API ("All APIs" in Dialog Studio); `model` is the Models / realtime API only ("Model API"), exported as `POLY_MODEL_API_KEY` instead. See [Key types and expiry](#key-types-and-expiry). |
 | `--expires-in {30d,90d,365d,never}` | How long until a new key expires. Defaults to `90d`. Doesn't change a key reused from your profile. |
 | `--account-id ID` | Account ID to scope the key to. Skips polling for a newly created account. With more than one account and no `--account-id`, a terminal shows a picker; otherwise the command stops and lists the accounts. |
 | `--force`, `-f` | Create a new key and overwrite any `POLY_API_KEY` already in your profile, even one that still works. |

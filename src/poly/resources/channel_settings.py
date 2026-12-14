@@ -1,4 +1,4 @@
-"""Handling and managing Agent Studio Channel Settings (Voice, Chat)
+"""Handling and managing Dialog Studio Channel Settings (Voice, Chat)
 
 Copyright PolyAI Limited
 """
@@ -35,13 +35,13 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# Limits of Agent Studio's voice settings.
+# Limits of Dialog Studio's voice settings.
 FILLER_INITIAL_INTERVAL_MIN_SECONDS = 0.5
 FILLER_INTERVAL_MIN_SECONDS = 1.0
 AMBIENCE_LOUDNESS_MIN_DB = -70
 AMBIENCE_LOUDNESS_MAX_DB = -20
 
-# Agent Studio rejects any other preset; new ones need a platform release first.
+# Dialog Studio rejects any other preset; new ones need a platform release first.
 AMBIENCE_PRESETS = ("office-ambiance", "restaurant-ambiance", "whitenoise-subtle")
 
 DEFAULT_FILLER_PHRASES = ("One moment...", "Just a second...", "One second...")
@@ -301,7 +301,7 @@ class ChannelLLMSettings(MultiResourceYamlResource):
     def validate_creates_and_deletes(
         cls, new_resources: dict, deleted_resources: dict
     ) -> list[str]:
-        """Refuse removing a channel's model, which Agent Studio can't unset."""
+        """Refuse removing a channel's model, which Dialog Studio can't unset."""
         if deleted_resources.get(cls):
             return [
                 f"{_config_path(cls.channel_subpath)}: llm can't be removed. "
@@ -900,7 +900,7 @@ class VoiceBackgroundAmbience(MultiResourceYamlResource):
             # release can still be pushed.
             logger.warning(
                 f"background_ambience.preset '{self.preset}' is not a known preset "
-                f"({', '.join(AMBIENCE_PRESETS)}). Agent Studio may reject it."
+                f"({', '.join(AMBIENCE_PRESETS)}). Dialog Studio may reject it."
             )
 
     @property

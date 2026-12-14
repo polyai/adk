@@ -49,3 +49,38 @@ api_integrations:
         include_history:
           type: boolean
     schema_source: observed
+- name: weather_tools
+  description: Weather forecasts from an MCP server
+  kind: mcp
+  environments:
+    sandbox:
+      base_url: https://mcp.weather.example.com
+      auth_type: apiKey
+    pre-release:
+      base_url: https://mcp.weather.example.com
+      auth_type: apiKey
+    live:
+      base_url: https://mcp.weather.example.com
+      auth_type: apiKey
+  operations:
+  - name: get_forecast
+    description: Forecast for a city
+    method: POST
+    resource: get-forecast
+    request_body_schema:
+      type: object
+      required:
+      - city
+      properties:
+        city:
+          type: string
+    response_schemas:
+      default:
+        type: object
+        properties:
+          summary:
+            type: string
+    schema_source: observed
+    mcp_annotations:
+      title: Get forecast
+      readOnlyHint: true

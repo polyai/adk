@@ -318,6 +318,23 @@ class ExperimentStartTest(unittest.TestCase):
         )
 
     @patch("poly.output.console.error")
+    def test_start__interactive_every_branch_under_test_says_so(self, mock_error):
+        """If the only candidates are already variants of running experiments, say why."""
+        self.proj.get_branches.return_value = ("main", dict(SAMPLE_BRANCHES))
+        self.proj.get_running_experiments.return_value = [dict(SAMPLE_EXPERIMENT)]
+
+        with self.assertRaises(SystemExit) as ctx:
+            DeploymentsCommand.experiment_start(
+                TEST_DIR, name="test", branch=None, traffic_percentage=50
+            )
+
+        self.assertEqual(ctx.exception.code, 1)
+        message = mock_error.call_args[0][0]
+        self.assertIn("v2-branch", message)
+        self.assertIn("already under test", message)
+        self.proj.create_experiment.assert_not_called()
+
+    @patch("poly.output.console.error")
     def test_start__interactive_only_diverged_child_branch_shows_generic_message(self, mock_error):
         """A diverged child branch isn't a candidate at all, so the generic message is shown."""
         self.proj.get_branches.return_value = (
@@ -854,7 +871,7 @@ class ExperimentActiveTest(unittest.TestCase):
 
         self.assertEqual(ctx.exception.code, 1)
         self.assertIn(GATE_MESSAGE, mock_error.call_args[0][0])
-        self.proj.get_active_experiment.assert_not_called()
+        self.proj.get_running_experiments.assert_not_called()
 
     @patch("poly.cli_commands.shared.json_print")
     def test_active__experiments_disabled_json_exits_with_error(self, mock_json):
@@ -870,7 +887,7 @@ class ExperimentActiveTest(unittest.TestCase):
     @patch("poly.output.console.print_experiment_detail")
     def test_active__found_rich_output(self, mock_detail):
         """Active experiment found prints detail with the branch map."""
-        self.proj.get_active_experiment.return_value = SAMPLE_EXPERIMENT
+        self.proj.get_running_experiments.return_value = [SAMPLE_EXPERIMENT]
 
         DeploymentsCommand.experiment_active(TEST_DIR)
 
@@ -878,39 +895,52 @@ class ExperimentActiveTest(unittest.TestCase):
 
     @patch("poly.cli_commands.deployments.json_print")
     def test_active__found_json_output(self, mock_json):
-        """Active experiment found emits JSON with the experiment."""
-        self.proj.get_active_experiment.return_value = SAMPLE_EXPERIMENT
+        """Running experiments are emitted as a JSON list."""
+        second = dict(SAMPLE_EXPERIMENT, id="exp-002", name="v3 test")
+        self.proj.get_running_experiments.return_value = [SAMPLE_EXPERIMENT, second]
 
         DeploymentsCommand.experiment_active(TEST_DIR, output_json=True)
 
         payload = mock_json.call_args[0][0]
         self.assertTrue(payload["success"])
-        self.assertEqual(payload["experiment"]["id"], "exp-001")
+        self.assertEqual([e["id"] for e in payload["experiments"]], ["exp-001", "exp-002"])
 
     @patch("poly.output.console.print_experiment_detail")
-    def test_active__none_found_rich(self, mock_detail):
-        """No active experiment passes the empty record through with no branch lookup."""
-        self.proj.get_active_experiment.return_value = {}
+    def test_active__several_running_prints_each(self, mock_detail):
+        """Every running experiment gets its own detail panel."""
+        second = dict(SAMPLE_EXPERIMENT, id="exp-002", name="v3 test")
+        self.proj.get_running_experiments.return_value = [SAMPLE_EXPERIMENT, second]
 
         DeploymentsCommand.experiment_active(TEST_DIR)
 
-        mock_detail.assert_called_once_with({}, branches={})
+        self.assertEqual(
+            [c.args[0]["id"] for c in mock_detail.call_args_list], ["exp-001", "exp-002"]
+        )
+
+    @patch("poly.output.console.print_experiment_detail")
+    def test_active__none_found_rich(self, mock_detail):
+        """No running experiment prints the empty state with no branch lookup."""
+        self.proj.get_running_experiments.return_value = []
+
+        DeploymentsCommand.experiment_active(TEST_DIR)
+
+        mock_detail.assert_called_once_with(None)
         self.proj.get_branches.assert_not_called()
 
     @patch("poly.cli_commands.deployments.json_print")
-    def test_active__none_found_json_is_null(self, mock_json):
-        """No active experiment emits JSON with experiment: None (not an empty dict)."""
-        self.proj.get_active_experiment.return_value = {}
+    def test_active__none_found_json_is_empty_list(self, mock_json):
+        """No running experiment emits JSON with an empty experiments list."""
+        self.proj.get_running_experiments.return_value = []
 
         DeploymentsCommand.experiment_active(TEST_DIR, output_json=True)
 
         payload = mock_json.call_args[0][0]
         self.assertTrue(payload["success"])
-        self.assertIsNone(payload["experiment"])
+        self.assertEqual(payload["experiments"], [])
 
     def test_active__http_error_propagates(self):
-        """HTTPError from get_active_experiment propagates to the top-level handler."""
-        self.proj.get_active_experiment.side_effect = _make_http_error(500)
+        """HTTPError from get_running_experiments propagates to the top-level handler."""
+        self.proj.get_running_experiments.side_effect = _make_http_error(500)
 
         with self.assertRaises(requests.HTTPError):
             DeploymentsCommand.experiment_active(TEST_DIR)
@@ -925,7 +955,7 @@ class ExperimentUpdateTest(unittest.TestCase):
         self.proj = MagicMock()
         self.proj.experiments_enabled = True
         self.proj.get_branches.return_value = ("main", dict(SAMPLE_BRANCHES))
-        self.proj.get_active_experiment.return_value = dict(SAMPLE_EXPERIMENT)
+        self.proj.get_running_experiments.return_value = [dict(SAMPLE_EXPERIMENT)]
         self.proj.update_experiment.return_value = dict(SAMPLE_EXPERIMENT, traffic_percentage=30)
         self.mock_load.return_value = self.proj
         self.addCleanup(patch.stopall)
@@ -1016,7 +1046,7 @@ class ExperimentUpdateTest(unittest.TestCase):
             {"branch_id": "br-main", "kind": "control", "traffic_percentage": 60},
             {"branch_id": "br-v2", "kind": "release", "traffic_percentage": 40},
         ]
-        self.proj.get_active_experiment.return_value = experiment
+        self.proj.get_running_experiments.return_value = [experiment]
         mock_text.return_value.ask.return_value = "30"
 
         DeploymentsCommand.experiment_update(TEST_DIR)
@@ -1055,7 +1085,7 @@ class ExperimentUpdateTest(unittest.TestCase):
     @patch("poly.output.console.error")
     def test_update__no_active_experiment_exits(self, mock_error):
         """No active experiment exits with error."""
-        self.proj.get_active_experiment.return_value = {}
+        self.proj.get_running_experiments.return_value = []
 
         with self.assertRaises(SystemExit) as ctx:
             DeploymentsCommand.experiment_update(TEST_DIR, traffic_percentage=30)
@@ -1064,10 +1094,10 @@ class ExperimentUpdateTest(unittest.TestCase):
         self.assertIn("No active", mock_error.call_args[0][0])
         self.proj.update_experiment.assert_not_called()
 
-    @patch("poly.cli_commands.deployments.json_print")
+    @patch("poly.cli_commands.shared.json_print")
     def test_update__no_active_experiment_json_exits(self, mock_json):
         """No active experiment in JSON mode exits with error JSON."""
-        self.proj.get_active_experiment.return_value = {}
+        self.proj.get_running_experiments.return_value = []
 
         with self.assertRaises(SystemExit) as ctx:
             DeploymentsCommand.experiment_update(TEST_DIR, traffic_percentage=30, output_json=True)
@@ -1142,7 +1172,7 @@ class ExperimentEndTest(unittest.TestCase):
         self.proj = MagicMock()
         self.proj.experiments_enabled = True
         self.proj.get_branches.return_value = ("main", dict(SAMPLE_BRANCHES))
-        self.proj.get_active_experiment.return_value = dict(SAMPLE_EXPERIMENT)
+        self.proj.get_running_experiments.return_value = [dict(SAMPLE_EXPERIMENT)]
         self.proj.end_experiment.return_value = dict(
             SAMPLE_EXPERIMENT, ended_at="2026-01-01T00:00:00Z"
         )
@@ -1182,7 +1212,9 @@ class ExperimentEndTest(unittest.TestCase):
         """Choosing the control ends the experiment without a redeploy message."""
         DeploymentsCommand.experiment_end(TEST_DIR, chosen_branch="main", force=True)
 
-        self.proj.end_experiment.assert_called_once_with("exp-001", "br-main")
+        self.proj.end_experiment.assert_called_once_with(
+            "exp-001", "br-main", acknowledge_active_experiment=False
+        )
         self.assertIn("Winner: main", mock_success.call_args[0][0])
         info_messages = [c[0][0] for c in mock_info.call_args_list]
         self.assertFalse(any("redeployed" in m for m in info_messages))
@@ -1207,7 +1239,9 @@ class ExperimentEndTest(unittest.TestCase):
         """Choosing the variant reports the redeploy but never calls promote_deployment."""
         DeploymentsCommand.experiment_end(TEST_DIR, chosen_branch="v2-branch", force=True)
 
-        self.proj.end_experiment.assert_called_once_with("exp-001", "br-v2")
+        self.proj.end_experiment.assert_called_once_with(
+            "exp-001", "br-v2", acknowledge_active_experiment=False
+        )
         self.proj.promote_deployment.assert_not_called()
         mock_success.assert_called_once()
         self.assertIn("Winner: v2-branch", mock_success.call_args[0][0])
@@ -1218,7 +1252,9 @@ class ExperimentEndTest(unittest.TestCase):
         """Variant win in JSON mode also never calls promote_deployment."""
         DeploymentsCommand.experiment_end(TEST_DIR, chosen_branch="v2-branch", output_json=True)
 
-        self.proj.end_experiment.assert_called_once_with("exp-001", "br-v2")
+        self.proj.end_experiment.assert_called_once_with(
+            "exp-001", "br-v2", acknowledge_active_experiment=False
+        )
         self.proj.promote_deployment.assert_not_called()
         self.assertTrue(mock_json.call_args[0][0]["success"])
 
@@ -1247,7 +1283,9 @@ class ExperimentEndTest(unittest.TestCase):
                 {"title": "Variant — v2-branch", "value": "br-v2"},
             ],
         )
-        self.proj.end_experiment.assert_called_once_with("exp-001", "br-v2")
+        self.proj.end_experiment.assert_called_once_with(
+            "exp-001", "br-v2", acknowledge_active_experiment=False
+        )
         self.proj.promote_deployment.assert_not_called()
 
     @patch("questionary.select")
@@ -1335,7 +1373,9 @@ class ExperimentEndTest(unittest.TestCase):
         prompt = mock_confirm.call_args[0][0]
         self.assertIn("live", prompt)
         self.assertIn("v2-branch", prompt)
-        self.proj.end_experiment.assert_called_once_with("exp-001", "br-v2")
+        self.proj.end_experiment.assert_called_once_with(
+            "exp-001", "br-v2", acknowledge_active_experiment=False
+        )
 
     @patch("questionary.confirm")
     @patch("poly.output.console.warning")
@@ -1358,7 +1398,9 @@ class ExperimentEndTest(unittest.TestCase):
         DeploymentsCommand.experiment_end(TEST_DIR, chosen_branch="v2-branch", output_json=True)
 
         mock_confirm.assert_not_called()
-        self.proj.end_experiment.assert_called_once_with("exp-001", "br-v2")
+        self.proj.end_experiment.assert_called_once_with(
+            "exp-001", "br-v2", acknowledge_active_experiment=False
+        )
 
     @patch("poly.cli_commands.deployments.json_print")
     def test_end__json_mode_without_chosen_branch_exits_with_error(self, mock_json):
@@ -1405,7 +1447,7 @@ class ExperimentEndTest(unittest.TestCase):
     @patch("poly.output.console.error")
     def test_end__no_active_experiment_exits(self, mock_error):
         """If no active experiment exists, exits with error."""
-        self.proj.get_active_experiment.return_value = {}
+        self.proj.get_running_experiments.return_value = []
 
         with self.assertRaises(SystemExit) as ctx:
             DeploymentsCommand.experiment_end(TEST_DIR, chosen_branch=None)
@@ -1414,10 +1456,10 @@ class ExperimentEndTest(unittest.TestCase):
         self.assertIn("No active", mock_error.call_args[0][0])
         self.proj.end_experiment.assert_not_called()
 
-    @patch("poly.cli_commands.deployments.json_print")
+    @patch("poly.cli_commands.shared.json_print")
     def test_end__no_active_experiment_json_exits(self, mock_json):
         """If no active experiment exists in JSON mode, exits with error JSON."""
-        self.proj.get_active_experiment.return_value = {}
+        self.proj.get_running_experiments.return_value = []
 
         with self.assertRaises(SystemExit) as ctx:
             DeploymentsCommand.experiment_end(TEST_DIR, chosen_branch="main", output_json=True)
@@ -1425,11 +1467,168 @@ class ExperimentEndTest(unittest.TestCase):
         self.assertEqual(ctx.exception.code, 1)
         self.assertIn("No active", mock_json.call_args[0][0]["error"])
 
+    # -- Several running experiments --
+
+    def _run_second_experiment(self) -> dict:
+        """Make the project report a second running experiment, on branch 'br-v3'."""
+        second = dict(
+            SAMPLE_EXPERIMENT,
+            id="exp-002",
+            name="v3 test",
+            versions=[
+                {"kind": "control", "branch_id": "br-main", "traffic_percentage": 50},
+                {"kind": "release", "branch_id": "br-v3", "traffic_percentage": 50},
+            ],
+        )
+        self.proj.get_running_experiments.return_value = [dict(SAMPLE_EXPERIMENT), second]
+        return second
+
+    def test_end__experiment_flag_selects_by_name_or_id(self):
+        """--experiment picks one of several running experiments by ID or name."""
+        self._run_second_experiment()
+
+        for selector in ("exp-002", "v3 test"):
+            with self.subTest(selector=selector):
+                self.proj.end_experiment.reset_mock()
+
+                DeploymentsCommand.experiment_end(
+                    TEST_DIR, experiment=selector, chosen_branch="main", output_json=True
+                )
+
+                self.proj.end_experiment.assert_called_once_with(
+                    "exp-002", "br-main", acknowledge_active_experiment=False
+                )
+
+    @patch("poly.cli_commands.shared.json_print")
+    def test_end__ambiguous_experiment_name_is_refused(self, mock_json):
+        """Names aren't unique, so a name shared by two running experiments ends neither."""
+        second = self._run_second_experiment()
+        second["name"] = SAMPLE_EXPERIMENT["name"]
+
+        with self.assertRaises(SystemExit) as ctx:
+            DeploymentsCommand.experiment_end(
+                TEST_DIR, experiment="v2 test", chosen_branch="main", output_json=True
+            )
+
+        self.assertEqual(ctx.exception.code, 1)
+        error = mock_json.call_args[0][0]["error"]
+        self.assertIn("exp-001", error)
+        self.assertIn("exp-002", error)
+        self.proj.end_experiment.assert_not_called()
+
+    def test_end__experiment_id_wins_over_a_matching_name(self):
+        """An ID match is exact, even when another experiment is named after that ID."""
+        second = self._run_second_experiment()
+        second["name"] = "exp-001"
+
+        DeploymentsCommand.experiment_end(
+            TEST_DIR, experiment="exp-001", chosen_branch="main", output_json=True
+        )
+
+        self.proj.end_experiment.assert_called_once_with(
+            "exp-001", "br-main", acknowledge_active_experiment=False
+        )
+
+    @patch("poly.cli_commands.shared.json_print")
+    def test_end__several_running_json_requires_experiment(self, mock_json):
+        """With several running, JSON mode can't prompt, so --experiment is required."""
+        self._run_second_experiment()
+
+        with self.assertRaises(SystemExit) as ctx:
+            DeploymentsCommand.experiment_end(TEST_DIR, chosen_branch="main", output_json=True)
+
+        self.assertEqual(ctx.exception.code, 1)
+        self.assertIn("--experiment", mock_json.call_args[0][0]["error"])
+        self.proj.end_experiment.assert_not_called()
+
+    @patch("poly.cli_commands.shared.json_print")
+    def test_end__unknown_experiment_exits_with_error(self, mock_json):
+        """An --experiment that matches no running experiment is refused."""
+        with self.assertRaises(SystemExit) as ctx:
+            DeploymentsCommand.experiment_end(
+                TEST_DIR, experiment="nope", chosen_branch="main", output_json=True
+            )
+
+        self.assertEqual(ctx.exception.code, 1)
+        self.assertIn("nope", mock_json.call_args[0][0]["error"])
+
+    @patch("questionary.confirm")
+    @patch("questionary.select")
+    def test_end__several_running_prompts_for_experiment(self, mock_select, mock_confirm):
+        """With several running and no --experiment, an interactive prompt picks one."""
+        second = self._run_second_experiment()
+        mock_select.return_value.ask.return_value = second
+        mock_confirm.return_value.ask.return_value = True
+
+        DeploymentsCommand.experiment_end(TEST_DIR, chosen_branch="main")
+
+        self.proj.end_experiment.assert_called_once_with(
+            "exp-002", "br-main", acknowledge_active_experiment=False
+        )
+
+    @patch("poly.cli_commands.shared.json_print")
+    def test_end__variant_win_with_others_running_needs_acknowledgement(self, mock_json):
+        """A variant win deploys to live, so other running experiments must be acknowledged."""
+        self._run_second_experiment()
+
+        with self.assertRaises(SystemExit) as ctx:
+            DeploymentsCommand.experiment_end(
+                TEST_DIR, experiment="exp-001", chosen_branch="v2-branch", output_json=True
+            )
+
+        self.assertEqual(ctx.exception.code, 1)
+        error = mock_json.call_args[0][0]["error"]
+        self.assertIn("v3 test", error)
+        self.assertIn("--acknowledge-experiment", error)
+        self.proj.end_experiment.assert_not_called()
+
+    def test_end__acknowledge_flag_allows_variant_win_with_others_running(self):
+        """--acknowledge-experiment is forwarded so the variant can win."""
+        self._run_second_experiment()
+
+        DeploymentsCommand.experiment_end(
+            TEST_DIR,
+            experiment="exp-001",
+            chosen_branch="v2-branch",
+            acknowledge_experiment=True,
+            output_json=True,
+        )
+
+        self.proj.end_experiment.assert_called_once_with(
+            "exp-001", "br-v2", acknowledge_active_experiment=True
+        )
+
+    @patch("questionary.confirm")
+    @patch("poly.output.console.warning")
+    def test_end__confirming_acknowledges_other_experiments(self, mock_warning, mock_confirm):
+        """Interactively, the warning names the others and a yes acknowledges them."""
+        self._run_second_experiment()
+        mock_confirm.return_value.ask.return_value = True
+
+        DeploymentsCommand.experiment_end(TEST_DIR, experiment="exp-001", chosen_branch="v2-branch")
+
+        self.assertIn("v3 test", mock_warning.call_args[0][0])
+        self.proj.end_experiment.assert_called_once_with(
+            "exp-001", "br-v2", acknowledge_active_experiment=True
+        )
+
+    def test_end__control_win_with_others_running_needs_no_acknowledgement(self):
+        """A control win deploys nothing, so other experiments don't block it."""
+        self._run_second_experiment()
+
+        DeploymentsCommand.experiment_end(
+            TEST_DIR, experiment="exp-001", chosen_branch="main", output_json=True
+        )
+
+        self.proj.end_experiment.assert_called_once_with(
+            "exp-001", "br-main", acknowledge_active_experiment=False
+        )
+
     # -- HTTP errors (propagated to top-level handler) --
 
     def test_end__http_error_fetching_active_propagates(self):
         """HTTPError when fetching the active experiment propagates to the top-level handler."""
-        self.proj.get_active_experiment.side_effect = _make_http_error(500)
+        self.proj.get_running_experiments.side_effect = _make_http_error(500)
 
         with self.assertRaises(requests.HTTPError):
             DeploymentsCommand.experiment_end(TEST_DIR, chosen_branch=None)

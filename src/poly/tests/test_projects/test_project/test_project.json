@@ -1283,6 +1283,61 @@
             "schema_source": "observed"
           }
         ]
+      },
+      "int-weather_tools": {
+        "resource_id": "int-weather_tools",
+        "name": "weather_tools",
+        "description": "Weather forecasts from an MCP server",
+        "kind": "mcp",
+        "environments": {
+          "sandbox": {
+            "base_url": "https://mcp.weather.example.com",
+            "auth_type": "apiKey"
+          },
+          "pre_release": {
+            "base_url": "https://mcp.weather.example.com",
+            "auth_type": "apiKey"
+          },
+          "live": {
+            "base_url": "https://mcp.weather.example.com",
+            "auth_type": "apiKey"
+          }
+        },
+        "operations": [
+          {
+            "resource_id": "",
+            "name": "get_forecast",
+            "method": "POST",
+            "resource": "get-forecast",
+            "description": "Forecast for a city",
+            "request_body_schema": {
+              "type": "object",
+              "required": [
+                "city"
+              ],
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              }
+            },
+            "response_schemas": {
+              "default": {
+                "type": "object",
+                "properties": {
+                  "summary": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "schema_source": "observed",
+            "mcp_annotations": {
+              "title": "Get forecast",
+              "readOnlyHint": true
+            }
+          }
+        ]
       }
     },
     "asr_settings": {

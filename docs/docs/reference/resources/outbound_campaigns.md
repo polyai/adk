@@ -23,15 +23,15 @@ outbound_campaigns/
         └── {node_name}.py     # a node function's code, only when it has code
 ~~~
 
-Optional. The folder name is the campaign's name, lowercased, with punctuation replaced by `_`. Agent Studio allows two campaigns the same name, but each needs its own folder. When two names are the same ignoring case and punctuation, the oldest campaign keeps its name and a pull renames the other `{name} (1)`, numbered on, with a warning. That campaign shows as changed, so a pull followed by a push sends the new name to Agent Studio.
+Optional. The folder name is the campaign's name, lowercased, with punctuation replaced by `_`. Dialog Studio allows two campaigns the same name, but each needs its own folder. When two names are the same ignoring case and punctuation, the oldest campaign keeps its name and a pull renames the other `{name} (1)`, numbered on, with a warning. That campaign shows as changed, so a pull followed by a push sends the new name to Dialog Studio.
 
 To rename a campaign, change `name` and rename the folder to match. The campaign keeps its identity, contacts and history when its nodes keep their names and types, though the trigger may be renamed too. Otherwise the push deletes the old campaign and creates a new one, with a new id.
 
 A campaign that has been published can't be deleted. Pause it, then archive it, with `poly campaign pause` and `poly campaign archive`. It stops being pulled once it's archived.
 
-When a campaign is renamed in Agent Studio, a pull moves its folder, and your edits to its saved nodes and code move too, as for a renamed flow. Nodes and function files you added since the last pull stay in the old folder: move them across by hand.
+When a campaign is renamed in Dialog Studio, a pull moves its folder, and your edits to its saved nodes and code move too, as for a renamed flow. Nodes and function files you added since the last pull stay in the old folder: move them across by hand.
 
-When two campaigns swap names in Agent Studio, or one is deleted and another renamed to its name, the folder then holds a different campaign. Edits you made there before the pull now apply to the campaign that has that name, and the next push sends them to it. Pull before editing after such changes.
+When two campaigns swap names in Dialog Studio, or one is deleted and another renamed to its name, the folder then holds a different campaign. Edits you made there before the pull now apply to the campaign that has that name, and the next push sends them to it. Pull before editing after such changes.
 
 ## What a campaign contains
 
@@ -59,11 +59,11 @@ When two campaigns swap names in Agent Studio, or one is deleted and another ren
 | `default_timezone` | IANA time zone, used for a contact with none. |
 | `contact_window` | `days_of_week` (`monday` to `sunday`), and `start_time` and `end_time` as `"HH:mm"` in the contact's time zone. |
 
-Settings the ADK doesn't know yet are kept as they were pulled, but the ADK can't send them. A settings change replaces every setting, so change the settings of a campaign that has any in Agent Studio, or update the ADK.
+Settings the ADK doesn't know yet are kept as they were pulled, but the ADK can't send them. A settings change replaces every setting, so change the settings of a campaign that has any in Dialog Studio, or update the ADK.
 
 ### Nodes
 
-Each node has a `name`, unique in the campaign, and a `type` with that type's fields. Nodes refer to each other by name. A node's function code lives in `functions/{node_name}.py`, with the name lowercased and punctuation replaced by `_`. Names are compared ignoring case and punctuation, so when Agent Studio has nodes named `Call` and `call`, a pull numbers the second one, as in `call 2`. A node Agent Studio has with no name, or with a name another node has, is named on pull and shows as changed until your next push sends that name.
+Each node has a `name`, unique in the campaign, and a `type` with that type's fields. Nodes refer to each other by name. A node's function code lives in `functions/{node_name}.py`, with the name lowercased and punctuation replaced by `_`. Names are compared ignoring case and punctuation, so when Dialog Studio has nodes named `Call` and `call`, a pull numbers the second one, as in `call 2`. A node Dialog Studio has with no name, or with a name another node has, is named on pull and shows as changed until your next push sends that name.
 
 | Type | Fields |
 |---|---|
@@ -75,7 +75,7 @@ Each node has a `name`, unique in the campaign, and a `type` with that type's fi
 | `writeback` | `target` (`api` or `csv`), `function`, `next` |
 | `end` | `exit_reason`, `writeback_enabled`, `function` (optional) |
 
-`next`, `default_next` and `default_route` name the node a contact moves to next. Branches have no id in the file: a branch keeps its id in Agent Studio while its `variable` stays the same, and a new branch gets a new one. A call or text always moves to its `default_route`; put a `conditional` after it to branch on how it went. Flow fields hold a [flow](./flows.md)'s name.
+`next`, `default_next` and `default_route` name the node a contact moves to next. Branches have no id in the file: a branch keeps its id in Dialog Studio while its `variable` stays the same, and a new branch gets a new one. A call or text always moves to its `default_route`; put a `conditional` after it to branch on how it went. Flow fields hold a [flow](./flows.md)'s name.
 
 Every node except `wait` and `end` has a `function`, and an `end` node may have one. A function has a `name` (a valid Python name) and a `description`. Its code goes in the node's `.py` file, whose `def` line takes exactly the parameters the node is called with:
 
@@ -88,11 +88,11 @@ Every node except `wait` and `end` has a `function`, and an `end` node may have 
 
 A webhook trigger runs no function.
 
-Node positions on the Agent Studio canvas are not in the file. A node keeps its position, and a new node is placed next to the node that routes to it.
+Node positions on the Dialog Studio canvas are not in the file. A node keeps its position, and a new node is placed next to the node that routes to it.
 
 !!! warning "Renaming a node"
 
-    A node's name is its identity in your files. A campaign has one trigger, so renaming or replacing the trigger keeps its id and history. Renaming any other node, or changing its `type`, deletes the node and creates a new one with a new id, which starts its history again. Rename its `.py` file to match.
+    A node's name is its identity in your files. A campaign has one trigger, so renaming or replacing the trigger keeps its id and history. Renaming any other node deletes the node and creates a new one with a new id, which starts its history again. Rename its `.py` file to match.
 
 ### Example
 
@@ -151,12 +151,12 @@ def map_contacts(contacts: list[dict], outbound_campaign: OutboundCampaign):
     - `contact_window` has at least one day, its times are `HH:mm`, and it ends after it starts.
     - A campaign with settings the ADK doesn't know has no settings changed, and a new campaign has none.
 - `nodes` is a list, every node has a name, and names are unique in the campaign, ignoring case and punctuation.
-- There is at most one `trigger` node, and a campaign that has a trigger in Agent Studio keeps one: rename or replace its trigger rather than delete it.
+- There is at most one `trigger` node, and a campaign that has a trigger in Dialog Studio keeps one: rename or replace its trigger rather than delete it.
 - The trigger changes `type` only when another node becomes the trigger in the same push, and a published campaign's trigger keeps its `source_type`.
 - Each node has a known `type`, its required fields, allowed values, and no fields its type doesn't have.
 - A `conditional` node uses each branch `variable` once.
 - `voicemail_script` and `voicemail_when` are set when `voicemail_enabled` is true.
-- On a node that is new, changed type or had its routes changed, every route names a node in the campaign. Agent Studio keeps a route to a deleted node until you change it.
+- On a node that is new, changed type or had its routes changed, every route names a node in the campaign. Dialog Studio keeps a route to a deleted node until you change it.
 - Function names are valid Python names, and `code` is not in the YAML.
 - On a node that is new, changed type, or had its code, function name or parameters changed, the function's `def` line is whole on one line and takes exactly the node's parameters.
 - Every file in `functions/` belongs to a node with a function, and a node's file is named after it. After renaming a node, rename its file too.

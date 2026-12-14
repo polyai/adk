@@ -110,11 +110,7 @@ Entities are important in default flow steps:
 - `extracted_entities` tells the agent what to collect in the current step
 - `required_entities` tells a condition what must already be available before it can trigger
 
-This allows flows to wait until the necessary information has been gathered before progressing.
-
-!!! info "Automatic ASR biasing"
-
-    When entities are requested in a default step, ASR biasing is automatically configured based on the entity types being collected.
+This allows flows to wait until the necessary information has been gathered before progressing. A step that collects entities also biases speech recognition toward their entity types.
 
 ## Example
 
@@ -154,6 +150,7 @@ entities:
 - When `has_range` is `true`, `max` cannot be less than `min`.
 - On an `alphanumeric` entity, `regular_expression` must be a valid regular expression.
 - Items in `options` and `country_codes` must be text.
+- Functions can only read entities declared here: `conv.entities.<name>`, `conv.entities["<name>"]` or `conv.entities.get("<name>")` naming any other entity fails validation.
 
 ## Best practices
 

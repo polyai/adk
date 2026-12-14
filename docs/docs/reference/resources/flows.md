@@ -27,7 +27,9 @@ flows/
         └── {function_name}.py
 ~~~
 
-The flow directory name is derived from the flow's `name` field, converted to lowercase snake_case. A flow named `Booking Flow` must live in `flows/booking_flow/`. If the directory name does not match, the ADK will not recognize the flow.
+The flow directory name is derived from the flow's `name` field, converted to lowercase snake_case. A flow named `Booking Flow` must live in `flows/booking_flow/`; a directory name that doesn't match raises a validation error.
+
+Step files are named the same way: a step named `Collect Details` is stored as `steps/collect_details.yaml`. A function step's file is named after its Python function, so `def check_availability(...)` lives in `function_steps/check_availability.py`.
 
 ## What flows are for
 
@@ -96,7 +98,7 @@ Each flow includes a `flow_config.yaml` file that defines the flow itself.
 
 | Field | Required | Description |
 |---|---|---|
-| `name` | No | Human-readable flow name |
+| `name` | Yes | Human-readable flow name. The flow's directory is this name in lowercase snake_case. |
 | `description` | No | What the flow does. Can be empty. |
 | `start_step` | Yes | The step to enter when the flow starts |
 
@@ -235,7 +237,7 @@ asr:
   name: Deepgram Nova 3
 ~~~
 
-`poly pull` writes the `provider` and `model` IDs Agent Studio stores, instead of a name, when there's no saved list for the region, the list doesn't have the model, or more than one model in the list has its name. The IDs keep working.
+`poly pull` writes the `provider` and `model` IDs Dialog Studio stores, instead of a name, when there's no saved list for the region, the list doesn't have the model, or more than one model in the list has its name. The IDs keep working.
 
 ### VAD
 
@@ -275,13 +277,13 @@ llm:
   reasoning_effort: high
 ~~~
 
-`poly pull` writes the `provider_model_id` Agent Studio stores, instead of a name, when there's no saved list for the region, the list doesn't have the model, or more than one model in the list has its name. The ID keeps working.
+`poly pull` writes the `provider_model_id` Dialog Studio stores, instead of a name, when there's no saved list for the region, the list doesn't have the model, or more than one model in the list has its name. The ID keeps working.
 
 Raising reasoning effort on a step that has to weigh several conditions can improve reliability; lowering it on a simple collection step reduces latency.
 
 ### Clearing a settings block
 
-Removing a block from the step file clears that override on the next push — but only for `asr`, `vad`, `barge_in`, and `llm`. `asr_biasing` and `dtmf_config` deep-merge into their platform-side values instead, so to turn those off set `is_enabled: false` rather than deleting the block.
+Removing a block from the step file clears that override on the next push. For `asr_biasing` and `dtmf_config`, a missing block is pushed as disabled, the same as `is_enabled: false`.
 
 ## Step prompt design
 
@@ -298,9 +300,7 @@ Python should be used for:
 - routing
 - state-driven decisions
 
-!!! warning "Do not put deterministic branching logic into prompts"
-
-    Do not encode logic like “If $x == 0 do A, else do B” in prompts. Put that logic in Python and transition to the correct step explicitly.
+So rather than writing "If {{vrbl:x}} is 0 do A, else do B" in a prompt, branch in Python and go to the right step explicitly.
 
 ### Prompt tips
 
@@ -393,6 +393,8 @@ Logic reused across flows is usually better placed in global functions.
 
 ## Validation
 
+- `flow_config.yaml` needs a `name`, and the flow's directory must be that name in lowercase snake_case.
+- A step `name` may contain letters (including accented letters), numbers, spaces and `_ & , / . -`.
 - A step `name` must be unique within its flow, across step types.
 - A condition `name` must be 1 to 50 characters and unique within its step.
 - A condition's `child_step` must be a step in the same flow.
@@ -411,10 +413,6 @@ Logic reused across flows is usually better placed in global functions.
 - use meaningful step names
 - test the full path from entry to exit
 
-!!! tip "Prefer simple flows first"
-
-    A clean A → B → C path is easier to reason about and test than a highly branched flow built too early.
-
 ## Common mistakes
 
 ### A flow function that does not advance the flow
@@ -426,10 +424,6 @@ Flow functions must **always advance** the flow. A function that returns without
 | Returning from a flow function without changing step or flow | `flow.goto_step(...)` |
 | Leaving navigation implicit | Returning an explicit transition |
 | Assuming the model will recover the flow state on its own | Making the next state obvious in code |
-
-!!! danger "A stuck flow is usually a control-flow bug"
-
-    If a flow function does not move the agent forward, the conversation can become stuck in an invalid or confusing state.
 
 ### Mixing `conv.exit_flow()` with navigation
 
@@ -482,7 +476,7 @@ Using it after the agent asks a question produces awkward control flow, because 
 
     ---
 
-    See how topics trigger flow entry via `conv.goto_flow` in their actions.
+    See how a topic's actions reference a `{{fn:...}}` function that calls `conv.goto_flow` to enter a flow.
     [Open topics](./topics.md)
 
 -   **Entities**

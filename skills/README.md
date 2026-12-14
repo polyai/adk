@@ -1,6 +1,6 @@
 # PolyAI ADK Skills
 
-Agent skills for building [Agent Studio](https://studio.poly.ai) dialog agents with the [PolyAI ADK](https://polyai.github.io/adk/). They teach any coding agent — Claude Code, Cursor, Codex, or others — the `poly` CLI workflow: pull a project, edit resources on a branch, validate, push, test, and merge.
+Agent skills for building [Dialog Studio](https://studio.poly.ai) dialog agents with the [PolyAI ADK](https://polyai.github.io/adk/). They teach any coding agent — Claude Code, Cursor, Codex, or others — the `poly` CLI workflow: pull a project, edit resources on a branch, validate, push, test, and merge.
 
 Install into your coding agent via [`npx skills`](https://github.com/vercel-labs/skills):
 

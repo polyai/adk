@@ -9,7 +9,7 @@ The `poly test` command group covers the full testing lifecycle.
 
 ## `poly test run`
 
-Trigger a test run against the current branch. Runs all tests by default.
+Trigger a test run against the current branch's last pushed state. Runs all tests by default.
 
 Examples:
 
@@ -21,7 +21,7 @@ poly test run --files "booking_*"
 poly test run --dry-run
 poly test run --dont-poll
 poly test run --push
-poly test run --tag smoke --name "Pre-release check · booking flow"
+poly test run --tag smoke --name "Smoke tests · booking flow"
 ~~~
 
 After triggering, the CLI polls for results every 5 seconds and displays a live-updating table. For projects with 20 or fewer tests the full table is shown; for larger suites a compact rolling view is used instead. Both views update in place until the run completes.
@@ -33,7 +33,7 @@ With `--json`, the CLI never polls: it prints the triggered run and exits, and `
 | `--files` | One or more test files to run. Each matches the end of a test's path, so `greeting_flow_test.yaml`, `greeting_flow_test` and `test_suite/greeting_flow_test.yaml` all select the same test. Globs such as `"booking_*"` work; quote them so the shell doesn't expand them. The run fails if any entry matches no test. |
 | `--tag` | Run only tests that carry the specified tag(s). Multiple tags are OR-matched. The run fails if any tag matches no test. |
 | `--dry-run` | Preview which tests would run without triggering them. |
-| `--name` | Name for the run in Agent Studio. Defaults to the test name or count. |
+| `--name` | Name for the run in Dialog Studio. Defaults to the test name or count. |
 | `--dont-poll` | Trigger the run and exit immediately. Use `poly test show <run_id>` to check results later. `--json` always behaves this way. |
 | `--push` | Push the project before running tests. Equivalent to running `poly push` then `poly test run`. |
 
@@ -63,9 +63,7 @@ With `--dry-run --json`, the shape is different — no run is triggered:
 }
 ~~~
 
-!!! info "`--push` on `--json` output"
-
-    `--push --json` adds a `"push": {"success": true, "message": "..."}` key to the output before the run is triggered. If the push fails, that key is printed alone (with `"success": false` and an `"error"` key) and the command exits non-zero without triggering a run.
+With `--push --json`, the output also has a `"push": {"success": true, "message": "..."}` key. If the push fails, only that key is printed, with `"success": false` and an `"error"`, and no run is triggered.
 
 ## `poly test list`
 
@@ -136,7 +134,7 @@ poly test show <run_id> <test_case_id>
 
 ## Test run statuses
 
-The CLI handles the full set of Agent Studio test run and test case statuses:
+The CLI handles the full set of Dialog Studio test run and test case statuses:
 
 | Status | Meaning |
 |---|---|

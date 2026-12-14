@@ -27,6 +27,7 @@ from poly.cli_commands.shared import REGION_CHOICES, get_package_version, region
 from poly.cli_commands.skills import install_skills, node_gate_reason
 from poly.handlers.auth0_handler import APIKEY_AUTH_DETAILS
 from poly.handlers.posthog import capture_event
+from poly.handlers.usage_data import invoking_agent
 from poly.project import PROJECT_CONFIG_FILE, STATUS_FILE
 from poly.utils import any_credentials_exist, apikey_session
 from poly.utils.env_profile import read_env_var
@@ -41,18 +42,6 @@ _SHELL_RC_FILES = {
     "zsh": "~/.zshrc",
 }
 _FISH_COMPLETION_PATH = "~/.config/fish/completions/poly.fish"
-
-# Environment variables a coding agent sets in the processes it spawns.
-_AGENT_ENV_MARKERS = {
-    "CLAUDECODE": "claude-code",
-    "CURSOR_AGENT": "cursor",
-    "CODEX_SANDBOX": "codex",
-}
-
-
-def _invoking_agent() -> str:
-    """Name the coding agent that spawned this process, or ``"none"``."""
-    return next((a for var, a in _AGENT_ENV_MARKERS.items() if os.environ.get(var)), "none")
 
 
 class SetupRun:
@@ -208,7 +197,7 @@ class SetupCommand(BaseCommand):
             region,
             os=platform.system().lower(),
             adk_version=get_package_version(),
-            invoking_agent=_invoking_agent(),
+            invoking_agent=invoking_agent(),
             interactive=sys.stdin.isatty(),
             had_credentials=had_credentials,
         )
@@ -411,7 +400,7 @@ class SetupCommand(BaseCommand):
         choice = questionary.select(
             "Set up a project?",
             choices=[
-                questionary.Choice("Create a new Agent Studio project", value="create"),
+                questionary.Choice("Create a new Dialog Studio project", value="create"),
                 questionary.Choice("Connect an existing project", value="init"),
                 questionary.Choice("Skip for now", value="skip"),
             ],
