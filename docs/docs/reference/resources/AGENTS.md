@@ -127,6 +127,6 @@ Links to a `development/` concept page are different — never inline. Collect t
 
 ## Don't document the sync process per resource
 
-Permission-gated visibility — a user without read access to a resource in Agent Studio won't see it locally — is a property of the sync process itself, not something specific to any one resource. It applies (or will apply) across the whole `resources/` directory, not just the page you're writing.
+Permission-gated visibility — a user without read access to a resource in Dialog Studio won't see it locally — is a property of the sync process itself, not something specific to any one resource. It applies (or will apply) across the whole `resources/` directory, not just the page you're writing.
 
 Don't add a per-page note about it. That belongs at a high level in [resource architecture](../../development/resource-architecture.md) and gets a brief mention on the [resources overview](../resources.md) — not repeated on every page it could theoretically affect.

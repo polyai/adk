@@ -9,15 +9,15 @@ description: A complete walkthrough building a voice agent that takes table rese
 This tutorial builds a complete voice agent for a restaurant. By the end you will have a working agent that greets callers, collects a reservation, and confirms the details.
 </p>
 
-You will use the ADK to define the agent, iterate on it, and push it for testing. Merging and deployment still happen in Agent Studio.
+You will use the ADK to define the agent, test it on a branch, and merge it to live.
 
 ## What you will build
 
 The agent handles calls to **Maison**, a fictional restaurant. When a caller asks to make a reservation, the agent:
 
 1. Enters a booking flow and collects the caller's name, party size, and preferred date and time
-2. Confirms the details back to the caller
-3. Stores the booking on the conversation state
+2. Confirms the booking back to the caller
+3. Records that the booking is confirmed on the conversation state
 
 ## What you will learn
 
@@ -47,7 +47,7 @@ mkdir maison && cd maison
 poly project create --name Maison
 ~~~
 
-This creates a new project in Agent Studio and initializes it locally in one step — see [Getting started](../get-started/get-started.md#step-3-create-or-connect-a-project) for how project creation works in general, and [`poly project`](../reference/cli/project.md) for the full set of flags.
+This creates a new project in Dialog Studio and initializes it locally in one step — see [Getting started](../get-started/get-started.md#step-3-create-or-connect-a-project) for how project creation works in general, and [`poly project`](../reference/cli/project.md) for the full set of flags.
 
 ~~~text
 Initializing project <account_id>/<project_id>...
@@ -66,47 +66,32 @@ The project starts with just the base agent settings and voice configuration —
 poly branch create booking-flow
 ~~~
 
-You are now on the `booking-flow` branch — pushes go here instead of `main`, leaving it untouched until you merge. See [Branches, push, and pull](../development/branches-push-pull.md) for why this matters.
-
-!!! tip "Check which branch you are on"
-
-    Run `poly status` at any time to see your current branch, region, and when the project was last pulled.
+You are now on the `booking-flow` branch — pushes go here instead of `main`, leaving it untouched until you merge. See [Branches, push, and pull](../development/branches-push-pull.md) for why this matters. `poly status` shows your current branch at any time.
 
 ## Part 2 — Define the agent
 
 ### Persona
 
-Open `agent_settings/persona.txt` and describe who the agent is. This is the free-text field Agent Studio shows as **Role**:
+Open `agent_settings/persona.txt` and describe who the agent is. This is the free-text field Dialog Studio shows as **Role**:
 
 ~~~text
 You are the reservations agent for Maison, an upscale French restaurant.
-You are polite, calm, and warm, and you keep answers short.
+You are polite, calm, and warm.
 ~~~
 
-!!! tip "Keep identity and behavior separate"
-
-    The persona says who the agent is. Standing instructions about what it should do belong in `rules.txt` below.
-
-!!! info "Supported references"
-
-    The persona accepts `{{attr:...}}` and `{{vrbl:...}}` references, so it can vary per [variant](../reference/resources/variants.md) or per call. Behavioral references such as `{{fn:...}}` and `{{ho:...}}` belong in `rules.txt`.
+The persona says who the agent is; instructions about what it should do go in `rules.txt` below. The persona accepts `{{attr:...}}` and `{{vrbl:...}}` references, so it can vary per [variant](../reference/resources/variants.md) or per call, but not behavioral references such as `{{fn:...}}` or `{{ho:...}}`.
 
 ### Rules
 
 Open `agent_settings/rules.txt`. Rules give the agent standing instructions that apply across every turn. Add the following:
 
 ~~~text
-You are the reservations agent for Maison, an upscale French restaurant.
-Always be warm and welcoming.
 When a caller wants to make a reservation, use {{fn:start_booking_flow}} to begin the booking process.
 Never tell the caller their reservation is confirmed until the booking flow has completed.
+Today is {{vrbl:current_date}}.
 ~~~
 
-`{{fn:start_booking_flow}}` references a global function you will define later. The model uses these references to understand when to call them.
-
-!!! warning "`{{fn:...}}` only works for global functions"
-
-    Only functions in the top-level `functions/` directory can be referenced with `{{fn:...}}` in rules and topics. Flow function steps (files inside `flows/{name}/function_steps/`) are called automatically by the flow — they cannot be referenced this way.
+`{{fn:start_booking_flow}}` references a global function you will define later. The model uses these references to understand when to call them. `{{fn:...}}` only reaches functions in the top-level `functions/` directory; function steps inside a flow run when the flow reaches them.
 
 ## Part 3 — Define the entities
 
@@ -144,10 +129,6 @@ entities:
 ~~~
 
 These four entities will be collected across the steps of the booking flow.
-
-!!! info "Automatic ASR biasing"
-
-    When a default step lists these entities in `extracted_entities`, the platform automatically configures speech recognition to be more accurate for that kind of input — dates, times, numbers, and names.
 
 ## Part 4 — Build the booking flow
 
@@ -194,6 +175,8 @@ conditions:
 extracted_entities:
   - customer_name
 ~~~
+
+`extracted_entities` lists the entities this step collects. The platform also uses it to tune speech recognition for that kind of input, such as names, numbers, dates, and times.
 
 ### Step 2 — Collect party size
 
@@ -298,16 +281,20 @@ This is what `{{fn:start_booking_flow}}` in your rules resolves to. When the mod
 
 ## Part 6 — Add a start function
 
-The start function runs once at the beginning of every call, before the first user input. Use it to initialize state.
+The start function runs once at the beginning of every call, before the first user input. Use it to initialize state. The date entity accepts relative dates such as "this Saturday", so the start function also stores today's date, which `rules.txt` gives the agent as `{{vrbl:current_date}}`.
 
 Create or update `functions/start_function.py`:
 
 ~~~python
+from zoneinfo import ZoneInfo
+
 from _gen import *  # <AUTO GENERATED>
 
 
 def start_function(conv: Conversation):
     """Initialize conversation state at call start."""
+    now = conv.clock.now().astimezone(ZoneInfo("Europe/Paris"))  # the restaurant's timezone
+    conv.state.current_date = now.strftime("%A %d %B %Y")
     conv.state.booking_confirmed = False
 ~~~
 
@@ -341,32 +328,22 @@ Create `voice/speech_recognition/keyphrase_boosting.yaml`:
 keyphrases:
   - keyphrase: Maison
     level: maximum
-  - keyphrase: reservation
-    level: boosted
-  - keyphrase: party of
-    level: boosted
 ~~~
 
-The recognizer biases toward these phrases when it is uncertain. Boost the brand name at `maximum` so the agent never mis-hears it, and apply lighter boosts to the phrases that disambiguate booking intent.
+The recognizer biases toward these phrases when it is uncertain. Boost names and uncommon words the recognizer might miss, such as the restaurant's name, rather than everyday words.
 
 ### Transcript corrections
 
-Spoken times and numbers often come through in forms that are hard to parse. Create `voice/speech_recognition/transcript_corrections.yaml`:
+Use corrections for names the recognizer keeps getting wrong. Spoken dates and times don't need them, because the date and time entities already understand them. Create `voice/speech_recognition/transcript_corrections.yaml`:
 
 ~~~yaml
 corrections:
-  - name: Time normalization
-    description: Collapse common spoken time forms
+  - name: Restaurant name
+    description: Fix common mis-hearings of Maison
     regular_expressions:
-      - regular_expression: half past (\d{1,2})
-        replacement: \1:30
-        replacement_type: partial
-      - regular_expression: quarter past (\d{1,2})
-        replacement: \1:15
-        replacement_type: partial
-      - regular_expression: quarter to (\d{1,2})
-        replacement: \1:45
-        replacement_type: partial
+      - regular_expression: \b(may son|mason)\b
+        replacement: Maison
+        replacement_type: full
 ~~~
 
 These rules are applied after the recognizer returns text but before the model sees it. They only touch the transcript — the caller's audio is unaffected.
@@ -387,73 +364,7 @@ pronunciations:
 
 You can add entries for any word or phrase the TTS mispronounces. See the [response control reference](../reference/resources/response_control.md) for the full field list, including phrase filtering.
 
-## Part 10 — (Optional) Send an SMS confirmation
-
-!!! note "SMS is an enterprise feature"
-
-    SMS templates require an enterprise Agent Studio account. Skip this part if you're on a self-serve account.
-
-!!! info "Skip this part if you are only testing via chat"
-
-    `conv.send_sms_template` needs `conv.caller_number`, which is only populated on the voice channel. In `poly chat`, the template won't actually be dispatched — but the code path is wired the same way and will fire the moment a real call comes in.
-
-### Define the template
-
-Create `config/sms_templates.yaml`:
-
-~~~yaml
-sms_templates:
-  - name: booking_confirmation
-    text: >-
-      Hi {{vrbl:booking_name}}, your table for {{vrbl:booking_size}} at Maison
-      is confirmed for {{vrbl:booking_date}} at {{vrbl:booking_time}}.
-      We look forward to seeing you.
-    env_phone_numbers:
-      sandbox: ""
-      pre_release: ""
-      live: "+15551234567"
-~~~
-
-The `{{vrbl:...}}` placeholders pull from `conv.state` values — so the function step has to set them before sending.
-
-### Send it from the function step
-
-Replace the body of `flows/booking_flow/function_steps/confirm_booking.py` with:
-
-~~~python
-from _gen import *  # <AUTO GENERATED>
-
-
-def confirm_booking(conv: Conversation, flow: Flow):
-    """Confirm the reservation, store details on state, and send an SMS."""
-    name = conv.entities.customer_name.value if conv.entities.customer_name else "Guest"
-    size = conv.entities.party_size.value if conv.entities.party_size else "?"
-    date = conv.entities.reservation_date.value if conv.entities.reservation_date else "?"
-    time = conv.entities.reservation_time.value if conv.entities.reservation_time else "?"
-
-    # Populate the variables the SMS template consumes
-    conv.state.booking_name = name
-    conv.state.booking_size = str(size)
-    conv.state.booking_date = str(date)
-    conv.state.booking_time = str(time)
-    conv.state.booking_confirmed = True
-
-    # Send the SMS if we have a caller number (voice channel only)
-    if conv.caller_number:
-        conv.send_sms_template(
-            to_number=conv.caller_number,
-            template="booking_confirmation",
-        )
-
-    conv.exit_flow()
-    return f"Booking confirmed: table for {size} under {name} on {date} at {time}."
-~~~
-
-Because the decision to send happens in Python, the model doesn't need to resolve `{{twilio_sms:...}}` at all.
-
-See the [SMS templates reference](../reference/resources/sms.md) for the full field list, environment-specific sender numbers, and the `conv.send_sms` helper for free-form messages.
-
-## Part 11 — Review your changes
+## Part 10 — Review your changes
 
 ~~~bash
 poly status
@@ -461,11 +372,11 @@ poly status
 
 ~~~text
 ╭─────────────── Project Status ────────────────╮
-│  Region          <region>                      │
-│  Account ID      <account_id>                  │
-│  Project ID      <project_id>                  │
-│  Last Pulled     2026-04-21T09:15:00           │
-│  Current Branch  booking-flow                  │
+│ Region          <region>                      │
+│ Workspace       <workspace> (<account_id>)    │
+│ Project         Maison (<project_id>)         │
+│ Last Pulled     2026-04-21T09:15:00           │
+│ Current Branch  booking-flow                  │
 ╰───────────────────────────────────────────────╯
 ~~~
 
@@ -485,28 +396,34 @@ New files:
   /Users/yourname/maison/<account_id>/<project_id>/voice/speech_recognition/transcript_corrections.yaml
   /Users/yourname/maison/<account_id>/<project_id>/voice/response_control/pronunciations.yaml
   /Users/yourname/maison/<account_id>/<project_id>/variables/booking_confirmed
+  /Users/yourname/maison/<account_id>/<project_id>/variables/current_date
 ~~~
 
-!!! info "Variables in `poly status`"
+The last two entries are not files. They are the `conv.state.*` names the ADK found in your function code, which `poly status` lists as new variables. There is nothing on disk to create or manage for them.
 
-    The `variables/` entries appear because the ADK scans your function code for `conv.state.*` assignments and tracks each one as a variable. These entries are virtual — they do not correspond to files on disk and are not something you need to create or manage. This is expected output.
-
-Run `poly diff` to see the exact content difference for any file before pushing.
-
-## Part 12 — Push to Agent Studio
+Run `poly diff` to see the exact content difference for any file, then check the project before you push:
 
 ~~~bash
+poly validate
+~~~
+
+Fix anything it reports. `poly push` runs the same checks and stops if they fail.
+
+## Part 11 — Push to Dialog Studio
+
+~~~bash
+poly validate
 poly push
 ~~~
 
 ~~~text
 Pushing local changes for <account_id>/<project_id>...
-Pushed <account_id>/<project_id> to Agent Studio.
+Pushed <account_id>/<project_id> to Dialog Studio.
 ~~~
 
-The agent is now deployed to the `booking-flow` branch. Sandbox remains on `main` and is unaffected.
+Your changes are now pushed to the `booking-flow` branch. Live still runs `main` and is unaffected.
 
-## Part 13 — Test on the branch
+## Part 12 — Test on the branch
 
 `poly chat` defaults to `--environment branch`, which chats against your current branch's last pushed state — exactly what you just pushed, without touching `main`:
 
@@ -534,28 +451,23 @@ Agent: Perfect. And what time were you thinking for Saturday?
 
 You: Around 7:30 in the evening
 
-Agent: Wonderful. Let me confirm that — a table for 2 under Sarah Chen this Saturday at 7:30pm. Does that sound right?
-
-You: Yes, that's perfect
-
-Agent: Your reservation is confirmed. We look forward to welcoming you to Maison on Saturday. Is there anything else I can help you with?
+Agent: Wonderful. Your table for 2 under Sarah Chen this Saturday at 7:30pm is confirmed. We look forward to welcoming you to Maison on Saturday. Is there anything else I can help you with?
 ~~~
 
-!!! tip "Useful chat flags"
+These `poly chat` flags help while you iterate:
 
-    - `poly chat --state` — prints `conv.state` after each turn so you can verify values are being set correctly
-    - `poly chat --functions` — shows which functions the model called each turn
-    - `poly chat --push` — pushes your latest changes before starting the session, useful during rapid iteration
-
-!!! warning "`poly chat --push` can create conflict markers"
-
-    If the remote state has diverged from your local copy, `poly chat --push` may write merge-conflict markers (`<<<<<<<`, `=======`, `>>>>>>>`) directly into your YAML files. If this happens, open the affected file, resolve the conflict by hand, and push again before continuing.
+- `--state` shows the state variables that changed on each turn, so you can check values are being set
+- `--functions` shows which functions the model called each turn
+- `--flows` shows the active flow and step each turn; `--metadata` turns on all three
+- `--push` pushes your latest changes before the session starts. Like `poly push`, it can stop on [merge conflicts](../development/branches-push-pull.md#resolving-conflicts) if the branch has changed.
 
 Keep editing, pushing, and chatting against the branch until you're happy with the behavior. Only merge once it works the way you want.
 
-## Part 14 — Merge to main
+## Part 13 — Merge to main
 
-Merge from the CLI with `poly branch merge '<commit message>'` (run from the `booking-flow` branch), or open the project in Agent Studio, switch to the `booking-flow` branch, and merge through the web UI:
+Merging into `main` deploys the agent to live, so callers reach it straight away. Only merge once you have tested the branch and are happy with it. `poly branch merge` asks you to confirm before it deploys.
+
+Merge from the CLI with `poly branch merge '<commit message>'` (run from the `booking-flow` branch), or open the project in Dialog Studio, switch to the `booking-flow` branch, and click **Publish**:
 
 ~~~bash
 poly branch merge 'Add restaurant booking flow'
@@ -563,39 +475,46 @@ poly branch merge 'Add restaurant booking flow'
 
 See [`poly branch merge`](../reference/cli/branch.md#poly-branch-merge) for the full conflict-resolution flow, including `--interactive` and `--resolutions`.
 
-## Part 15 — After the merge
+## Part 14 — After the merge
 
 `poly branch merge` switches you back to `main` locally and pulls the merged state automatically — there's no separate `poly branch switch` or `poly pull` needed.
 
-Merging into `main` also deploys to sandbox automatically, so there's no separate deploy step either. To confirm:
+To confirm the merge deployed to live:
 
 ~~~bash
 poly deployments list
 ~~~
 
-Then chat against sandbox to see the merged agent in action:
+Then chat against live to see the merged agent in action:
 
 ~~~bash
-poly chat --environment sandbox
+poly chat --environment live
 ~~~
 
-!!! info "YAML key order changes after a round-trip"
+If something is wrong, roll live back to an earlier version. Take its version hash from `poly deployments list`, and check what the rollback would revert with `--dry-run` before you run it:
 
-    After a push and pull, the platform returns YAML with keys in alphabetical order. Fields you wrote in logical order (such as `name:` before `description:`) will be reordered. This is cosmetic and does not affect behavior, but `poly diff` will show changes after the first round-trip even when the content is the same.
+~~~bash
+poly deployments rollback --to <version_hash> --dry-run
+poly deployments rollback --to <version_hash>
+~~~
+
+A rollback sets `main` to that version too. See [environments and deployment](../development/environments-and-deployment.md#see-what-is-deployed-and-roll-back).
 
 ## What to explore next
 
 This tutorial covered a single flow with four steps. From here you can extend the agent in several directions.
 
-**Multi-location support with variants**: If Maison has multiple locations, use `config/variant_attributes.yaml` to define per-location phone numbers, opening hours, and capacity limits. The agent reads the right values for each location at runtime using `{{attr:...}}` in prompts and `conv.variant.attribute_name` in code.
+**Phone calls**: Connect a phone number in Dialog Studio under **Integrations › Telephony** and set its environment to Live to call the agent. See [telephony](https://docs.poly.ai/integrations/voice/introduction){ target="_blank" rel="noopener" } for the ways to add a number, and [manage numbers](https://docs.poly.ai/integrations/voice/manage-numbers){ target="_blank" rel="noopener" } for choosing which environment it reaches.
+
+**Multi-location support with variants**: If Maison has multiple locations, use `config/variant_attributes.yaml` to define per-location phone numbers, opening hours, and capacity limits. The agent reads the right values for each location at runtime using `{{attr:...}}` in prompts and `conv.variant.attribute_name` in code, after checking that `conv.variant` is set.
 
 **Handling cancellations**: Add a second topic and flow for callers who want to cancel or modify a reservation. The flow structure is similar — collect a name or reference, confirm the record, then update state.
 
-**External API calls**: Replace the stub booking logic in `confirm_booking.py` with a real HTTP call to your reservation system. Function steps are the right place for this — they run deterministically and can store results in `conv.state` for the model to reference.
+**Your booking system**: Declare your reservation system's API in `config/api_integrations.yaml`, then call it from `confirm_booking.py` with `conv.api.<integration>.<operation>(...)`. Function steps run deterministically and can store results in `conv.state` for the model to reference. See [API integrations](../reference/resources/api_integrations.md).
 
-**Richer error paths**: Add an explicit error step to the flow for when the booking cannot be completed. Route to it from `confirm_booking.py` using `flow.goto_step("Error")` and return a context string explaining what happened.
+**Failed bookings**: When the booking can't be made, have `confirm_booking.py` say so instead of confirming: ask for a different time if the slot is taken, or hand the call to a person if the booking system is down.
 
-**Call handoffs**: Define SIP transfer destinations in `config/handoffs.yaml` and trigger them from code with `conv.call_handoff(...)`. Like SMS, handoffs require an enterprise Agent Studio account. See the [handoffs reference](../reference/resources/handoffs.md).
+**Call handoffs**: Define where calls can be transferred, and the reasons for transferring, in `config/handoffs.yaml`. The agent hands off when one of the reasons applies. See the [handoffs reference](../reference/resources/handoffs.md).
 
 ## Related pages
 

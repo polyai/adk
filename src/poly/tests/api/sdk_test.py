@@ -14,6 +14,8 @@ from poly.handlers.protobuf.commands_pb2 import Command, CommandBatch
 from poly.handlers.sdk import SourcererAPIError, SourcererSDK
 from poly.handlers.sync_client import SyncClientHandler
 from poly.tests.testing_utils import make_mock_response
+from poly.utils.request_context import running_command
+from poly.version import __version__
 
 
 def build_sdk(branch_id="branch-1"):
@@ -46,6 +48,16 @@ class Init(unittest.TestCase):
             sdk = build_sdk()
 
         self.assertEqual(sdk.email, "dev@poly.ai")
+
+    @patch("poly.handlers.sdk.retrieve_api_key", return_value="secret-key")
+    def test_session_names_the_client_and_running_command(self, _mock_key):
+        """The session sends the ADK User-Agent, and the command it was made under."""
+        with running_command("pull"):
+            headers = build_sdk().session.headers
+
+        self.assertEqual(headers["User-Agent"], f"polyai-adk/{__version__}")
+        self.assertEqual(headers["X-Poly-Source"], "adk")
+        self.assertEqual(headers["X-Poly-Command"], "pull")
 
 
 class FetchProjection(unittest.TestCase):
@@ -176,12 +188,6 @@ class SendCommandBatch(unittest.TestCase):
         sdk = build_sdk()
         sdk._last_known_sequence = 7
         sdk.add_command_to_queue(self._queued_command())
-        # send_command_batch refetches the projection at the end; stub the session get.
-        session = MagicMock()
-        session.get.return_value = make_mock_response(
-            200, json_body={"projection": {}, "lastKnownSequence": "8"}
-        )
-        sdk._session = session
         mock_post.return_value = make_mock_response(200, json_body={"status": "ok"})
 
         sdk.send_command_batch()
@@ -204,16 +210,51 @@ class SendCommandBatch(unittest.TestCase):
         sdk = build_sdk()
         sdk._last_known_sequence = 1
         sdk.add_command_to_queue(self._queued_command())
-        session = MagicMock()
-        session.get.return_value = make_mock_response(
-            200, json_body={"projection": {}, "lastKnownSequence": "2"}
-        )
-        sdk._session = session
         mock_post.return_value = make_mock_response(200, json_body={"status": "ok"})
 
         sdk.send_command_batch()
 
         self.assertEqual(sdk.get_queue_size(), 0)
+
+    @patch("poly.handlers.sdk.retrieve_api_key", return_value="secret-key")
+    @patch("requests.post")
+    def test_success_drops_stale_state_without_refetching(self, mock_post, _mock_key):
+        """A successful send returns the platform's response and fetches no projection."""
+        sdk = build_sdk()
+        sdk._last_known_sequence = 1
+        sdk._projection_cache = {"stale": True}
+        sdk.add_command_to_queue(self._queued_command())
+        session = MagicMock()
+        sdk._session = session
+        mock_post.return_value = make_mock_response(200, json_body={"sequenceId": "2"})
+
+        result = sdk.send_command_batch()
+
+        self.assertEqual(result, {"sequenceId": "2"})
+        session.get.assert_not_called()
+        self.assertIsNone(sdk._projection_cache)
+        self.assertIsNone(sdk._last_known_sequence)
+
+    @patch("poly.handlers.sdk.retrieve_api_key", return_value="secret-key")
+    @patch("requests.post")
+    def test_next_batch_reads_the_new_sequence(self, mock_post, _mock_key):
+        """A second batch in the same session asks the platform for the branch's new sequence."""
+        sdk = build_sdk()
+        sdk._last_known_sequence = 1
+        session = MagicMock()
+        session.get.return_value = make_mock_response(200, json_body={"lastKnownSequence": "5"})
+        sdk._session = session
+        mock_post.return_value = make_mock_response(200, json_body={"status": "ok"})
+
+        sdk.add_command_to_queue(self._queued_command())
+        sdk.send_command_batch()
+        sdk.add_command_to_queue(self._queued_command())
+        sdk.send_command_batch()
+
+        second = CommandBatch()
+        second.ParseFromString(mock_post.call_args_list[1].kwargs["data"])
+        self.assertEqual(second.last_known_sequence, 5)
+        self.assertTrue(session.get.call_args.args[0].endswith("/sequence"))
 
     def test_empty_queue_raises_sourcerer_error(self):
         """Sending with an empty queue raises SourcererAPIError."""
@@ -233,7 +274,6 @@ class SendCommandBatch(unittest.TestCase):
 
         with self.assertRaises(SourcererAPIError):
             sdk.send_command_batch()
-
 
     def _rejected_batch_message(self, status, json_body):
         """Send one command with the platform answering as given, and return the error text."""

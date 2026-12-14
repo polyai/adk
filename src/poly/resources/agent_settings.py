@@ -1,4 +1,4 @@
-"""Handling and managing an Agent Studio AgentSettings
+"""Handling and managing a Dialog Studio AgentSettings
 
 Copyright PolyAI Limited
 """
@@ -40,7 +40,7 @@ class SettingsPersona(Resource):
     """Resource class for managing the persona setting.
 
     A single free-text description of who the agent is, edited as the "Role"
-    field in Agent Studio. It replaced the personality and role settings, which
+    field in Dialog Studio. It replaced the personality and role settings, which
     remain on the wire but are no longer surfaced to builders or handled here.
     """
 

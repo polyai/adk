@@ -11,9 +11,6 @@ Speech recognition resources control how the agent processes user speech input o
 
 These resources live under `voice/speech_recognition/` and are used to tune how the agent listens, recognizes, and post-processes spoken input.
 
-!!! note "ASR settings are platform-provisioned — update only"
-    `asr_settings.yaml` is pulled for every project with a voice channel. It can be updated with `poly push` but not created or deleted. See the [equivalent note on agent settings](./agent_settings.md) for details.
-
 !!! info "Modular mode only"
     Keyphrase boosting and transcript corrections only apply in modular mode, where separate components handle speech recognition and language processing. Projects in speech-native mode, such as Dialog-RSN-1, don't use them.
 
@@ -26,7 +23,7 @@ voice/speech_recognition/
 └── transcript_corrections.yaml
 ~~~
 
-All three files are voice-specific. Only `asr_settings.yaml` is the core settings file; the others are optional.
+All three files are voice-specific. Only `asr_settings.yaml` is the core settings file; the others are optional. Dialog Studio creates `asr_settings.yaml` for every project with a voice channel, and `poly push` updates it but can't create or delete it.
 
 ## What speech recognition controls
 
@@ -62,11 +59,11 @@ voice/speech_recognition/asr_settings.yaml
 
 They hold the voice channel's speech recognition model and turn-taking settings, and apply to the whole voice channel. Individual flow steps can override barge-in, ASR provider, VAD, and LLM settings for a single turn — see [ASR override](./flows.md#asr-override) and [barge-in](./flows.md#barge-in) in the flows reference.
 
-`asr_model` is optional: left out, the voice channel uses Auto, and removing it resets it on the next push. Give the model's `name`, as [`poly library asr`](../cli/library.md#poly-library-asr) lists it. `poly pull` writes the `provider` and `model` IDs Agent Studio stores, instead of a name, when there's no saved list for the region, the list doesn't have the model, or more than one model in the list has its name. The IDs keep working.
+`asr_model` is optional: left out, the voice channel uses Auto, and removing it resets it on the next push. Give the model's `name`, as [`poly library asr`](../cli/library.md#poly-library-asr) lists it. `poly pull` writes the `provider` and `model` IDs Dialog Studio stores, instead of a name, when there's no saved list for the region, the list doesn't have the model, or more than one model in the list has its name. The IDs keep working.
 
 `speech_end_delay_ms` is optional: left out, it uses the platform default, and removing it resets it on the next push.
 
-`barge_in` is always in the file, and can't be removed: set `enabled: false` to turn barge-in off. Older projects that set barge-in with Agent Studio's earlier ASR setting pull `enabled` from that setting, and the first change you push to `barge_in` stores the whole section.
+`barge_in` is always in the file, and can't be removed: set `enabled: false` to turn barge-in off.
 
 ### Fields
 
@@ -91,7 +88,7 @@ barge_in:
 ~~~
 
 !!! note "Projects with a managed voice configuration"
-    If PolyAI manages your project's voice configuration, `speech_end_delay_ms` is overwritten at runtime. It's still pulled and pushed, but has no effect. You can check on your project's **Voice › Model** page in Agent Studio, which shows a **Best defaults** tag when the configuration is managed.
+    If PolyAI manages your project's voice configuration, `speech_end_delay_ms` is overwritten at runtime. It's still pulled and pushed, but has no effect. You can check on your project's **Voice › Model** page in Dialog Studio, which shows a **Best defaults** tag when the configuration is managed.
 
 ## Keyphrase boosting
 
@@ -161,7 +158,7 @@ Each regex rule can include:
 | Field | Required | Description |
 |---|---|---|
 | `regular_expression` | Yes | Pattern to match |
-| `replacement` | Yes | Replacement text (supports capture groups like `\1`) |
+| `replacement` | No | Replacement text (supports capture groups like `\1`). Defaults to `""`. |
 | `replacement_type` | No | `full` or `partial` / `substring`. Default: `full`. |
 
 ### Example
@@ -195,7 +192,7 @@ corrections:
 - `barge_in.max_per_call` can't be negative.
 - Keys inside a section must be ones listed above, so a misspelt key is an error rather than being ignored.
 - Each keyphrase must be non-empty, with a `level` of `default`, `boosted`, or `maximum`.
-- Keyphrases must be unique once trimmed and lowercased — Agent Studio treats `Infusion Sets` and `infusion sets` as the same phrase, and rejects a project that keeps both.
+- Keyphrases must be unique once trimmed and lowercased — Dialog Studio treats `Infusion Sets` and `infusion sets` as the same phrase, and rejects a project that keeps both.
 - Each transcript correction needs a unique `name` and at least one regex rule, and every rule needs a `regular_expression`.
 - `replacement_type` must be one of `full`, `partial`, or `substring`.
 
@@ -208,10 +205,6 @@ corrections:
 - avoid overly broad regex rules that may alter normal input unexpectedly
 - change `speech_end_delay_ms` in small steps: lower values respond faster but cut off callers who pause mid-sentence
 - leave `speech_end_delay_ms` out unless you need a value other than the platform default
-
-!!! tip "Use the lightest possible intervention"
-
-    Start with the default settings, then add boosting or transcript corrections only where recognition problems are actually recurring.
 
 ## Related pages
 

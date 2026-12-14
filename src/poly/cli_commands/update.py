@@ -4,12 +4,10 @@ Copyright PolyAI Limited
 """
 
 import importlib.util
-import json
 import logging
 import math
 import os
 import re
-import shutil
 import subprocess
 import sys
 import time
@@ -28,6 +26,7 @@ from poly.cli_commands.shared import (
 from poly.cli_commands.skills import node_gate_reason, update_skills
 from poly.constants import POLY_HOME_DIR
 from poly.output.json_output import json_print
+from poly.utils.install_method import detect_install_method, tool_install_method
 
 logger = logging.getLogger(__name__)
 
@@ -292,68 +291,6 @@ class UpdateCommand(BaseCommand):
         return False
 
     @staticmethod
-    def _is_editable_install() -> bool:
-        """Check whether polyai-adk is installed in editable/dev mode (e.g. ``pip install -e .``).
-
-        Returns:
-            True if installed editable, per the PEP 610 ``direct_url.json`` marker.
-        """
-        from importlib.metadata import distribution
-
-        # Deliberately broad: unreadable or malformed metadata should make this fall
-        # back to "not editable" rather than crash the whole command. The guard is a
-        # safety check, so failing it must not be worse than not having it.
-        try:
-            direct_url_text = distribution(PACKAGE_NAME).read_text("direct_url.json")
-            if not direct_url_text:
-                return False
-            direct_url = json.loads(direct_url_text)
-        except Exception:
-            return False
-        return bool(direct_url.get("dir_info", {}).get("editable", False))
-
-    @staticmethod
-    def tool_install_method() -> str | None:
-        """Detect a standalone tool install (``uv tool`` / ``pipx``) from ``sys.prefix``.
-
-        Deliberately cheap — string comparisons only, no metadata lookups or PATH
-        scans — because the startup update check calls this on every command.
-
-        Returns:
-            "uv-tool" or "pipx" if the CLI is installed as a standalone tool, else
-            None. None covers project installs, where the version is the project's
-            business rather than something the user should be nagged about.
-        """
-        prefix = sys.prefix.replace("\\", "/")
-        if "/uv/tools/" in prefix:
-            return "uv-tool"
-        if "/pipx/venvs/" in prefix:
-            return "pipx"
-        return None
-
-    @classmethod
-    def _detect_install_method(cls) -> str:
-        """Detect how the Poly CLI was installed, based on the active interpreter's prefix.
-
-        Returns:
-            One of "editable", "ephemeral", "uv-tool", "pipx", "uv-pip", or "pip".
-        """
-        if cls._is_editable_install():
-            return "editable"
-        prefix = sys.prefix.replace("\\", "/")
-        # uv's throwaway environments (uvx, uv run --with) live in versioned cache
-        # directories, e.g. ~/.cache/uv/archive-v0/<hash>. The version suffixes are
-        # bumped by uv over time, so match the shape rather than exact names.
-        if re.search(r"/(archive|builds|environments)-v\d+/", prefix):
-            return "ephemeral"
-        tool_method = cls.tool_install_method()
-        if tool_method:
-            return tool_method
-        if shutil.which("uv"):
-            return "uv-pip"
-        return "pip"
-
-    @staticmethod
     def _package_spec() -> str:
         """Return the requirement to install, keeping the ``call`` extra if it is installed.
 
@@ -374,7 +311,7 @@ class UpdateCommand(BaseCommand):
         """Build the install command for an upgradable install method.
 
         Args:
-            method: An upgradable method returned by ``_detect_install_method``.
+            method: An upgradable method returned by ``detect_install_method``.
             target_version: An explicit version to install, or None for the latest.
 
         Returns:
@@ -424,7 +361,7 @@ class UpdateCommand(BaseCommand):
         Returns:
             The message to show, or None if the install can be upgraded.
         """
-        method = cls._detect_install_method()
+        method = detect_install_method()
         if method in NOT_UPGRADABLE_REASONS:
             return NOT_UPGRADABLE_REASONS[method]
         if installing and sys.platform == "win32":
@@ -493,7 +430,7 @@ class UpdateCommand(BaseCommand):
         if cls.refuse_if_not_upgradable(output_json, target_version):
             return False
 
-        command = cls._upgrade_command(cls._detect_install_method(), target_version)
+        command = cls._upgrade_command(detect_install_method(), target_version)
 
         try:
             subprocess.run(command, check=True)
@@ -569,7 +506,7 @@ def display_update_message(output_json: bool = False) -> None:
         # then the network.
         if _update_check_suppressed(output_json):
             return
-        method = UpdateCommand.tool_install_method()
+        method = tool_install_method()
         if method is None:
             return
         if not _update_check_is_due():

@@ -5,7 +5,7 @@ Copyright PolyAI Limited
 
 import os
 import shutil
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -35,3 +35,22 @@ def _no_live_model_list_calls():
         patch("poly.handlers.interface.AgentStudioInterface.get_llm_models", return_value=[]),
     ):
         yield
+
+
+@pytest.fixture(autouse=True)
+def _isolated_telemetry(tmp_path, monkeypatch):
+    """Keep usage data off the real ~/.poly and never start the background sender.
+
+    The first-run notice is marked shown, so it doesn't land in captured output.
+    """
+    import json
+
+    from poly.handlers import usage_data
+
+    settings = tmp_path / "telemetry.json"
+    settings.write_text(json.dumps({"notice_shown": True}))
+    monkeypatch.setattr(usage_data, "TELEMETRY_FILE_PATH", str(settings))
+    monkeypatch.setattr(usage_data, "_popen", MagicMock(name="Popen"))
+    usage_data._pending.clear()
+    yield
+    usage_data._pending.clear()

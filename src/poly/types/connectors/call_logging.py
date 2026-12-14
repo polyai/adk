@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import requests
 from collections.abc import Iterable, Mapping
+from .mcp_result import McpToolResult
 from ..log_utils import ConversationLogger
 from typing import Any
 
@@ -46,7 +47,7 @@ def log_connector_call(
     path: str,
     request: dict[str, Any],
     elapsed_ms: float,
-    response: requests.Response | None = None,
+    response: requests.Response | McpToolResult | None = None,
     error: BaseException | None = None,
     mocked: bool = False,
     request_pii: frozenset[str] = ...,

@@ -5,7 +5,7 @@ description: Reference for the `poly init` command.
 
 # `poly init`
 
-Initialize a new Agent Studio project locally.
+Initialize a new Dialog Studio project locally.
 
 Examples:
 
@@ -26,7 +26,7 @@ Run with no arguments and `poly init` walks you through interactive dropdowns:
 
 If no projects are found in the selected account, `poly init` offers to create one. Accepting the prompt starts the [`poly project create`](./project.md#poly-project-create) flow with the region and account already pre-selected.
 
-After selection, `poly init` creates the project directory at `{base_path}/{account_id}/{project_id}` and immediately pulls the current configuration from Agent Studio. Change into the project directory before running any other commands.
+After selection, `poly init` creates the project directory at `{base_path}/{account_id}/{project_id}` and immediately pulls the current configuration from Dialog Studio. Change into the project directory before running any other commands.
 
 The human-readable project name is stored in `project.yaml` alongside the `project_id`, `account_id`, and `region`:
 
@@ -42,9 +42,9 @@ Pass any combination of `--region`, `--account_id`, and `--project_id` to skip t
 | Flag | Description |
 |---|---|
 | `--base-path` | Base path to initialize the project. Defaults to the current working directory. |
-| `--region` | Region for the Agent Studio project. One of `us`, `eu`, `uk`, `studio` — see [Regions](../cli.md#regions). |
-| `--account_id` | Account ID for the Agent Studio project. |
-| `--project_id` | Project ID for the Agent Studio project. |
+| `--region` | Region for the Dialog Studio project. One of `us`, `eu`, `uk`, `studio` — see [Regions](../cli.md#regions). |
+| `--account_id` | Account ID for the Dialog Studio project. |
+| `--project_id` | Project ID for the Dialog Studio project. |
 | `--format` | Format resources after init. |
 
 !!! info "`--json` requires explicit flags for `poly init`"

@@ -55,7 +55,7 @@ class TestingCommand(BaseCommand):
                 "  poly test run --files test1.yaml test2.yaml\n"
                 '  poly test run --files "booking_*"\n'
                 "  poly test run --tag smoke\n"
-                '  poly test run --tag smoke --name "Pre-release check · booking flow"\n'
+                '  poly test run --tag smoke --name "Smoke tests · booking flow"\n'
             ),
             formatter_class=RawTextHelpFormatter,
         )
@@ -73,7 +73,7 @@ class TestingCommand(BaseCommand):
         test_run_parser.add_argument(
             "--name",
             type=str,
-            help="Name for the run in Agent Studio. Defaults to the test name or count.",
+            help="Name for the run in Dialog Studio. Defaults to the test name or count.",
         )
         test_run_parser.add_argument(
             "--dont-poll",
@@ -236,7 +236,7 @@ class TestingCommand(BaseCommand):
                     json_print(json_output)
                 else:
                     error(
-                        f"Failed to push {project.account_id}/{project.project_id} to Agent Studio."
+                        f"Failed to push {project.account_id}/{project.project_id} to Dialog Studio."
                     )
                     plain(output)
                 sys.exit(1)

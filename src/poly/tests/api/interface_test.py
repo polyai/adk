@@ -516,10 +516,10 @@ class ExperimentPassThroughTest(unittest.TestCase):
         """List forwards limit/offset and returns the platform's response."""
         mock_list.return_value = {"experiments": []}
 
-        result = AgentStudioInterface.list_experiments("eu", "acc", "proj", 5, 10)
+        result = AgentStudioInterface.list_experiments("eu", "acc", "proj", 5, 10, "running")
 
         self.assertEqual(result, {"experiments": []})
-        mock_list.assert_called_once_with("eu", "acc", "proj", 5, 10)
+        mock_list.assert_called_once_with("eu", "acc", "proj", 5, 10, "running")
 
     @patch("poly.handlers.interface.PlatformAPIHandler.get_experiment")
     def test_get_experiment_returns_platform_response(self, mock_get):
@@ -536,10 +536,10 @@ class ExperimentPassThroughTest(unittest.TestCase):
         """End forwards the chosen branch and returns the ended record."""
         mock_end.return_value = {"id": "exp-1"}
 
-        result = AgentStudioInterface.end_experiment("eu", "acc", "proj", "exp-1", "br-v2")
+        result = AgentStudioInterface.end_experiment("eu", "acc", "proj", "exp-1", "br-v2", True)
 
         self.assertEqual(result, {"id": "exp-1"})
-        mock_end.assert_called_once_with("eu", "acc", "proj", "exp-1", "br-v2")
+        mock_end.assert_called_once_with("eu", "acc", "proj", "exp-1", "br-v2", True)
 
     @patch("poly.handlers.interface.PlatformAPIHandler.update_experiment")
     def test_update_experiment_returns_platform_response(self, mock_update):

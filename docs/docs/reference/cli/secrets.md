@@ -104,18 +104,15 @@ Validating project IDs for `--project` or `--grant` requires permission to list 
 | `--yes` | Skip the live save confirmation. |
 | `--description TEXT` | Set or clear the description. |
 | `--type {single,key-value}` | Choose the type for a new secret or convert an existing secret with a complete replacement value. |
-| `--project PROJECT_ID` | Replace project access; repeat for multiple projects. |
-| `--no-projects` | Give no projects access. Mutually exclusive with `--project`. |
+| `--project PROJECT_ID` | Replace project access; repeat for multiple projects. Can't be combined with `--grant` or `--revoke`. |
+| `--no-projects` | Give no projects access. Mutually exclusive with `--project`, and can't be combined with `--grant` or `--revoke`. |
 | `--grant PROJECT_ID` | Add a project to an existing secret's access; repeat as needed. |
 | `--revoke PROJECT_ID` | Remove a project from an existing secret's access; repeat as needed. |
 | `--replace-value` | Also prompt for a value or key updates when changing metadata. |
-| `--delete-key KEY` | Delete a key from an existing key-value secret; repeat for multiple keys. |
+| `--delete-key KEY` | Delete a key from an existing key-value secret; repeat for multiple keys. A key can't be both supplied on stdin and named here. |
 
-!!! warning "Account changes include live"
-    Changes affect every environment for projects with access to the secret, including key updates and deletions.
-
-!!! info "JSON mode does not prompt"
-    When setting a value with `--json`, provide it on stdin; a terminal input is rejected. Metadata-only updates and `--delete-key` need no value. Project replacement (`--project` or `--no-projects`) cannot be combined with `--grant` or `--revoke`. A key supplied on stdin cannot also be named with `--delete-key`.
+!!! info "`--json` reads the value from stdin"
+    When setting a value with `--json`, pipe it on stdin; a terminal input is rejected. Metadata-only updates and `--delete-key` need no value.
 
 `--json` output shape:
 

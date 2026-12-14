@@ -9,30 +9,30 @@ Manage Real-Time Configuration (RTC) — per-environment configuration that take
 
 Each environment holds a **schema**, which defines the shape of the configuration, and **data**, which holds the values. Locally these live in `real_time_configuration/`, one directory per environment:
 
-| Environment | Directory |
-|---|---|
-| `sandbox` | `real_time_configuration/draft_and_sandbox/` |
-| `pre-release` | `real_time_configuration/pre_release/` |
-| `live` | `real_time_configuration/live/` |
+| Environment | Directory | Used by |
+|---|---|---|
+| `draft` | `real_time_configuration/draft_and_sandbox/` | Your branches, when you chat with or test them |
+| `staging` | `real_time_configuration/pre_release/` | The branch tagged for staging |
+| `live` | `real_time_configuration/live/` | Live callers |
 
-Each directory contains `schema.json` and `data.json`.
+Each directory contains `schema.json` and `data.json`. `--json` output names the environments `sandbox` (draft), `pre-release` (staging) and `live`.
 
 ## `poly rtc pull`
 
-Pull RTC from Agent Studio and write it to local files.
+Pull RTC from Dialog Studio and write it to local files.
 
 Examples:
 
 ~~~bash
 poly rtc pull
-poly rtc pull --env sandbox
+poly rtc pull --env draft
 poly rtc pull --env all
-poly rtc pull --env sandbox --schema
+poly rtc pull --env draft --schema
 ~~~
 
 | Flag | Description |
 |---|---|
-| `--env` | Environment to pull. Choices: `sandbox`, `pre-release`, `live`, `all`. Defaults to `all`. |
+| `--env` | Environment to pull. Choices: `draft`, `staging`, `live`, `all`. Defaults to `all`. |
 | `--schema` | Pull the schema only. Mutually exclusive with `--data`. |
 | `--data` | Pull the data only. Mutually exclusive with `--schema`. |
 
@@ -53,19 +53,19 @@ poly rtc pull --env sandbox --schema
 
 ## `poly rtc push`
 
-Push RTC from local files to Agent Studio. `--env` is required — there is no default.
+Push RTC from local files to Dialog Studio. `--env` is required — there is no default.
 
 Examples:
 
 ~~~bash
-poly rtc push --env sandbox
-poly rtc push --env sandbox --schema
+poly rtc push --env draft
+poly rtc push --env draft --schema
 poly rtc push --env live --force
 ~~~
 
 | Flag | Description |
 |---|---|
-| `--env` | **Required.** Environment to push to. Choices: `sandbox`, `pre-release`, `live`. |
+| `--env` | **Required.** Environment to push to. Choices: `draft`, `staging`, `live`. |
 | `--force` | Skip the drift check and confirmation prompt, overwriting the remote state. |
 | `--no-merge` | Fail with an error on drift instead of merging automatically. |
 | `--skip-validation` | Skip schema validation before pushing. |
@@ -74,7 +74,7 @@ poly rtc push --env live --force
 
 !!! warning "A push to `live` takes effect immediately"
 
-    RTC is not branched and not promoted through the deployment ladder. `poly rtc push --env live` writes straight to production.
+    RTC is not branched and not deployed when you merge. `poly rtc push --env live` writes straight to production. It asks for confirmation first, and with `--json` it refuses unless you pass `--force`.
 
 ### Drift behavior
 
@@ -100,21 +100,17 @@ Pull the current configuration, open it in your editor, validate it, and push it
 Examples:
 
 ~~~bash
-poly rtc edit --env sandbox
-poly rtc edit --env sandbox --schema
+poly rtc edit --env draft
+poly rtc edit --env draft --schema
 ~~~
 
 | Flag | Description |
 |---|---|
-| `--env` | **Required.** Environment to edit. Choices: `sandbox`, `pre-release`, `live`. |
+| `--env` | **Required.** Environment to edit. Choices: `draft`, `staging`, `live`. |
 | `--schema` | Edit the schema instead of the data. |
 | `--force` | Skip the confirmation prompt when editing `live`. |
 
 The file opens with `$EDITOR` or `$VISUAL`. Closing the editor without changes cancels the operation. Before pushing, the remote state is re-checked, so a change made elsewhere while you were editing is caught rather than overwritten — the push fails rather than merging.
-
-!!! info "No `--json` support"
-
-    `poly rtc edit` is inherently interactive (it opens an editor) and does not accept `--json`.
 
 ## `poly rtc diff`
 
@@ -124,12 +120,12 @@ Examples:
 
 ~~~bash
 poly rtc diff
-poly rtc diff --env sandbox
+poly rtc diff --env draft
 ~~~
 
 | Flag | Description |
 |---|---|
-| `--env` | Environment to diff. Choices: `sandbox`, `pre-release`, `live`, `all`. Defaults to `all`. |
+| `--env` | Environment to diff. Choices: `draft`, `staging`, `live`, `all`. Defaults to `all`. |
 
 `--json` output shape:
 
@@ -156,12 +152,12 @@ Examples:
 
 ~~~bash
 poly rtc validate
-poly rtc validate --env sandbox
+poly rtc validate --env draft
 ~~~
 
 | Flag | Description |
 |---|---|
-| `--env` | Environment to validate. Choices: `sandbox`, `pre-release`, `live`, `all`. Defaults to `all`. |
+| `--env` | Environment to validate. Choices: `draft`, `staging`, `live`, `all`. Defaults to `all`. |
 
 `--json` output shape:
 

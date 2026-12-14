@@ -1,4 +1,4 @@
-"""Agent Development Kit (ADK) CLI for managing Agent Studio projects.
+"""Agent Development Kit (ADK) CLI for managing Dialog Studio projects.
 
 Copyright PolyAI Limited
 """
@@ -7,6 +7,7 @@ import importlib
 import logging
 import os
 import sys
+import time
 import traceback
 from argparse import ArgumentParser
 from collections.abc import Iterable
@@ -56,7 +57,7 @@ COMMAND_REGISTRY = [
         "project",
         "InitCommand",
         GETTING_STARTED_GROUP,
-        "Initialize a new Agent Studio project.",
+        "Initialize a new Dialog Studio project.",
     ),
     CommandEntry(
         "setup",
@@ -70,7 +71,7 @@ COMMAND_REGISTRY = [
         "auth",
         "LoginCommand",
         GETTING_STARTED_GROUP,
-        "Log in to an existing Agent Studio account",
+        "Log in to an existing Dialog Studio account",
     ),
     CommandEntry(
         "apikey",
@@ -84,14 +85,14 @@ COMMAND_REGISTRY = [
         "project",
         "StudioCommand",
         GETTING_STARTED_GROUP,
-        "Open the current project in Agent Studio (web).",
+        "Open the current project in Dialog Studio (web).",
     ),
     CommandEntry(
         "project",
         "project",
         "ProjectCommand",
         GETTING_STARTED_GROUP,
-        "Manage Agent Studio projects.",
+        "Manage Dialog Studio projects.",
     ),
     CommandEntry(
         "template",
@@ -105,21 +106,21 @@ COMMAND_REGISTRY = [
         "sync",
         "FetchCommand",
         OTHER_GROUP,
-        "Fetch the latest project state from Agent Studio without modifying local files.",
+        "Fetch the latest project state from Dialog Studio without modifying local files.",
     ),
     CommandEntry(
         "pull",
         "sync",
         "PullCommand",
         PROJECT_SYNC_GROUP,
-        "Pull the latest project configuration from Agent Studio.",
+        "Pull the latest project configuration from Dialog Studio.",
     ),
     CommandEntry(
         "push",
         "sync",
         "PushCommand",
         PROJECT_SYNC_GROUP,
-        "Push the project configuration to Agent Studio.",
+        "Push the project configuration to Dialog Studio.",
     ),
     CommandEntry(
         "status",
@@ -161,14 +162,14 @@ COMMAND_REGISTRY = [
         "review",
         "ReviewCommand",
         PROJECT_SYNC_GROUP,
-        "Create a GitHub Gist of Agent Studio project changes to share changes.",
+        "Create a GitHub Gist of Dialog Studio project changes to share changes.",
     ),
     CommandEntry(
         "branch",
         "branch",
         "BranchCommand",
         PROJECT_SYNC_GROUP,
-        "Manage branches in the Agent Studio project.",
+        "Manage branches in the Dialog Studio project.",
     ),
     CommandEntry(
         "deployments",
@@ -182,7 +183,7 @@ COMMAND_REGISTRY = [
         "metrics",
         "MetricsCommand",
         BUILDER_API_GROUP,
-        "Manage custom metrics in the Agent Studio project.",
+        "Manage custom metrics in the Dialog Studio project.",
     ),
     CommandEntry(
         "conversations",
@@ -231,7 +232,7 @@ COMMAND_REGISTRY = [
         "library",
         "LibraryCommand",
         BUILDER_API_GROUP,
-        "Browse the models available in Agent Studio.",
+        "Browse the models available in Dialog Studio.",
     ),
     CommandEntry(
         "test",
@@ -269,6 +270,13 @@ COMMAND_REGISTRY = [
         "Outputs documentation for a given topic.",
     ),
     CommandEntry(
+        "telemetry",
+        "telemetry",
+        "TelemetryCommand",
+        OTHER_GROUP,
+        "Show or change whether the CLI sends usage data",
+    ),
+    CommandEntry(
         "completion",
         "utils",
         "CompletionCommand",
@@ -296,8 +304,75 @@ def invoked_command(argv: list[str]) -> str | None:
     return first if first in names else None
 
 
+# Commands that send no usage event: shell rc files run `poly completion` on
+# every new terminal, which isn't a use of the CLI.
+_UNTRACKED_COMMANDS = frozenset({"completion"})
+
+
+def _command_outcome(exc: BaseException | None) -> dict:
+    """The outcome properties for a command that ended with ``exc`` (None: returned)."""
+    if exc is None:
+        return {"outcome": "success"}
+    if isinstance(exc, KeyboardInterrupt):
+        return {"outcome": "interrupted"}
+    if isinstance(exc, SystemExit):
+        if exc.code in (None, 0):
+            return {"outcome": "success"}
+        code = exc.code if isinstance(exc.code, int) else 1
+        return {"outcome": "error", "error_type": "SystemExit", "exit_code": code}
+    # The class name only: messages can carry paths, ids or tokens.
+    outcome: dict = {"outcome": "error", "error_type": type(exc).__name__}
+    status = getattr(getattr(exc, "response", None), "status_code", None)
+    if isinstance(status, int):
+        outcome["http_status"] = status
+    return outcome
+
+
+def _run(command: type[BaseCommand], args) -> None:
+    """Run a command and report its outcome as one ``cli_command_completed`` event.
+
+    Its platform requests name it in ``X-Poly-Command``. The event is sent by a
+    detached process once the command ends, so the command never waits on it.
+    """
+    from poly.utils.request_context import running_command
+
+    subcommand = next(
+        (v for k, v in vars(args).items() if k.endswith("_subcommand") and isinstance(v, str)),
+        None,
+    )
+    if args.command in _UNTRACKED_COMMANDS:
+        with running_command(args.command, subcommand):
+            command.run(args)
+        return
+
+    from poly.handlers import usage_data
+
+    if args.command != "telemetry" and usage_data.first_run_notice_due():
+        from poly.output.console import err_console
+
+        err_console.print(usage_data.FIRST_RUN_NOTICE, style="info", highlight=False)
+    start = time.monotonic()
+    ended: BaseException | None = None
+    try:
+        with running_command(args.command, subcommand):
+            command.run(args)
+    except BaseException as exc:
+        ended = exc
+        raise
+    finally:
+        usage_data.track(
+            getattr(args, "region", None),
+            "cli_command_completed",
+            command=args.command,
+            subcommand=subcommand,
+            duration_ms=int((time.monotonic() - start) * 1000),
+            **_command_outcome(ended),
+        )
+        usage_data.send_in_background()
+
+
 class AgentStudioCLI:
-    """Agent Development Kit (ADK) CLI for managing Agent Studio projects."""
+    """Agent Development Kit (ADK) CLI for managing Dialog Studio projects."""
 
     commands: list[type[BaseCommand]] = []
 
@@ -412,7 +487,7 @@ class AgentStudioCLI:
         try:
             for command in self.commands:
                 if args.command == command.command:
-                    command.run(args)
+                    _run(command, args)
                     return
         except Exception as e:
             if getattr(args, "json", False) or getattr(args, "output_json_commands", False):

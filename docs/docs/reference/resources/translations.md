@@ -25,7 +25,7 @@ Translations are listed under the `translations` key. The file is optional.
 
 | Field | Description |
 |---|---|
-| `name` | Translation key identifier. Referenced in rules, topics, and flows as `{{tn:name}}`. |
+| `name` | Translation key identifier. Referenced as `{{tn:name}}` (see [Referencing translations](#referencing-translations)). |
 | `translations` | Map of BCP 47 language codes to localized text strings. |
 
 ## Example
@@ -51,13 +51,13 @@ translations:
 
 ## Referencing translations
 
-Translations are referenced by name in rules, topics, and flow prompts:
+Translations are referenced by name in rules, topics, greetings, disclaimers, SMS templates and function delay messages. Flow step prompts can't reference them.
 
 ~~~text
 {{tn:greeting}}
 ~~~
 
-At runtime, the platform resolves the reference to the localized string for the current conversation language.
+At runtime, the platform resolves the reference to the localized string for the current conversation language. A key has the same value on voice and chat, so use separate keys when the two channels need different wording.
 
 ## Best practices
 
@@ -65,10 +65,6 @@ At runtime, the platform resolves the reference to the localized string for the 
 - ensure every configured language has an entry for every translation key before pushing
 - keep translation values consistent in tone and meaning across languages
 - prefer translation references over hard-coded strings in prompts when an agent supports more than one language
-
-!!! warning "Translation keys are shared across channels"
-
-    A translation key resolves to the same value on voice and chat. Use [SMS templates](./sms.md) when you need channel-specific copy.
 
 ## Related pages
 

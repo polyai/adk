@@ -5,7 +5,7 @@ description: Reference for the `poly pull` command.
 
 # `poly pull`
 
-Pull the latest project configuration from Agent Studio.
+Pull the latest project configuration from Dialog Studio.
 
 Examples:
 
@@ -16,14 +16,14 @@ poly pull --format
 poly pull --include-rtc
 ~~~
 
-If the branch you are currently on no longer exists in Agent Studio, `poly pull` automatically switches to the `main` branch and displays a warning message with the new branch name.
+If the branch you are currently on no longer exists in Dialog Studio, `poly pull` automatically switches to the `main` branch and displays a warning message with the new branch name.
 
 `poly pull` also refreshes the saved list of the region's language and ASR models when it's more than a day old. See [`poly library`](./library.md).
 
 | Flag | Description |
 |---|---|
 | `--force`, `-f` | Force pull the project, overwriting all local changes. |
-| `--format` | Format resources after pulling. |
+| `--format` | Format the files this pull writes. Files the pull leaves alone aren't formatted; run [`poly format`](./format.md) to format the whole project. |
 | `--include-rtc` | Also pull [Real-Time Configuration](./rtc.md) for all environments. |
 
 `--json` output shape:

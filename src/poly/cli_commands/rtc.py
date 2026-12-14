@@ -9,7 +9,13 @@ from argparse import ArgumentParser, Namespace, RawTextHelpFormatter, _SubParser
 from typing import Optional
 
 from poly.cli_commands.base import PROJECT_SYNC_GROUP, BaseCommand, Parents
-from poly.cli_commands.shared import load_project
+from poly.cli_commands.shared import (
+    RTC_ENV_CHOICES,
+    RTC_ENV_OR_ALL_CHOICES,
+    load_project,
+    rtc_env_label,
+    rtc_env_type,
+)
 from poly.handlers.platform_api import PlatformAPIError
 from poly.output.json_output import json_print
 from poly.project import AgentStudioProject
@@ -141,8 +147,8 @@ class RTCCommand(BaseCommand):
                 "Manage Real-Time Configuration (RTC) for the project.\n\n"
                 "Examples:\n"
                 "  poly rtc pull\n"
-                "  poly rtc pull --env sandbox\n"
-                "  poly rtc push --env sandbox\n"
+                "  poly rtc pull --env draft\n"
+                "  poly rtc push --env draft\n"
                 "  poly rtc push --env live --force\n"
             ),
             formatter_class=RawTextHelpFormatter,
@@ -153,22 +159,22 @@ class RTCCommand(BaseCommand):
         rtc_pull_parser = rtc_subparsers.add_parser(
             "pull",
             parents=[parents.path, parents.json, parents.verbose, parents.debug],
-            help="Pull RTC from Agent Studio and write to local files.",
+            help="Pull RTC from Dialog Studio and write to local files.",
             description=(
-                "Pull Real-Time Configuration from Agent Studio and write to local files.\n\n"
+                "Pull Real-Time Configuration from Dialog Studio and write to local files.\n\n"
                 "Examples:\n"
                 "  poly rtc pull\n"
-                "  poly rtc pull --env sandbox\n"
+                "  poly rtc pull --env draft\n"
                 "  poly rtc pull --env all\n"
-                "  poly rtc pull --env sandbox --schema\n"
+                "  poly rtc pull --env draft --schema\n"
             ),
             formatter_class=RawTextHelpFormatter,
         )
         rtc_pull_parser.add_argument(
             "--env",
-            type=str,
+            type=rtc_env_type,
             default="all",
-            choices=["sandbox", "pre-release", "live", "all"],
+            choices=RTC_ENV_OR_ALL_CHOICES,
             help="Environment to pull. Defaults to all.",
         )
         rtc_pull_mode = rtc_pull_parser.add_mutually_exclusive_group()
@@ -186,21 +192,21 @@ class RTCCommand(BaseCommand):
         rtc_push_parser = rtc_subparsers.add_parser(
             "push",
             parents=[parents.path, parents.json, parents.verbose, parents.debug],
-            help="Push RTC from local files to Agent Studio.",
+            help="Push RTC from local files to Dialog Studio.",
             description=(
-                "Push Real-Time Configuration from local files to Agent Studio.\n\n"
+                "Push Real-Time Configuration from local files to Dialog Studio.\n\n"
                 "Examples:\n"
-                "  poly rtc push --env sandbox\n"
-                "  poly rtc push --env sandbox --schema\n"
+                "  poly rtc push --env draft\n"
+                "  poly rtc push --env draft --schema\n"
                 "  poly rtc push --env live --force\n"
             ),
             formatter_class=RawTextHelpFormatter,
         )
         rtc_push_parser.add_argument(
             "--env",
-            type=str,
+            type=rtc_env_type,
             required=True,
-            choices=["sandbox", "pre-release", "live"],
+            choices=RTC_ENV_CHOICES,
             help="Environment to push to.",
         )
         rtc_push_parser.add_argument(
@@ -238,17 +244,17 @@ class RTCCommand(BaseCommand):
                 "Pull the latest RTC config, open it in your editor, and push changes\n"
                 "back immediately. Set $EDITOR or $VISUAL to your preferred editor.\n\n"
                 "Examples:\n"
-                "  poly rtc edit --env sandbox\n"
-                "  poly rtc edit --env sandbox --schema\n"
+                "  poly rtc edit --env draft\n"
+                "  poly rtc edit --env draft --schema\n"
                 "  poly rtc edit --env live --force\n"
             ),
             formatter_class=RawTextHelpFormatter,
         )
         rtc_edit_parser.add_argument(
             "--env",
-            type=str,
+            type=rtc_env_type,
             required=True,
-            choices=["sandbox", "pre-release", "live"],
+            choices=RTC_ENV_CHOICES,
             help="Environment to edit.",
         )
         rtc_edit_parser.add_argument(
@@ -267,18 +273,18 @@ class RTCCommand(BaseCommand):
             parents=[parents.path, parents.json, parents.verbose, parents.debug],
             help="Show differences between local and remote RTC config.",
             description=(
-                "Compare local RTC files against the remote Agent Studio config.\n\n"
+                "Compare local RTC files against the remote Dialog Studio config.\n\n"
                 "Examples:\n"
-                "  poly rtc diff --env sandbox\n"
+                "  poly rtc diff --env draft\n"
                 "  poly rtc diff --env all\n"
             ),
             formatter_class=RawTextHelpFormatter,
         )
         rtc_diff_parser.add_argument(
             "--env",
-            type=str,
+            type=rtc_env_type,
             default="all",
-            choices=["sandbox", "pre-release", "live", "all"],
+            choices=RTC_ENV_OR_ALL_CHOICES,
             help="Environment to diff. Defaults to all.",
         )
 
@@ -289,16 +295,16 @@ class RTCCommand(BaseCommand):
             description=(
                 "Validate that local data.json conforms to its schema.json.\n\n"
                 "Examples:\n"
-                "  poly rtc validate --env sandbox\n"
+                "  poly rtc validate --env draft\n"
                 "  poly rtc validate --env all\n"
             ),
             formatter_class=RawTextHelpFormatter,
         )
         rtc_validate_parser.add_argument(
             "--env",
-            type=str,
+            type=rtc_env_type,
             default="all",
-            choices=["sandbox", "pre-release", "live", "all"],
+            choices=RTC_ENV_OR_ALL_CHOICES,
             help="Environment to validate. Defaults to all.",
         )
 
@@ -328,9 +334,9 @@ class RTCCommand(BaseCommand):
                     sys.exit(1)
                 for f in result["files_written"]:
                     if not data_only and "schema_file" in f:
-                        success(f"Pulled {f['environment']} — {f['schema_file']}")
+                        success(f"Pulled {rtc_env_label(f['environment'])} — {f['schema_file']}")
                     if not schema_only and "data_file" in f:
-                        success(f"Pulled {f['environment']} — {f['data_file']}")
+                        success(f"Pulled {rtc_env_label(f['environment'])} — {f['data_file']}")
         elif args.rtc_subcommand == "push":
             result = cls.rtc_push(
                 args.path,
@@ -352,7 +358,7 @@ class RTCCommand(BaseCommand):
                 if not result["success"]:
                     error(result["error"])
                     sys.exit(1)
-                success(f"Pushed RTC to {args.env}")
+                success(f"Pushed RTC to {rtc_env_label(args.env)}")
         elif args.rtc_subcommand == "edit":
             result = cls.rtc_edit(
                 args.path,
@@ -366,7 +372,7 @@ class RTCCommand(BaseCommand):
                 error(result["error"])
                 sys.exit(1)
             what = "schema.json" if getattr(args, "schema", False) else "data.json"
-            success(f"Edited and pushed RTC {what} to {args.env}")
+            success(f"Edited and pushed RTC {what} to {rtc_env_label(args.env)}")
         elif args.rtc_subcommand == "diff":
             result = cls.rtc_diff(args.path, args.env, output_json=args.json)
             if args.json:
@@ -391,7 +397,7 @@ class RTCCommand(BaseCommand):
         schema_only: bool = False,
         data_only: bool = False,
     ) -> dict:
-        """Pull RTC from Agent Studio and write to local files.
+        """Pull RTC from Dialog Studio and write to local files.
 
         Returns:
             dict: Result with success status and files_written list.
@@ -429,7 +435,7 @@ class RTCCommand(BaseCommand):
         data_only: bool = False,
         skip_validation: bool = False,
     ) -> Optional[dict]:
-        """Push RTC from local files to Agent Studio.
+        """Push RTC from local files to Dialog Studio.
 
         Returns:
             dict with success status, or None if the user cancelled interactively.
@@ -518,7 +524,9 @@ class RTCCommand(BaseCommand):
             data_only=data_only,
         )
         if not result["success"] and not output_json and result.get("step") == "variables":
-            error(f"Warning: schema was pushed to {env}, but variables update failed.")
+            error(
+                f"Warning: schema was pushed to {rtc_env_label(env)}, but variables update failed."
+            )
         return result
 
     @classmethod
@@ -725,7 +733,9 @@ class RTCCommand(BaseCommand):
 
                 if not output_json:
                     if env_diff.get("status") == "no_local_files":
-                        info(f"  {client_env}: no local files — run poly rtc pull first")
+                        info(
+                            f"  {rtc_env_label(client_env)}: no local files — run poly rtc pull first"
+                        )
                     else:
                         _print_env_diff(client_env, env_diff)
 
@@ -765,16 +775,16 @@ class RTCCommand(BaseCommand):
 
             if result.get("status") == "skipped":
                 if not output_json:
-                    info(f"  {client_env}: skipped — missing local files")
+                    info(f"  {rtc_env_label(client_env)}: skipped — missing local files")
             elif result.get("valid") is False:
                 all_valid = False
                 if not output_json:
-                    error(f"  {client_env}: validation failed")
+                    error(f"  {rtc_env_label(client_env)}: validation failed")
                     for err in result["errors"]:
                         error(f"    {err}")
             else:
                 if not output_json:
-                    success(f"  {client_env}: valid")
+                    success(f"  {rtc_env_label(client_env)}: valid")
 
             results.append(result)
 
@@ -789,10 +799,10 @@ def _print_env_diff(env: str, env_diff: dict) -> None:
     data_changes = env_diff.get("data", [])
 
     if not schema_changes and not data_changes:
-        success(f"  {env}: no changes")
+        success(f"  {rtc_env_label(env)}: no changes")
         return
 
-    info(f"  === {env} ===")
+    info(f"  === {rtc_env_label(env)} ===")
     if schema_changes:
         info("  schema.json:")
         for c in schema_changes:

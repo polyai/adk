@@ -39,10 +39,6 @@ It demonstrates the end-to-end developer workflow and shows how the ADK fits alo
 
 </div>
 
-!!! tip "Best viewed alongside the docs"
-
-    This walkthrough is a useful companion to the written [getting started](./get-started.md) steps — watch it before or after working through them, whichever suits you.
-
 ## Next steps
 
 <div class="grid cards" markdown>
@@ -58,7 +54,7 @@ It demonstrates the end-to-end developer workflow and shows how the ADK fits alo
 
     ---
 
-    Understand what a local project contains and how it maps to Agent Studio.
+    Understand what a local project contains and how it maps to Dialog Studio.
     [Read working locally](../development/working-locally.md)
 
 </div>
