@@ -141,15 +141,28 @@ class FlowConfig(YamlResource):
             file_path, resource_id=resource_id, resource_name=resource_name, **kwargs
         )
 
-        # Just check flow folder name (one level up from file) matches flow name
+        cls._check_name_matches_folder(flow_config.name, file_path)
+        return flow_config
+
+    @classmethod
+    def read_local_name(cls, file_path: str) -> Optional[str]:
+        """Return the flow's name from its config file, checked against the flow folder."""
+        name = cls._read_yaml_dict(file_path).get("name", "")
+        if not isinstance(name, str):
+            return None
+        cls._check_name_matches_folder(name, file_path)
+        return name
+
+    @staticmethod
+    def _check_name_matches_folder(name: str, file_path: str) -> None:
+        """Raise ValueError if the flow folder (one level up from the file) isn't named after the flow."""
         file_path_part_flow_folder = utils.get_flow_name_from_path(file_path)
-        expected_flow_folder = utils.clean_name(flow_config.name)
+        expected_flow_folder = utils.clean_name(name)
 
         if file_path_part_flow_folder != expected_flow_folder:
             raise ValueError(
                 f"Flow folder name does not match flow name in config. {file_path_part_flow_folder} != {expected_flow_folder}"
             )
-        return flow_config
 
     @staticmethod
     def to_pretty_dict(
@@ -545,12 +558,7 @@ class FlowStep(BaseFlowStep, YamlResource):
             if known_condition:
                 del condition_name_map[condition_name]
 
-        yaml_name = yaml_dict.get("name")
-
-        if file_name != utils.clean_name(yaml_name):
-            raise ValueError(
-                f"Step name {yaml_name} in file {file_name}.yaml does not match clean version of name expected: {utils.clean_name(yaml_name)}.yaml"
-            )
+        cls._check_name_matches_file(yaml_dict.get("name"), file_name)
 
         step_type = StepType(yaml_dict.get("step_type"))
         extracted_entities = yaml_dict.get("extracted_entities", [])
@@ -738,11 +746,7 @@ class FlowStep(BaseFlowStep, YamlResource):
         # step before the flow mappings exist, and validate() reports the missing flow.
         flow_name = flow_name or flow_folder_name
 
-        contents = cls.read_from_file(file_path)
-        try:
-            yaml_dict = utils.load_yaml(contents) or {}
-        except Exception as e:
-            raise ValueError(f"Error loading YAML file: {file_path}") from e
+        yaml_dict = cls._load_step_yaml(file_path)
 
         yaml_dict = cls.from_pretty_dict(
             yaml_dict, resource_mappings=resource_mappings, file_path=file_path, **kwargs
@@ -763,6 +767,34 @@ class FlowStep(BaseFlowStep, YamlResource):
         )
         utils.check_yaml_field_types(instance)
         return instance
+
+    @classmethod
+    def read_local_name(cls, file_path: str) -> Optional[str]:
+        """Return the step's name from its file, checked against the file name."""
+        if not utils.get_flow_name_from_path(file_path):
+            return None  # A full read reports the missing flow folder
+        name = cls._load_step_yaml(file_path).get("name")
+        if not isinstance(name, str):
+            return None
+        cls._check_name_matches_file(name, os.path.splitext(os.path.basename(file_path))[0])
+        return name
+
+    @classmethod
+    def _load_step_yaml(cls, file_path: str) -> dict:
+        """Read and parse a step's YAML file into a dict."""
+        contents = cls.read_from_file(file_path)
+        try:
+            return utils.load_yaml(contents) or {}
+        except Exception as e:
+            raise ValueError(f"Error loading YAML file: {file_path}") from e
+
+    @staticmethod
+    def _check_name_matches_file(name: Optional[str], file_name: str) -> None:
+        """Raise ValueError if the step's file isn't named after the step."""
+        if file_name != utils.clean_name(name):
+            raise ValueError(
+                f"Step name {name} in file {file_name}.yaml does not match clean version of name expected: {utils.clean_name(name)}.yaml"
+            )
 
     def validate(
         self, resource_mappings: list[ResourceMapping] = None, library: Library = None, **kwargs
