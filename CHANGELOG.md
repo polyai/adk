@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.99.9 (2026-12-14)
+
+### Performance Improvements
+
+- Read projects faster for status, validate and push
+  ([#473](https://github.com/polyai/adk/pull/473),
+  [`6c9ed72`](https://github.com/polyai/adk/commit/6c9ed72e9abd1b98e940e6034c61bf8f52e7255f))
+
+
 ## v0.99.8 (2026-12-14)
 
 ### Bug Fixes
