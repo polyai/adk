@@ -1990,7 +1990,7 @@ class ChatArgumentsTest(unittest.TestCase):
 
     @patch("poly.cli_commands.chat.ChatCommand.chat")
     def test_input_file_lines_are_sent_as_messages(self, mock_chat):
-        with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as f:
+        with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, newline="") as f:
             f.write("Hello\r\nI'd like to book a table\n/exit\n")
         self.addCleanup(os.remove, f.name)
 
