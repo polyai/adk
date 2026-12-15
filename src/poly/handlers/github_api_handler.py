@@ -1,5 +1,5 @@
 # Copyright PolyAI Limited
-"""GitHub API helper for Agent Studio CLI utilities (e.g. gists)."""
+"""GitHub API helper for Dialog Studio CLI utilities (e.g. gists)."""
 
 import os
 from typing import TYPE_CHECKING, Any

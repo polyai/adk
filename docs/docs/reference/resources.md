@@ -50,7 +50,7 @@ Every resource here follows the same sync process, including [permission-gated v
 | [Chat settings](./resources/chat_settings.md) | Greeting and style prompt for webchat | `chat/configuration.yaml` |
 | [Speech recognition](./resources/speech_recognition.md) | ASR behavior, keyphrase boosting, transcript corrections | `voice/speech_recognition/` |
 | [Response control](./resources/response_control.md) | Pronunciations and phrase filtering | `voice/response_control/` |
-| [Safety filters](./resources/safety_filters.md) | Content filtering, per project and per channel | `safety_filters.yaml` |
+| [Safety filters](./resources/safety_filters.md) | Content filtering, per project and per channel | `agent_settings/safety_filters.yaml`, plus optional `voice/` and `chat/` copies |
 
 ## Non-runtime resources
 

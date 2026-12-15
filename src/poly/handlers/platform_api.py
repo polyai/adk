@@ -1,4 +1,4 @@
-"""Client for the Agent Studio Platform API
+"""Client for the Dialog Studio Platform API
 
 Copyright PolyAI Limited
 """

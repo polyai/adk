@@ -6,7 +6,7 @@ description: Keep ADK projects in a GitHub repo that tests every change, deploys
 # Deploying from GitHub
 
 <p class="lead">
-The ADK repo template is a GitHub repository set up for ADK projects. Pull requests are linted, tested and pushed to a Dialog Studio branch. Merging deploys them to Dialog Studio. Changes published in Dialog Studio come back into git.
+The ADK repo template is a GitHub repository set up for ADK projects. Pull requests are linted, tested and pushed to a Dialog Studio branch. Merging a pull request deploys its projects to live, so a merge is a production release. Changes published in Dialog Studio come back into git.
 </p>
 
 [Use the template](https://github.com/new?template_name=adk-repo-template&template_owner=polyai){ target="_blank" rel="noopener" } · [Template repository](https://github.com/polyai/adk-repo-template){ target="_blank" rel="noopener" }
@@ -23,14 +23,14 @@ sequenceDiagram
     end
     box Dialog Studio
         participant Branch as Branch
-        participant ASMain as main
+        participant DSMain as main
     end
     PR->>Branch: CI pushes on every PR push
-    Note over PR,ASMain: Merge queue or /poly-merge
-    Branch->>ASMain: Deploy merges the branch, which deploys to sandbox
+    Note over PR,DSMain: Merge queue or /poly-merge
+    Branch->>DSMain: Deploy merges the branch, which deploys to live
     PR->>Main: The PR is squashed onto main
-    Note over Main,ASMain: Later, in Dialog Studio
-    ASMain->>Main: Publish or rollback: Sync Projects commits the change
+    Note over Main,DSMain: Later, in Dialog Studio
+    DSMain->>Main: Publish or rollback: Sync Projects commits the change
 ```
 
 | Step | In GitHub | In Dialog Studio |
@@ -38,7 +38,7 @@ sequenceDiagram
 | 1. Branch | Create a git branch. | Point the ADK at the Dialog Studio branch with the same name, creating it if needed. |
 | 2. Pull request | CI lints, type-checks and tests the projects the PR changes. | CI pushes each changed project to its branch. |
 | 3. Try it | | Test the branch with `poly chat` or in Dialog Studio. |
-| 4. Merge | The merge queue, or a `/poly-merge` comment, squashes the PR onto `main`. | Each project's branch merges into `main`, which deploys to `sandbox`. |
+| 4. Merge | The merge queue, or a `/poly-merge` comment, squashes the PR onto `main`. | Each project's branch merges into `main`, which deploys to `live`. |
 | 5. Edits in Dialog Studio | Sync Projects commits the change to `main`. | A publish or rollback tells the repo through a webhook. |
 
 ## What's in a repo
@@ -133,7 +133,7 @@ Each PR gets a `poly/deploy` check, which passes once its projects are deployed,
 
     ---
 
-    Promote merged changes from sandbox to pre-release and live.
+    Where changes run, from branches through staging to live.
     [Open environments and deployment](../development/environments-and-deployment.md)
 
 -   **Webhooks**

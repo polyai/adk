@@ -10,7 +10,11 @@ import dataclasses
 import json
 import os
 import shutil
+import stat
+import subprocess
 import tempfile
+import threading
+import time
 import unittest
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
@@ -24,13 +28,19 @@ from poly.handlers.interface import AgentStudioInterface
 from poly.handlers.platform_api import PlatformAPIError
 from poly.handlers.protobuf.commands_pb2 import Command
 from poly.handlers.sdk import SourcererAPIError
-from poly.project import STATUS_FILE, AgentStudioProject, DeploymentMode
+from poly.project import (
+    BRANCH_NAMES_MAX_AGE_SECONDS,
+    STATUS_FILE,
+    AgentStudioProject,
+    DeploymentMode,
+)
 from poly.resources import (
     AsrSettings,
     AttributeKind,
     ChatGreeting,
     ChatSafetyFilters,
     ChatStylePrompt,
+    ChildTopic,
     Document,
     Entity,
     ExperimentalConfig,
@@ -87,6 +97,8 @@ from poly.tests.testing_utils import (
     mock_read_from_file,
 )
 from poly.utils import merge_strings
+from poly.utils.locked_file import open_locked
+from poly.utils.ty_check import function_code_errors
 
 DIR = os.path.dirname(os.path.abspath(__file__))
 TEST_PROJECT_DIR = os.path.join(DIR, "test_projects")
@@ -164,6 +176,39 @@ class InitProjectOnSaveTest(unittest.TestCase):
             project_id="test_project",
         )
         self.assertIsNotNone(project)
+
+
+class DeleteNewResourcesTest(unittest.TestCase):
+    """Tests for _delete_new_resources, which a forced pull runs after writing every file."""
+
+    def test_nothing_is_matched_when_every_local_file_is_known(self):
+        project = AgentStudioProject.from_dict(PROJECT_DATA, _copy_test_project(self))
+
+        with patch.object(project, "find_new_kept_deleted") as find_new_kept_deleted:
+            project._delete_new_resources()
+
+        find_new_kept_deleted.assert_not_called()
+
+    def test_a_local_file_the_remote_lacks_is_deleted(self):
+        root = _copy_test_project(self)
+        leftover = os.path.join(root, "topics", "local_only.yaml")
+        with open(leftover, "w", encoding="utf-8") as f:
+            f.write("name: Local only\ncontent: hi\n")
+        project = AgentStudioProject.from_dict(PROJECT_DATA, root)
+
+        project._delete_new_resources()
+
+        self.assertFalse(os.path.exists(leftover))
+        self.assertTrue(os.path.exists(os.path.join(root, "topics", "topic_1.yaml")))
+
+    def test_variables_are_not_discovered(self):
+        """Variables have no files to delete, and finding them reads every function."""
+        project = AgentStudioProject.from_dict(PROJECT_DATA, _copy_test_project(self))
+
+        with patch.object(Variable, "discover_resources") as discover_variables:
+            project._delete_new_resources()
+
+        discover_variables.assert_not_called()
 
 
 class SortPathsForReverseDeletionTest(unittest.TestCase):
@@ -472,6 +517,79 @@ class DiscoverLocalResourcesTest(unittest.TestCase):
 
 class FindNewKeptDeletedTest(unittest.TestCase):
     """Tests for the find_new_kept_deleted method"""
+
+    def test_read_local_name_gives_the_name_a_full_read_gives(self):
+        """Topics, child topics, flow steps and flow configs read their name alone."""
+        project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+        _, kept_mappings, _ = project.find_new_kept_deleted(project.discover_local_resources())
+        named_types = (Topic, ChildTopic, FlowStep, FlowConfig)
+        checked = set()
+        for mapping in kept_mappings:
+            if mapping.resource_type not in named_types:
+                continue
+            with self.subTest(file_path=mapping.file_path):
+                resource = project.read_local_resource(mapping, resource_mappings=[])
+                name = mapping.resource_type.read_local_name(mapping.file_path)
+                self.assertEqual(name, resource.name)
+            checked.add(mapping.resource_type)
+        self.assertEqual(checked, set(named_types))
+
+    def test_matching_reads_only_the_names_of_known_files(self):
+        """A file from the last pull or push is matched by name alone; a new one is read in full."""
+        root = _copy_test_project(self)
+        new_topic = os.path.join(root, "topics", "brand_new.yaml")
+        with open(new_topic, "w", encoding="utf-8") as f:
+            f.write("name: Brand new\ncontent: hi\n")
+        project = AgentStudioProject.from_dict(PROJECT_DATA, root)
+
+        with patch.object(
+            project, "read_local_resource", wraps=project.read_local_resource
+        ) as read_local_resource:
+            new_mappings, _, _ = project.find_new_kept_deleted(project.discover_local_resources())
+
+        fully_read = {
+            call.args[0].file_path
+            for call in read_local_resource.call_args_list
+            if call.args[0].resource_type in (Topic, ChildTopic, FlowStep, FlowConfig)
+        }
+        self.assertEqual(fully_read, {new_topic})
+        self.assertEqual([m.resource_name for m in new_mappings], ["Brand new"])
+
+    def test_matching_reports_an_error_in_a_new_file(self):
+        """A new file is read in full while matching, so an error anywhere in it is reported."""
+        root = _copy_test_project(self)
+        with open(os.path.join(root, "topics", "brand_new.yaml"), "w", encoding="utf-8") as f:
+            f.write("name: Brand new\ncontent: 5\n")
+        project = AgentStudioProject.from_dict(PROJECT_DATA, root)
+
+        with self.assertRaisesRegex(ValueError, "brand_new.*'content' should be str"):
+            project.find_new_kept_deleted(project.discover_local_resources())
+
+    def test_relative_path_matches_os_relpath(self):
+        """Paths relative to the root are exactly what os.path.relpath gives, for any root."""
+        project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+        roots = [
+            "proj",
+            "proj" + os.sep,
+            os.path.join(".", "proj"),
+            os.path.join("a", "..", "proj"),
+        ]
+        roots += [os.path.abspath("proj"), os.path.abspath("proj") + os.sep]
+        for root in roots:
+            project.root_path = root
+            paths = [
+                os.path.join(root, "topics", "a.yaml"),
+                os.path.join(root, "flows", "f", "steps", "s.yaml"),
+                os.path.join(root, ".", "topics", "a.yaml"),
+                os.path.join(root, "topics", "..", "functions", "f.py"),
+                os.path.join(root, "..", "elsewhere", "x.py"),
+                root + os.sep + os.sep + "topics" + os.sep + "a.yaml",
+                os.path.join(root, ""),
+                os.path.abspath(os.path.join(root, "topics", "a.yaml")),
+            ]
+            for path in paths:
+                with self.subTest(root=root, path=path):
+                    self.assertEqual(project._relative_path(path), os.path.relpath(path, root))
 
     def test_find_new_kept_deleted_nothing_changed(self):
         project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
@@ -2239,6 +2357,28 @@ class PushProjectTest(unittest.TestCase):
         self.assertEqual(message, "No changes detected")
         self.mock_api_handler.queue_resources.assert_not_called()
 
+    def test_push_project_reports_every_file_it_cannot_read(self):
+        """A push stops on files that fail to read, listing all of them."""
+        project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+        with mock_read_from_file(
+            {
+                os.path.join(TEST_DIR, "topics", "topic_1.yaml"): (
+                    "name: Renamed topic\ncontent: c\nexample_queries:\n- q\n"
+                    "enabled: true\nactions: a\n"
+                ),
+                os.path.join(TEST_DIR, "test_suite", "greeting_flow_test.yaml"): (
+                    "name: Renamed one\nscenario: s\nchannel: voice\n"
+                ),
+                os.path.join(TEST_DIR, "test_suite", "webchat_smoke_test.yaml"): (
+                    "name: Renamed two\nscenario: s\nchannel: webchat\n"
+                ),
+            }
+        ):
+            with self.assertRaises(resource_utils.ProjectReadError) as cm:
+                project.push_project(force=True)
+        self.assertEqual(len(cm.exception.errors), 3)
+        self.mock_api_handler.queue_resources.assert_not_called()
+
     def test_push_project_function_with_blank_lines_after_docstring_has_no_changes(self):
         """A function written to disk and read back unchanged is not pushed as an update."""
         root = _copy_test_project(self)
@@ -3144,6 +3284,421 @@ class ValidateProjectTest(unittest.TestCase):
         )
         self.assertIn("Start step 'missing_step' not found.", error_texts)
 
+    def test_validate_project_reports_every_file_it_cannot_read(self):
+        """Files that fail to read are all reported together, not just the first."""
+        project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+        with mock_read_from_file(
+            {
+                os.path.join(TEST_DIR, "topics", "topic_1.yaml"): (
+                    "name: Renamed topic\ncontent: c\nexample_queries:\n- q\n"
+                    "enabled: true\nactions: a\n"
+                ),
+                os.path.join(TEST_DIR, "test_suite", "greeting_flow_test.yaml"): (
+                    "name: Renamed one\nscenario: s\nchannel: voice\n"
+                ),
+                os.path.join(TEST_DIR, "test_suite", "webchat_smoke_test.yaml"): (
+                    "name: Renamed two\nscenario: s\nchannel: webchat\n"
+                ),
+            }
+        ):
+            with self.assertRaises(resource_utils.ProjectReadError) as cm:
+                project.validate_project()
+        self.assertEqual(len(cm.exception.errors), 3)
+        message = str(cm.exception)
+        for file_name in ("topic_1.yaml", "greeting_flow_test.yaml", "webchat_smoke_test.yaml"):
+            self.assertIn(file_name, message)
+
+    _CONFLICTED_TOPIC = (
+        "<<<<<<< HEAD\nname: Topic 1\n=======\nname: Topic one\n>>>>>>> theirs\n"
+        "content: c\nexample_queries:\n- q\nenabled: true\n"
+    )
+
+    def test_validate_project_reports_merge_conflicts_in_several_files_as_one(self):
+        """Conflicts alone are still reported as a merge conflict, naming every file."""
+        project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+        conflicted = [
+            os.path.join(TEST_DIR, "topics", "topic_1.yaml"),
+            os.path.join(TEST_DIR, "topics", "topic_2.yaml"),
+        ]
+        with mock_read_from_file({path: self._CONFLICTED_TOPIC for path in conflicted}):
+            with self.assertRaises(resource_utils.MergeConflictError) as cm:
+                project.validate_project()
+        self.assertEqual(sorted(cm.exception.file_paths), sorted(conflicted))
+
+    def test_validate_project_labels_merge_conflicts_among_other_read_errors(self):
+        project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+        with mock_read_from_file(
+            {
+                os.path.join(TEST_DIR, "topics", "topic_1.yaml"): self._CONFLICTED_TOPIC,
+                os.path.join(TEST_DIR, "test_suite", "greeting_flow_test.yaml"): (
+                    "name: Renamed one\nscenario: s\nchannel: voice\n"
+                ),
+            }
+        ):
+            with self.assertRaises(resource_utils.ProjectReadError) as cm:
+                project.validate_project()
+        self.assertEqual(len(cm.exception.errors), 2)
+        conflict_lines = [e for e in cm.exception.errors if e.startswith("Merge conflict: ")]
+        self.assertEqual(len(conflict_lines), 1)
+        self.assertIn("topic_1.yaml", conflict_lines[0])
+
+    def test_validate_project_lets_an_error_that_isnt_a_read_error_through(self):
+        """A bug in the ADK keeps its own type and traceback instead of becoming a read error."""
+        project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+        read = AgentStudioProject.read_local_resource
+
+        def read_with_a_bug_in_topics(self, resource, *args, **kwargs):
+            if resource.resource_type is Topic:
+                raise TypeError("a bug")
+            return read(self, resource, *args, **kwargs)
+
+        with patch.object(AgentStudioProject, "read_local_resource", read_with_a_bug_in_topics):
+            with self.assertRaises(TypeError):
+                project.validate_project()
+
+    def _validate_edited_copy(
+        self,
+        edits: dict[str, str],
+        parent_pyproject: Optional[str] = None,
+        from_parent: bool = False,
+    ) -> list[str]:
+        """Validate a copy of the test project with lines added after each file's header.
+
+        Function code is checked with ty, which reads the files on disk, so these edit real files
+        rather than mocking reads. `parent_pyproject` is written to the folder above the project.
+        `from_parent` validates from that folder, with the project's root as a relative path.
+        """
+        root = _copy_test_project(self)
+        if parent_pyproject is not None:
+            with open(os.path.join(os.path.dirname(root), "pyproject.toml"), "w") as f:
+                f.write(parent_pyproject)
+        for rel_path, lines in edits.items():
+            path = os.path.join(root, rel_path)
+            with open(path, encoding="utf-8") as f:
+                header, rest = f.read().split("\n", 1)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(f"{header}\n{lines}\n{rest}")
+        if from_parent:
+            self.addCleanup(os.chdir, os.getcwd())
+            os.chdir(os.path.dirname(root))
+            root = os.path.basename(root)
+        return AgentStudioProject.from_dict(deepcopy(PROJECT_DATA), root).validate_project()
+
+    def test_validate_project_reports_an_import_of_a_missing_helper(self):
+        """A merge that drops a helper another function imports only fails at runtime."""
+        errors = self._validate_edited_copy(
+            {"functions/test_function.py": "from functions.format_date import dropped_helper"}
+        )
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn(os.path.join("functions", "test_function.py") + ", line", errors[0])
+        self.assertIn("dropped_helper", errors[0])
+
+    def test_validate_project_ignores_ty_settings_above_the_project(self):
+        """A repository holding many projects can switch rules off for its own ty runs."""
+        errors = self._validate_edited_copy(
+            {"functions/test_function.py": "from functions.format_date import dropped_helper"},
+            parent_pyproject='[tool.ty.rules]\nunresolved-import = "ignore"\n',
+        )
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("dropped_helper", errors[0])
+
+    def test_validate_project_reports_an_import_of_a_missing_module(self):
+        errors = self._validate_edited_copy(
+            {"functions/test_function.py": "from functions.deleted_module import something"}
+        )
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("functions.deleted_module", errors[0])
+
+    def test_validate_project_reports_a_missing_helper_in_a_flows_functions(self):
+        errors = self._validate_edited_copy(
+            {
+                "flows/test_flow/functions/process_data.py": (
+                    "from flows.test_flow.functions.shared_helper import gone"
+                )
+            }
+        )
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("gone", errors[0])
+
+    def test_validate_project_ignores_modules_the_runtime_provides(self):
+        """Packages such as plog exist only on the platform, so they can't resolve locally."""
+        errors = self._validate_edited_copy(
+            {
+                "functions/test_function.py": "import plog\nfrom functions.format_date import format_date"
+            }
+        )
+        self.assertEqual(errors, [])
+
+    def test_validate_project_reports_syntax_errors_in_functions_and_steps(self):
+        """Errors that parse but don't compile. A parse error already fails reading the file."""
+        errors = self._validate_edited_copy(
+            {
+                "functions/test_function.py": "return None",
+                "flows/test_flow/function_steps/process_payment.py": "nonlocal missing",
+            }
+        )
+        self.assertEqual(len(errors), 2, errors)
+        text = "\n".join(errors)
+        self.assertIn(os.path.join("functions", "test_function.py"), text)
+        self.assertIn(os.path.join("function_steps", "process_payment.py"), text)
+        self.assertEqual(text.count("Syntax error in function code"), 2)
+
+    def test_validate_project_leaves_function_step_imports_alone(self):
+        errors = self._validate_edited_copy(
+            {"flows/test_flow/function_steps/process_payment.py": "from functions.gone import x"}
+        )
+        self.assertEqual(errors, [])
+
+    def _validate_with_ty_result(self, **result) -> list[str]:
+        """Validate a copy with a broken import, with ty's run giving this result."""
+        ran = subprocess.CompletedProcess(args=[], **{"stdout": "", "stderr": "", **result})
+        with patch("poly.utils.ty_check.subprocess.run", return_value=ran):
+            return self._validate_edited_copy(
+                {"functions/test_function.py": "from functions.gone import x"}
+            )
+
+    def test_validate_project_reports_when_ty_fails_and_still_runs_the_other_checks(self):
+        failed = subprocess.CompletedProcess(args=[], returncode=2, stdout="", stderr="panic")
+        with patch("poly.utils.ty_check.subprocess.run", return_value=failed):
+            errors = self._validate_edited_copy(
+                {"functions/test_function.py": "from functions.gone import x\nreturn None"}
+            )
+        self.assertEqual(len(errors), 2, errors)
+        self.assertIn("Syntax error in function code", errors[0])
+        self.assertIn("Couldn't check imports between functions with ty", errors[1])
+        self.assertIn("panic", errors[1])
+
+    def test_validate_project_reports_when_ty_cant_run(self):
+        with patch("poly.utils.ty_check.subprocess.run", side_effect=OSError("no ty")):
+            errors = self._validate_edited_copy(
+                {"functions/test_function.py": "from functions.gone import x"}
+            )
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("Couldn't check imports between functions with ty: no ty", errors[0])
+
+    def test_validate_project_reports_when_ty_isnt_installed(self):
+        """Running a missing ty module exits 1 with no output."""
+        with patch("poly.utils.ty_check.find_spec", return_value=None):
+            errors = self._validate_edited_copy(
+                {"functions/test_function.py": "from functions.gone import x"}
+            )
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("ty isn't installed", errors[0])
+
+    def test_validate_project_reports_when_ty_finds_problems_but_lists_none(self):
+        """ty exits 1 only when it reports something, so exit 1 with nothing means it failed."""
+        errors = self._validate_with_ty_result(returncode=1, stdout="", stderr="No module")
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("Couldn't check imports between functions with ty", errors[0])
+        self.assertIn("No module", errors[0])
+
+    def test_validate_project_reports_output_from_ty_it_cant_read(self):
+        for stdout in ("not json", '{"a": 1}', '[{"check_name": "unresolved-import"}]', "[1]"):
+            with self.subTest(stdout=stdout):
+                errors = self._validate_with_ty_result(returncode=1, stdout=stdout)
+                self.assertEqual(len(errors), 1, errors)
+                self.assertIn("Couldn't check imports between functions with ty", errors[0])
+
+    def test_validate_project_reports_imports_when_ci_sets_a_project_dir(self):
+        """GitLab CI sets CI_PROJECT_DIR, which ty would make its paths relative to."""
+        with patch.dict(os.environ, {"CI_PROJECT_DIR": tempfile.gettempdir()}):
+            errors = self._validate_edited_copy(
+                {"functions/test_function.py": "from functions.format_date import dropped_helper"}
+            )
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("dropped_helper", errors[0])
+
+    def test_validate_project_ignores_user_ty_settings(self):
+        config_home = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, config_home, ignore_errors=True)
+        os.makedirs(os.path.join(config_home, "ty"))
+        with open(os.path.join(config_home, "ty", "ty.toml"), "w") as f:
+            f.write('[rules]\nunresolved-import = "ignore"\n')
+        with patch.dict(os.environ, {"XDG_CONFIG_HOME": config_home, "APPDATA": config_home}):
+            errors = self._validate_edited_copy(
+                {"functions/test_function.py": "from functions.format_date import dropped_helper"}
+            )
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("dropped_helper", errors[0])
+
+    def test_validate_project_checks_imports_with_a_relative_root(self):
+        errors = self._validate_edited_copy(
+            {"functions/test_function.py": "from functions.format_date import dropped_helper"},
+            from_parent=True,
+        )
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("dropped_helper", errors[0])
+
+    def test_validate_project_reports_a_missing_name_imported_from_the_functions_package(self):
+        errors = self._validate_edited_copy(
+            {"functions/test_function.py": "from functions import dropped_helper"}
+        )
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("dropped_helper", errors[0])
+
+    def test_validate_project_reports_broken_relative_imports(self):
+        errors = self._validate_edited_copy(
+            {
+                "functions/test_function.py": "from . import dropped_helper",
+                "flows/test_flow/functions/process_data.py": "from .deleted_module import x",
+            }
+        )
+        text = "\n".join(errors)
+        self.assertEqual(len(errors), 2, errors)
+        self.assertIn("dropped_helper", text)
+        self.assertIn(".deleted_module", text)
+
+    def test_validate_project_resolves_relative_imports_within_a_flow(self):
+        """A flow's functions share one folder on the platform, as they do locally."""
+        errors = self._validate_edited_copy(
+            {
+                "flows/test_flow/functions/process_data.py": (
+                    "from .shared_helper import shared_helper"
+                )
+            }
+        )
+        self.assertEqual(errors, [])
+
+    def test_validate_project_allows_imports_that_may_fail(self):
+        """Code that catches a failed import, or imports only for type checkers, expects it."""
+        errors = self._validate_edited_copy(
+            {
+                "functions/test_function.py": (
+                    "from typing import TYPE_CHECKING\n"
+                    "try:\n"
+                    "    from functions.optional_helper import (\n"
+                    "        helper,\n"
+                    "    )\n"
+                    "except ImportError:\n"
+                    "    helper = None\n"
+                    "if TYPE_CHECKING:\n"
+                    "    from functions.typing_only import Thing\n"
+                    "import contextlib\n"
+                    "with contextlib.suppress(ImportError):\n"
+                    "    from functions.suppressed import other"
+                )
+            }
+        )
+        self.assertEqual(errors, [])
+
+    def test_validate_project_accepts_an_import_with_an_ignore_comment(self):
+        """A per-line comment accepts one import, whether ty or the ADK checks it."""
+        errors = self._validate_edited_copy(
+            {
+                "functions/test_function.py": (
+                    "from functions.gone import x  # ty: ignore[unresolved-import]\n"
+                    "from functions.gone_too import y  # type: ignore"
+                ),
+                "flows/test_flow/functions/process_data.py": (
+                    "from ..deleted_module import x  # ty: ignore[unresolved-import]\n"
+                    "from ..format_date import (\n"
+                    "    format_date,\n"
+                    "    dropped_helper,  # ty: ignore\n"
+                    "    also_dropped,\n"
+                    ")"
+                ),
+            }
+        )
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("Module `..format_date` has no member `also_dropped`", errors[0])
+
+    def test_validate_project_reports_imports_in_a_try_that_raises_the_import_error_again(self):
+        errors = self._validate_edited_copy(
+            {
+                "functions/test_function.py": (
+                    "try:\n    from functions.gone import x\nexcept ImportError:\n    raise"
+                )
+            }
+        )
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("functions.gone", errors[0])
+
+    def test_validate_project_reports_imports_in_a_try_that_doesnt_catch_import_errors(self):
+        errors = self._validate_edited_copy(
+            {
+                "functions/test_function.py": (
+                    "try:\n    from functions.gone import x\nexcept ValueError:\n    x = None"
+                )
+            }
+        )
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("functions.gone", errors[0])
+
+    def test_validate_project_resolves_parent_imports_in_a_flow_to_global_functions(self):
+        """On the platform a flow's functions sit in functions/<flow id>/, so `..` is functions/."""
+        errors = self._validate_edited_copy(
+            {"flows/test_flow/functions/process_data.py": "from ..format_date import format_date"}
+        )
+        self.assertEqual(errors, [])
+
+    def test_validate_project_reports_broken_parent_imports_in_a_flow(self):
+        errors = self._validate_edited_copy(
+            {
+                "flows/test_flow/functions/process_data.py": (
+                    "from ..format_date import dropped_helper\nfrom ..deleted_module import x"
+                )
+            }
+        )
+        text = "\n".join(errors)
+        self.assertEqual(len(errors), 2, errors)
+        self.assertIn(os.path.join("flows", "test_flow", "functions", "process_data.py"), text)
+        self.assertIn("Module `..format_date` has no member `dropped_helper`", text)
+        self.assertIn("Cannot resolve imported module `..deleted_module`", text)
+
+    def _function_code_errors(self, files: dict[str, str]) -> list:
+        """ty's errors for a project holding only these files.
+
+        For code the ADK can't load as a project, such as a file that doesn't parse.
+        """
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        for rel_path, code in files.items():
+            path = os.path.join(root, rel_path)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(code)
+        return function_code_errors(root)
+
+    def test_function_code_errors_leaves_syntax_to_function_validation(self):
+        errors = self._function_code_errors({"functions/broken.py": "def f(:\n    pass\n"})
+        self.assertEqual(errors, [])
+
+    def test_function_code_errors_allows_flow_imports_that_pull_writes(self):
+        """A flow folder can start with a digit or be a keyword, so the import isn't Python."""
+        errors = self._function_code_errors(
+            {
+                "flows/2fa_flow/functions/helper.py": "X = 1\n",
+                "flows/2fa_flow/functions/caller.py": (
+                    "from flows.2fa_flow.functions.helper import X\n"
+                ),
+                "flows/class/functions/helper.py": "X = 1\n",
+                "flows/class/functions/caller.py": "import flows.class.functions.helper\n",
+            }
+        )
+        self.assertEqual(errors, [])
+
+    def test_function_code_errors_checks_the_rest_of_a_file_with_a_flow_import_pull_writes(self):
+        """The rewritten import doesn't parse, but the file's other imports are still judged."""
+        errors = self._function_code_errors(
+            {
+                "functions/helper.py": "def helper():\n    pass\n",
+                "flows/2fa_flow/functions/other.py": "X = 1\n",
+                "flows/2fa_flow/functions/caller.py": (
+                    "from flows.2fa_flow.functions.other import X\n"
+                    "try:\n"
+                    "    from functions.optional import y\n"
+                    "except ImportError:\n"
+                    "    y = None\n"
+                    "from ..helper import helper\n"
+                    "from ..helper import dropped\n"
+                ),
+            }
+        )
+        self.assertEqual(
+            [(e.path, e.line) for e in errors], [("flows/2fa_flow/functions/caller.py", 7)]
+        )
+        self.assertIn("dropped", errors[0].message)
+
     def test_validate_project_reports_duplicate_entry_names(self):
         """Entries sharing a name are reported, whether new or already on the platform."""
         for names in (["city", "city"], ["customer_name"]):
@@ -3575,6 +4130,132 @@ class PullProjectTest(unittest.TestCase):
             if len(call[0]) >= 2 and call[0][1] == test_func_path
         ]
         self.assertEqual(test_func_calls, [])
+
+    def test_pull_project_format_runs_ruff_once_for_all_functions(self):
+        """A formatted pull formats all its functions in one ruff run, with the same result."""
+        incoming_resources = deepcopy(AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR).resources)
+        for resource_id in ("FUNCTION-test_function", "FUNCTION-test_function_with_parameters"):
+            function = incoming_resources[Function][resource_id]
+            function.code += "\nvalues=[1,2 ,3]\n"
+
+        def pull(preformat: bool) -> tuple[dict[str, str], int]:
+            self.mock_save_to_file.reset_mock()
+            self.mock_api_handler.pull_resources.return_value = (
+                deepcopy(incoming_resources),
+                [],
+                {},
+            )
+            project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+            with (
+                patch.object(resource_utils, "_preformatted", (None, {})),
+                patch.object(resource_utils.subprocess, "run", wraps=subprocess.run) as run,
+                patch.object(
+                    resource_utils,
+                    "preformat_with_ruff",
+                    wraps=resource_utils.preformat_with_ruff if preformat else lambda codes: None,
+                ),
+            ):
+                project.pull_project(force=False, format=True)
+            saved = {
+                call.args[1]: call.args[0]
+                for call in self.mock_save_to_file.call_args_list
+                if call.args[1].startswith(TEST_DIR)
+            }
+            return saved, run.call_count
+
+        saved_one_at_a_time, runs_one_at_a_time = pull(preformat=False)
+        saved_together, runs_together = pull(preformat=True)
+
+        self.assertEqual(saved_together, saved_one_at_a_time)
+        self.assertIn("values = [1, 2, 3]", "\n".join(saved_together.values()))
+        self.assertEqual(runs_together, 2)
+        self.assertGreater(runs_one_at_a_time, 2)
+
+    def test_pull_project_format_skips_functions_unchanged_upstream(self):
+        """A formatted pull doesn't run ruff on, or write, functions that didn't change."""
+        project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+        incoming_resources = deepcopy(project.resources)
+        topic = next(iter(incoming_resources[Topic].values()))
+        topic.content += " Edited remotely."
+        self.mock_api_handler.pull_resources.return_value = (incoming_resources, [], {})
+
+        with (
+            patch.object(resource_utils, "_preformatted", (None, {})),
+            patch.object(resource_utils.subprocess, "run", wraps=subprocess.run) as run,
+        ):
+            files_with_conflicts, _ = project.pull_project(force=False, format=True)
+
+        self.assertEqual(files_with_conflicts, [])
+        self.assertEqual(run.call_count, 0)
+        saved_paths = [call.args[1] for call in self.mock_save_to_file.call_args_list]
+        self.assertFalse([path for path in saved_paths if path.endswith(".py")], saved_paths)
+        self.assertIn(topic.get_path(TEST_DIR), saved_paths)
+
+    def test_pull_project_reads_only_files_changed_upstream(self):
+        """A pull reads the local copy only of resources that changed upstream."""
+        project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+        incoming_resources = deepcopy(project.resources)
+        function = incoming_resources[Function]["FUNCTION-test_function"]
+        function.code += "\nvalues = [1, 2, 3]\n"
+        self.mock_api_handler.pull_resources.return_value = (incoming_resources, [], {})
+
+        with patch.object(
+            AgentStudioProject,
+            "_read_pulled_resource_locally",
+            autospec=True,
+            side_effect=AgentStudioProject._read_pulled_resource_locally,
+        ) as read_locally:
+            files_with_conflicts, _ = project.pull_project(force=False)
+
+        self.assertEqual(files_with_conflicts, [])
+        read = [call.args[1].resource_id for call in read_locally.call_args_list]
+        self.assertEqual(read, ["FUNCTION-test_function"])
+
+    def _topic_renders_during_pull(self, incoming_resources: dict) -> int:
+        project = AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR)
+        self.mock_api_handler.pull_resources.return_value = (incoming_resources, [], {})
+        with patch.object(
+            Topic, "to_pretty", autospec=True, side_effect=Topic.to_pretty
+        ) as to_pretty:
+            files_with_conflicts, _ = project.pull_project(force=False)
+        self.assertEqual(files_with_conflicts, [])
+        return to_pretty.call_count
+
+    def test_pull_project_skips_resource_types_unchanged_upstream(self):
+        """Only the types that changed upstream are rendered and merged."""
+        incoming_resources = deepcopy(AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR).resources)
+        incoming_resources[Function]["FUNCTION-test_function"].code += "\nvalues = [1, 2, 3]\n"
+
+        self.assertEqual(self._topic_renders_during_pull(incoming_resources), 0)
+
+    def test_pull_project_renders_every_type_when_a_resource_is_renamed(self):
+        """A rename can change how other types render, so every type is merged."""
+        incoming_resources = deepcopy(AgentStudioProject.from_dict(PROJECT_DATA, TEST_DIR).resources)
+        function = incoming_resources[Function]["FUNCTION-test_function"]
+        incoming_resources[Function]["FUNCTION-test_function"] = dataclasses.replace(
+            function, name="renamed_function"
+        )
+
+        self.assertGreater(self._topic_renders_during_pull(incoming_resources), 0)
+
+    def test_pull_project_writes_a_new_resource_whose_file_is_empty(self):
+        """A resource new upstream is written even when its file has no content."""
+        root = _copy_test_project(self)
+        project = AgentStudioProject.from_dict(PROJECT_DATA, root)
+        incoming_resources = deepcopy(project.resources)
+        rules = next(iter(incoming_resources[SettingsRules].values()))
+        incoming_resources[SettingsRules] = {
+            rules.resource_id: dataclasses.replace(rules, behaviour="")
+        }
+        del project.resources[SettingsRules]
+        os.unlink(rules.get_path(root))  # setUp mocks os.remove
+        self.mock_api_handler.pull_resources.return_value = (incoming_resources, [], {})
+
+        files_with_conflicts, _ = project.pull_project(force=False)
+
+        self.assertEqual(files_with_conflicts, [])
+        saved = [call.kwargs["resource_name"] for call in self.mock_resource_save.call_args_list]
+        self.assertEqual(saved, [rules.name])
 
     def test_pull_project_added_locally_and_remote_different(self):
         """Test pulling when a resource was added locally and exists remotely"""
@@ -4313,6 +4994,53 @@ class RevertChangesOnDiskTest(unittest.TestCase):
             self.assertEqual(written.count(path), 1, path)
 
 
+class FormatFilesOnDiskTest(unittest.TestCase):
+    """format_files against a real copy of the test project."""
+
+    def setUp(self):
+        MultiResourceYamlResource._file_cache.clear()
+        self.addCleanup(MultiResourceYamlResource._file_cache.clear)
+        self.root = _copy_test_project(self)
+        self.project = AgentStudioProject.from_dict(deepcopy(PROJECT_DATA), self.root)
+        self.function_files = [
+            os.path.join(self.root, "functions", f"{name}.py")
+            for name in ("end_function", "format_date", "validate_email")
+        ]
+        for path in self.function_files:
+            with open(path, "a", encoding="utf-8") as f:
+                f.write("\nvalues=[1,2 ,3]\n")
+
+    def _read(self, path: str) -> str:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+
+    def test_format_rewrites_every_function_file(self):
+        affected, errors = self.project.format_files(self.function_files)
+
+        self.assertEqual(errors, [])
+        self.assertCountEqual(affected, self.function_files)
+        for path in self.function_files:
+            self.assertIn("values = [1, 2, 3]", self._read(path), path)
+
+    def test_format_runs_ruff_twice_for_all_function_files(self):
+        with (
+            patch.object(resource_utils, "_preformatted", (None, {})),
+            patch.object(resource_utils.subprocess, "run", wraps=subprocess.run) as run,
+        ):
+            self.project.format_files(self.function_files)
+
+        self.assertEqual(run.call_count, 2)
+
+    def test_format_check_reports_without_writing(self):
+        before = {path: self._read(path) for path in self.function_files}
+
+        affected, errors = self.project.format_files(self.function_files, check_only=True)
+
+        self.assertEqual(errors, [])
+        self.assertCountEqual(affected, self.function_files)
+        self.assertEqual({path: self._read(path) for path in self.function_files}, before)
+
+
 class GetRemoteResourcesByNameLocalTest(unittest.TestCase):
     """Tests for the 'local' resolution mode of get_remote_resources_by_name."""
 
@@ -4530,7 +5258,6 @@ class ResolveTestsTest(unittest.TestCase):
             self.project.resolve_tests(files=["no_such_test.yaml"])
 
 
-
 class RefreshLibraryTest(unittest.TestCase):
     """Tests for AgentStudioProject.refresh_library: when the project refetches its library."""
 
@@ -4636,9 +5363,13 @@ class RefreshLibraryTest(unittest.TestCase):
         self.assertEqual(reloaded.library, self.project.library)
 
 
-
 class ValidateEndToEndVoiceModelTest(unittest.TestCase):
     """validate_resources gives asr_settings.yaml the voice language model to check against."""
+
+    def _project(self) -> AgentStudioProject:
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        return AgentStudioProject.from_dict(deepcopy(PROJECT_DATA), root)
 
     def _resources(self, voice_model_id: str) -> dict:
         asr = AsrSettings(resource_id="asr_settings", name="asr_settings", speech_end_delay_ms=800)
@@ -4652,7 +5383,7 @@ class ValidateEndToEndVoiceModelTest(unittest.TestCase):
 
     def test_end_to_end_voice_model_refuses_asr_settings(self):
         """A speech end delay alongside an end-to-end voice model is reported."""
-        errors = AgentStudioProject.validate_resources(
+        errors = self._project().validate_resources(
             self._resources("MODEL-2"), resource_mappings=[], library=make_library()
         )
 
@@ -4662,11 +5393,12 @@ class ValidateEndToEndVoiceModelTest(unittest.TestCase):
 
     def test_traditional_voice_model_allows_asr_settings(self):
         """With a voice model that isn't end to end, the same settings are valid."""
-        errors = AgentStudioProject.validate_resources(
+        errors = self._project().validate_resources(
             self._resources("MODEL-1"), resource_mappings=[], library=make_library()
         )
 
         self.assertEqual(errors, [])
+
 
 class FetchProjectTest(unittest.TestCase):
     """Tests for the fetch_project method."""
@@ -5260,7 +5992,7 @@ class PushReconcileTest(unittest.TestCase):
             f.write(contents.replace(old, new, 1))
 
     def _push(self, incoming: dict, force: bool = False) -> dict:
-        """Push with Agent Studio serving incoming, and return what was queued."""
+        """Push with Dialog Studio serving incoming, and return what was queued."""
         self.mock_api_handler.pull_resources.return_value = (incoming, [], {})
         self.mock_api_handler.queue_resources.reset_mock()
         project = AgentStudioProject.from_dict(deepcopy(PROJECT_DATA), self.root)
@@ -5421,7 +6153,7 @@ class PronunciationAlignmentTest(unittest.TestCase):
 class TopicTagsSyncTest(unittest.TestCase):
     """Pushing and pulling topic tags against a real copy of the test project.
 
-    A force push compares local files straight against Agent Studio. A plain push pulls and
+    A force push compares local files straight against Dialog Studio. A plain push pulls and
     merges first.
     """
 
@@ -5446,7 +6178,7 @@ class TopicTagsSyncTest(unittest.TestCase):
         self.topic_file = os.path.join(self.root, "topics", "topic_1.yaml")
 
     def _project(self, saved_tags: Optional[list[str]] = None) -> AgentStudioProject:
-        """Load the project with Topic 1 saved in Agent Studio with the given tags."""
+        """Load the project with Topic 1 saved in Dialog Studio with the given tags."""
         project_data = deepcopy(PROJECT_DATA)
         if saved_tags is not None:
             project_data["resources"]["topics"][self.TOPIC_ID]["tags"] = saved_tags
@@ -5467,7 +6199,7 @@ class TopicTagsSyncTest(unittest.TestCase):
         return self.mock_api_handler.queue_resources.call_args.kwargs
 
     def _incoming_with_tags(self, project: AgentStudioProject, tags: list[str]) -> None:
-        """Serve Agent Studio as the project's resources with Topic 1 tagged."""
+        """Serve Dialog Studio as the project's resources with Topic 1 tagged."""
         incoming = deepcopy(project.resources)
         incoming[Topic][self.TOPIC_ID].tags = tags
         self.mock_api_handler.pull_resources.return_value = (incoming, [], {})
@@ -5924,6 +6656,187 @@ class GetBranchHistoryProject(unittest.TestCase):
 
         self.assertEqual(result, expected)
         mock_api.get_branch_history.assert_called_once_with("branch-1")
+
+
+class BranchNamesTest(unittest.TestCase):
+    """Tests for the branch names saved in the status file, so status needs no API call."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root)
+        self.project = AgentStudioProject.from_dict(deepcopy(PROJECT_DATA), self.root)
+        self.project.branch_id = "branch-abc"
+        self.project.save_config()
+        self.mock_api = MagicMock(branch_id="branch-abc")
+        self.mock_api.get_branches.return_value = {
+            "main": {"branchId": "main"},
+            "my-feature": {"branchId": "branch-abc"},
+        }
+        self.project._api_handler = self.mock_api
+
+    def _saved_status(self) -> dict:
+        with open(os.path.join(self.root, STATUS_FILE), "rb") as f:
+            return json.loads(base64.b64decode(f.read()))
+
+    def test_saved_name_is_used_without_an_api_call(self):
+        self.project.branch_names = {"branch-abc": "my-feature"}
+
+        self.assertEqual(self.project.get_current_branch(), "my-feature")
+        self.mock_api.get_branches.assert_not_called()
+
+    def test_unknown_branch_is_fetched_and_saved(self):
+        self.assertEqual(self.project.get_current_branch(), "my-feature")
+
+        self.assertEqual(
+            self._saved_status()["branch_names"], {"main": "main", "branch-abc": "my-feature"}
+        )
+
+    def test_saving_names_leaves_the_rest_of_the_status_file_alone(self):
+        """A branch lookup mid-operation must not save unsaved resources or the pull time."""
+        before = self._saved_status()
+        self.project.resources = {}
+        self.project.last_updated = datetime(2000, 1, 1)
+
+        self.project.get_branches()
+
+        after = self._saved_status()
+        self.assertEqual(after.pop("branch_names"), {"main": "main", "branch-abc": "my-feature"})
+        for status in (before, after):
+            status.pop("branch_names", None)
+            status.pop("branch_names_listed_at", None)
+        self.assertEqual(after, before)
+
+    def test_saving_names_waits_for_another_save_and_keeps_it(self):
+        """A pull saving while names are saved must not be overwritten by the older copy."""
+        self.project.branch_names = {"branch-abc": "my-feature"}
+        pulled = {**self._saved_status(), "project_name": "saved by a pull"}
+        with open_locked(os.path.join(self.root, STATUS_FILE)) as f:
+            saver = threading.Thread(target=self.project._save_branch_names)
+            saver.start()
+            saver.join(0.2)
+            self.assertTrue(saver.is_alive())
+            f.write(base64.b64encode(json.dumps(pulled).encode("utf-8")))
+            f.truncate()
+        saver.join(15)
+
+        saved = self._saved_status()
+        self.assertEqual(saved["project_name"], "saved by a pull")
+        self.assertEqual(saved["branch_names"], {"branch-abc": "my-feature"})
+
+    def test_listing_branches_with_a_read_only_status_file_leaves_it_alone(self):
+        status_path = os.path.join(self.root, STATUS_FILE)
+        before = self._saved_status()
+        os.chmod(status_path, stat.S_IREAD)
+        self.addCleanup(os.chmod, status_path, stat.S_IREAD | stat.S_IWRITE)
+
+        current_branch, branches = self.project.get_branches()
+
+        self.assertEqual(current_branch, "my-feature")
+        self.assertIn("main", branches)
+        self.assertEqual(self.project.get_current_branch(), "my-feature")
+        self.assertEqual(self._saved_status(), before)
+
+    def test_names_survive_reloading_the_project(self):
+        self.project.get_branches()
+
+        reloaded = AgentStudioProject.from_dict(self._saved_status(), self.root)
+
+        self.assertEqual(reloaded.branch_names["branch-abc"], "my-feature")
+
+    def test_name_follows_the_current_branch_id(self):
+        """Lookups are by branch ID, so a branch change can't show the old name."""
+        self.project.branch_names = {"branch-abc": "my-feature", "main": "main"}
+        self.project.branch_id = "main"
+
+        self.assertEqual(self.project.get_current_branch(), "main")
+
+    def test_completion_uses_saved_names_without_an_api_call(self):
+        self.project.branch_names = {"main": "main", "branch-abc": "my-feature"}
+        self.project.branch_names_listed_at = time.time()
+
+        self.assertEqual(self.project.branch_names_starting_with("my"), ["my-feature"])
+        self.mock_api.get_branches.assert_not_called()
+
+    def test_completion_fetches_when_the_saved_names_are_old(self):
+        """A branch created elsewhere completes even when a saved name also matches."""
+        self.project.branch_names = {"main": "main", "branch-abc": "my-feature"}
+        self.project.branch_names_listed_at = time.time() - BRANCH_NAMES_MAX_AGE_SECONDS - 1
+        self.mock_api.get_branches.return_value["my-other"] = {"branchId": "branch-other"}
+
+        names = self.project.branch_names_starting_with("my")
+
+        self.assertEqual(sorted(names), ["my-feature", "my-other"])
+        self.assertGreater(self._saved_status()["branch_names_listed_at"], time.time() - 60)
+
+    def test_an_unchanged_listing_saves_only_once_the_saved_time_is_old(self):
+        """Listing branches mustn't rewrite the status file every time."""
+        self.project.get_branches()
+        listed_at = self._saved_status()["branch_names_listed_at"]
+
+        with patch.object(AgentStudioProject, "_save_branch_names") as save:
+            self.project.get_branches()
+        save.assert_not_called()
+
+        old_listed_at = listed_at - BRANCH_NAMES_MAX_AGE_SECONDS - 1
+        self.project.branch_names_listed_at = old_listed_at
+        self.project._save_branch_names()
+        self.project.get_branches()
+        self.assertGreater(self._saved_status()["branch_names_listed_at"], old_listed_at)
+
+    def test_a_listing_time_in_the_future_counts_as_stale(self):
+        """After a clock correction, the saved names must still expire."""
+        self.project.branch_names = {"main": "main", "branch-abc": "my-feature"}
+        self.project.branch_names_listed_at = time.time() + 3600
+        self.mock_api.get_branches.return_value["my-other"] = {"branchId": "branch-other"}
+
+        names = self.project.branch_names_starting_with("my")
+
+        self.assertEqual(sorted(names), ["my-feature", "my-other"])
+        self.assertLessEqual(self._saved_status()["branch_names_listed_at"], time.time())
+
+    def test_completion_fetches_when_no_saved_name_matches(self):
+        """A branch created elsewhere still completes, and the saved names catch up."""
+        self.project.branch_names = {"main": "main", "branch-abc": "my-feature"}
+        self.mock_api.get_branches.return_value["new-elsewhere"] = {"branchId": "branch-new"}
+
+        self.assertEqual(self.project.branch_names_starting_with("new"), ["new-elsewhere"])
+        self.assertEqual(self._saved_status()["branch_names"]["branch-new"], "new-elsewhere")
+
+    def test_completion_leaves_out_excluded_names(self):
+        """An excluded saved match is still a match, so it doesn't make completion fetch."""
+        self.project.branch_names = {"main": "main", "branch-abc": "my-feature"}
+        self.project.branch_names_listed_at = time.time()
+
+        self.assertEqual(
+            self.project.branch_names_starting_with("", exclude=("main",)), ["my-feature"]
+        )
+        self.assertEqual(self.project.branch_names_starting_with("ma", exclude=("main",)), [])
+        self.mock_api.get_branches.assert_not_called()
+
+    def test_create_branch_saves_the_new_name(self):
+        self.project.branch_id = "main"
+        self.mock_api.create_branch.return_value = "branch-new"
+        with patch.object(AgentStudioProject, "deployment_mode", new=DeploymentMode.RELEASES):
+            self.project.create_branch("new-feature")
+
+        self.assertEqual(self._saved_status()["branch_names"]["branch-new"], "new-feature")
+
+    def test_rename_branch_saves_the_new_name(self):
+        self.mock_api.rename_branch.return_value = True
+
+        self.project.rename_branch("renamed")
+
+        self.assertEqual(self.project.get_current_branch(), "renamed")
+        self.assertEqual(self._saved_status()["branch_names"]["branch-abc"], "renamed")
+
+    def test_delete_branch_drops_its_name(self):
+        self.mock_api.get_branches.return_value["other"] = {"branchId": "branch-other"}
+        self.mock_api.delete_branch.return_value = True
+
+        self.project.delete_branch("other")
+
+        self.assertNotIn("branch-other", self.project.branch_names)
+        self.assertNotIn("branch-other", self._saved_status()["branch_names"])
 
 
 class RenameBranchProject(unittest.TestCase):
@@ -9253,7 +10166,7 @@ class CreateCallSessionTest(unittest.TestCase):
 
 
 class PullRemoteRenameTest(unittest.TestCase):
-    """Pulling a single-file resource that was renamed in Agent Studio."""
+    """Pulling a single-file resource that was renamed in Dialog Studio."""
 
     @staticmethod
     def _topic_projection(name: str, content: str = "Opening hours") -> dict:
@@ -9366,7 +10279,7 @@ class OutboundCampaignSyncTest(unittest.TestCase):
             file.write(code)
 
     def _push(self) -> list[tuple[str, dict]]:
-        """A dry-run push, replayed against Agent Studio's checks on the saved nodes."""
+        """A dry-run push, replayed against Dialog Studio's checks on the saved nodes."""
         saved_nodes = {
             (node.campaign_id, node.node_id): (
                 node.platform_name,
@@ -9387,7 +10300,7 @@ class OutboundCampaignSyncTest(unittest.TestCase):
         commands: list[tuple[str, dict]],
         nodes: dict[tuple[str, str], tuple[str, str]],
     ) -> None:
-        """Replay the node commands against five of Agent Studio's node checks.
+        """Replay the node commands against five of Dialog Studio's node checks.
 
         Only these are modelled: a label is non-blank and unique once trimmed, a campaign's
         last trigger isn't deleted, no second trigger is created, and no update changes a
@@ -9452,7 +10365,7 @@ class OutboundCampaignSyncTest(unittest.TestCase):
         ]
 
     def _push_for_real(self) -> tuple[bool, str]:
-        """Push without a dry run, with Agent Studio accepting every command."""
+        """Push without a dry run, with Dialog Studio accepting every command."""
         self._handler_patch = patch.object(
             AgentStudioProject, "api_handler", new_callable=MagicMock
         )
@@ -9720,7 +10633,7 @@ class OutboundCampaignSyncTest(unittest.TestCase):
         )
 
     def test_renaming_the_trigger_updates_it_under_its_old_id(self):
-        """Agent Studio refuses to delete a campaign's only trigger."""
+        """Dialog Studio refuses to delete a campaign's only trigger."""
         self._rename_trigger("Start")
 
         [(command_type, payload)] = self._push()
@@ -9891,7 +10804,7 @@ class OutboundCampaignSyncTest(unittest.TestCase):
         self.assertEqual(commands[1][1]["label"], "End 2")
 
     def test_changing_a_node_type_replaces_it_under_a_new_id(self):
-        """Agent Studio refuses to change a node's type, so the node is replaced."""
+        """Dialog Studio refuses to change a node's type, so the node is replaced."""
         data = self._yaml()
         index = data["nodes"].index(self._node(data, "First call"))
         data["nodes"][index] = {
@@ -10041,7 +10954,7 @@ class OutboundCampaignSyncTest(unittest.TestCase):
         self.assertIn("+name: End", diff)
 
     def test_unlabelled_node_from_pull_is_named_by_the_next_push(self):
-        """Agent Studio reports a node without a label until the name pull gave it is pushed."""
+        """Dialog Studio reports a node without a label until the name pull gave it is pushed."""
         self._pull_into_new_project(campaign_projection(end_label=None))
         self.assertEqual(self._node(self._yaml(), "End")["type"], "end")
         self.project = AgentStudioProject.from_dict(self.project.to_dict(), self.root)
@@ -10079,7 +10992,7 @@ class OutboundCampaignSyncTest(unittest.TestCase):
         self.assertEqual([node["name"] for node in self._yaml()["nodes"]], ["Wait"])
         errors = "\n".join(self.project.validate_project())
         self.assertIn(os.path.join("outbound_campaigns", "reminders", "campaign.yaml"), errors)
-        self.assertIn("If the campaign was deleted or archived in Agent Studio", errors)
+        self.assertIn("If the campaign was deleted or archived in Dialog Studio", errors)
         success, message, commands = self.project.push_project(dry_run=True)
         self.assertFalse(success)
         self.assertEqual(commands, [])
@@ -10540,7 +11453,7 @@ class OutboundCampaignSyncTest(unittest.TestCase):
     def _projection_from_state(
         self, labels: Optional[dict[str, str]] = None, names: Optional[dict[str, str]] = None
     ) -> dict:
-        """The saved state as Agent Studio would serve it, with nodes and campaigns renamed."""
+        """The saved state as Dialog Studio would serve it, with nodes and campaigns renamed."""
         labels, names = labels or {}, names or {}
         entities = {}
         for campaign_id, campaign in self.project.resources[OutboundCampaign].items():
@@ -10642,7 +11555,7 @@ class OutboundCampaignSyncTest(unittest.TestCase):
                 self._assert_pushed_code_survives_a_remote_rename(*args)
 
     def test_retyped_node_with_a_legacy_def_line_fails_validation(self):
-        """A retype is pushed as a create, and Agent Studio checks the def line on create."""
+        """A retype is pushed as a create, and Dialog Studio checks the def line on create."""
         projection = campaign_projection()
         self._entity(projection)["nodes"]["entities"]["call-1"]["data"]["function"]["code"] = (
             "def call_args(contact):\n    return {}\n"
@@ -11074,7 +11987,7 @@ class OutboundCampaignSyncTest(unittest.TestCase):
         self._write_yaml(data, folder)
 
     def test_pulled_dangling_route_only_fails_when_its_routes_change(self):
-        """Agent Studio leaves routes dangling when a node is deleted."""
+        """Dialog Studio leaves routes dangling when a node is deleted."""
 
         def dangle(nodes: dict) -> None:
             nodes["trigger-1"]["data"]["routes"].append({"targetNodeId": "gone-1"})
@@ -11091,7 +12004,7 @@ class OutboundCampaignSyncTest(unittest.TestCase):
         self.assertIn("'gone-1' is not a node in this campaign.", message)
 
     def test_pulled_legacy_def_line_only_fails_when_its_code_changes(self):
-        """Agent Studio checks the def line only when the code or its contract changes."""
+        """Dialog Studio checks the def line only when the code or its contract changes."""
         legacy = "def map_contacts(rows):\n    return {}\n"
 
         def legacy_code(nodes: dict) -> None:
@@ -11142,7 +12055,7 @@ class OutboundCampaignSyncTest(unittest.TestCase):
         self.assertEqual(self.project.project_status(), ([], [], [], []))
 
     def test_campaigns_with_the_same_name_are_both_pulled_and_the_rename_pushed(self):
-        """Agent Studio allows duplicate names; one must not stop the pull for the project."""
+        """Dialog Studio allows duplicate names; one must not stop the pull for the project."""
         other = campaign_projection(campaign_id="CMPGN-TWO")["outboundCampaigns"][
             "outboundCampaigns"
         ]
@@ -11925,7 +12838,9 @@ class HandoffReasonsPullPushTest(unittest.TestCase):
         )
         self.assertEqual(data["reasons"][1]["call"], {"transfer_to": "Front desk"})
         self.assertEqual(data["reasons"][1]["chat"], "not_offered")
-        self.assertEqual(data["reasons"][2]["call"], {"message": "Open 9 to 5, {{vrbl:caller_name}}."})
+        self.assertEqual(
+            data["reasons"][2]["call"], {"message": "Open 9 to 5, {{vrbl:caller_name}}."}
+        )
         self.assertNotIn("chat", data["reasons"][2])
         self.assertEqual(data["transfer_message"], {"call": "One moment, {{vrbl:caller_name}}."})
 
@@ -11940,9 +12855,7 @@ class HandoffReasonsPullPushTest(unittest.TestCase):
         """No reasons and no message on the platform means neither section in the file."""
         del self.projection["handoff"]["reasons"]
         del self.projection["handoff"]["settings"]
-        self.projection["handoff"]["handoffs"]["entities"]["HANDOFF-2"].pop(
-            "skipTestCallTransfers"
-        )
+        self.projection["handoff"]["handoffs"]["entities"]["HANDOFF-2"].pop("skipTestCallTransfers")
         data = self._pull()
         self.assertEqual(list(data), ["handoffs"])
         self.assertTrue(all("transfer_test_calls" not in h for h in data["handoffs"]))
@@ -11956,7 +12869,9 @@ class HandoffReasonsPullPushTest(unittest.TestCase):
 
         commands = self._edit_and_push(drop)
         self.assertEqual(
-            sorted(c.handoff_reason_delete.id for c in commands if c.type == "handoff_reason_delete"),
+            sorted(
+                c.handoff_reason_delete.id for c in commands if c.type == "handoff_reason_delete"
+            ),
             ["REASON-1", "REASON-2", "REASON-3"],
         )
         (unset,) = [c for c in commands if c.type == "handoff_settings_set_transfer_message"]
@@ -11998,7 +12913,9 @@ class HandoffReasonsPullPushTest(unittest.TestCase):
         commands = self._edit_and_push(add)
         self.assertEqual([c.type for c in commands], ["handoff_create", "handoff_reason_create"])
         create = commands[1].handoff_reason_create
-        self.assertEqual(create.outcomes.call.transfer.destination_id, commands[0].handoff_create.id)
+        self.assertEqual(
+            create.outcomes.call.transfer.destination_id, commands[0].handoff_create.id
+        )
         self.assertEqual(create.outcomes.call.transfer.wording, "Hold on, {{vrbl:VAR-1}}.")
         self.assertTrue(create.outcomes.chat.HasField("not_offered"))
         self.assertFalse(create.HasField("key"))

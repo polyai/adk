@@ -77,11 +77,7 @@ mcp_servers:
       secret_name: tools_api_key
 ~~~
 
-!!! info "Tool discovery state stays on the platform"
-    Dialog Studio records when it last listed a server's tools and how many it found. That state isn't written to `mcp.yaml`, and pushing a change to a server keeps it as it is.
-
-!!! note "Saved profiles aren't synced"
-    Dialog Studio keeps a saved profile for a disconnected provider so it can be reconnected. Profiles hold the same settings as a server, so the ADK doesn't sync them. Disconnecting a server in Dialog Studio removes it from `mcp_servers` on the next pull.
+Disconnecting a server in Dialog Studio removes it from `mcp_servers` on the next pull.
 
 ## Validation
 

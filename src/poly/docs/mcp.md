@@ -14,7 +14,7 @@ The agent's model chooses when to call these tools during a conversation. For fu
 
 Each server the agent connects to:
 
-- **provider_id**: Identifies the server, and is unique within the file. For a provider from the Agent Studio catalogue, use its id (e.g. `tavily`). For any other server, use any short key (e.g. `deepwiki`). Servers added in Agent Studio as custom servers show up as `custom:<number>`; keep that value, as changing it replaces the server with a new one.
+- **provider_id**: Identifies the server, and is unique within the file. For a provider from the Dialog Studio catalogue, use its id (e.g. `tavily`). For any other server, use any short key (e.g. `deepwiki`). Servers added in Dialog Studio as custom servers show up as `custom:<number>`; keep that value, as changing it replaces the server with a new one.
 - **url**: The server's `http(s)://` URL.
 - **auth**: Optional. How to authenticate (see below).
 - **timeout**: Optional. Request timeout in seconds, from 1 to 30.
@@ -28,7 +28,7 @@ Set one of these:
 - **query_param** and **secret_name**: send the secret as this query parameter.
 - **oauth**: OAuth client credentials, with **client_id**, **client_secret_name** and **token_url** required and **audience** and **scope** optional.
 
-`secret_name` and `client_secret_name` are the names of secrets stored in Agent Studio. The secret values are never pulled or pushed. A secret is sent as the whole header or parameter value, so for a bearer token store `Bearer <token>`.
+`secret_name` and `client_secret_name` are the names of secrets stored in Dialog Studio. The secret values are never pulled or pushed. A secret is sent as the whole header or parameter value, so for a bearer token store `Bearer <token>`.
 
 ## Example
 
@@ -51,7 +51,7 @@ mcp_servers:
         client_secret_name: mcp_oauth_client_secret
         token_url: https://internal.example.com/oauth/token
         scope: tools:read
-  # Added in Agent Studio as a custom server; keep its provider_id as pulled
+  # Added in Dialog Studio as a custom server; keep its provider_id as pulled
   - provider_id: custom:1791899588123
     url: https://tools.example.com/mcp
     auth:
@@ -62,4 +62,4 @@ mcp_servers:
 ## Notes
 
 - The platform's tool discovery state (when tools were last listed and how many were found) is not stored in the YAML. Pushing a change keeps it as it is.
-- Saved MCP profiles, which Agent Studio keeps so a disconnected provider can be reconnected, are not synced. Disconnecting a server in Agent Studio removes it from `mcp_servers` on the next pull.
+- Saved MCP profiles, which Dialog Studio keeps so a disconnected provider can be reconnected, are not synced. Disconnecting a server in Dialog Studio removes it from `mcp_servers` on the next pull.

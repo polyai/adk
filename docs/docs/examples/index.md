@@ -7,12 +7,19 @@ Small, focused examples that can be copied and adapted when building with the **
 
 <div class="grid cards" markdown>
 
--   **Confirm caller ID before SMS**
+-   **Transfer a caller to a person**
 
     ---
 
-    Validate the caller's identity before sending an SMS confirmation.
-    [Open example](./confirm-caller-id-before-sms.md)
+    Hand a call to your team with a handoff reason, and test that it happens.
+    [Open example](./transfer-to-a-person.md)
+
+-   **Time-aware greeting**
+
+    ---
+
+    Say good morning, afternoon or evening in the venue's timezone.
+    [Open example](./time-aware-greeting.md)
 
 -   **Venue-specific goodbye**
 
@@ -20,12 +27,5 @@ Small, focused examples that can be copied and adapted when building with the **
 
     Customize the agent's closing message based on variant attributes.
     [Open example](./venue-specific-goodbye.md)
-
--   **SMS link with transfer fallback**
-
-    ---
-
-    Send an SMS with a link and fall back to a live transfer if it fails.
-    [Open example](./sms-or-transfer-fallback.md)
 
 </div>

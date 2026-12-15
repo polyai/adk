@@ -42,11 +42,9 @@ The last two are not peers of the first four. Agent configuration is the leaf la
 
 | File | Holds |
 |---|---|
+| `persona.txt` | Who the agent is and what it is for, in free text |
 | `rules.txt` | Global behavioral instructions |
-| `personality.yaml` | Tone and manner |
-| `role.yaml` | Who the agent is and what it is for |
 | `guardrails.yaml` | Checks that constrain what the agent can say or do |
-| `persona.txt` | Who the agent is, in free text |
 
 Rules are **always present in the prompt**, on every turn. They are not retrieved and not conditional, which makes them the right home for instructions that are unconditionally true — "always confirm the booking reference before making changes" — and the wrong home for facts, which would consume prompt space even when irrelevant to the current turn.
 
@@ -91,7 +89,7 @@ There are four kinds, distinguished by where they live and what invokes them:
 | Flow transition | `flows/<flow>/functions/<name>.py` | `{{ft:name}}`, within that flow only |
 | Function step | `flows/<flow>/function_steps/<name>.py` | Reaching that step in the flow |
 
-A global function is called by the model, so it has to describe itself:
+Global and flow transition functions are called by the model, so they have to describe themselves:
 
 ~~~python
 from _gen import *  # <AUTO GENERATED>
@@ -104,9 +102,7 @@ def validate_email(conv: Conversation, email: str):
     return "@" in email and "." in email.split("@")[1]
 ~~~
 
-!!! warning "Callable functions need their decorators"
-
-    `@func_description` and `@func_parameter` are what tell Dialog Studio the function exists and how to call it. Without them the function is created with no parameters and fails when the model tries to use it. Lifecycle functions and function steps do not need them — the platform invokes those directly rather than through the model.
+`@func_description` tells the model what the function does, and each `@func_parameter` describes one argument. `poly validate` and `poly push` reject a global or flow transition function without `@func_description`, and the function's signature must match its decorators: one `@func_parameter` for each argument after `conv` (and `flow`), with a type annotation. Lifecycle functions and function steps don't need these decorators, because the platform calls them directly.
 
 Functions that belong to a flow receive the flow as well, so they can move the conversation:
 
@@ -114,6 +110,7 @@ Functions that belong to a flow receive the flow as well, so they can move the c
 def process_payment(conv: Conversation, flow: Flow):
     """Process payment for the customer."""
     conv.state.payment_success = True
+    flow.goto_step("Payment Confirmed")
     return "Payment processed"
 ~~~
 
@@ -196,7 +193,7 @@ Both channels share the same two files:
 
 ~~~yaml
 greeting:
-  welcome_message: Hello! Your account shows {{attr:member-status}}. How can I help?
+  welcome_message: Hello! Your account shows {{attr:member_status}}. How can I help?
   language_code: en-GB
 style_prompt:
   prompt: You are a helpful and professional customer service assistant.
@@ -254,11 +251,7 @@ See [voice settings](../reference/resources/voice_settings.md), [chat settings](
 | A word the agent mispronounces | `voice/response_control/pronunciations.yaml` |
 | Something the agent must never say | `voice/response_control/phrase_filtering.yaml` |
 
-Rules, topics, and functions are the three that overlap most, so they are the three worth a test.
-
-!!! tip "A useful test"
-
-    If the instruction is always true, it belongs in rules. If it is only relevant when someone asks about a specific subject, it belongs in a topic. If it requires a comparison, calculation, or API call, it belongs in a function.
+Rules, topics, and functions are the three that overlap most, so here is a test for choosing between them. If the instruction is always true, it belongs in rules. If it is only relevant when someone asks about a specific subject, it belongs in a topic. If it requires a comparison, calculation, or API call, it belongs in a function.
 
 ## Common mistakes
 
@@ -297,11 +290,7 @@ Resources can point at each other by name rather than repeating hard-coded value
 | `{{vrbl:variable_name}}` | [State variable](../reference/resources/variables.md) |
 | `{{tn:translation_key}}` | [Translation string](../reference/resources/translations.md) |
 
-Names may contain letters, numbers, underscores, and hyphens.
-
-!!! note "`{{ft:}}` is scoped to its own flow"
-
-    A transition function only resolves within the flow that defines it — the same name in a different flow won't resolve.
+Give referenced resources snake_case names, using letters, numbers and underscores. Variant attribute and function names must be valid Python identifiers, so they can't contain hyphens or spaces. An `{{ft:...}}` reference only resolves within the flow that defines the transition function; the same name in a different flow won't resolve.
 
 Not every field accepts every prefix — see each resource's own page for exactly which ones are valid where. A prefix that isn't accepted in a field fails validation even if the resource itself exists.
 
@@ -313,10 +302,6 @@ You write references by **name**; Dialog Studio stores them by **resource ID**. 
 
 1. **The prefix is not allowed in that field** — rejected as soon as the file is parsed.
 2. **The prefix is allowed but nothing of that name exists** — reported as `Invalid references: <type>: <name>`.
-
-!!! tip "Catch broken references before pushing"
-
-    Run [`poly validate`](../reference/cli/validate.md) to check every reference in the project locally. `poly push` runs the same validation, so a broken reference blocks the push rather than reaching Dialog Studio.
 
 ## Syncing and permissions
 

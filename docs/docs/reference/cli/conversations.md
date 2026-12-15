@@ -69,7 +69,7 @@ The table shows conversation ID (as a Dialog Studio link), start time, duration,
 | `--filter METRIC OP VALUE` | Only conversations where the condition holds. `METRIC` is a name from [`poly metrics available`](./metrics.md#poly-metrics-available), `conversation_id` (with `eq` or `in`, at most 100 IDs) or `CUSTOM_SCORE_<id>` for an AI Score. `OP` is `eq`, `gt`, `gte`, `lt`, `lte`, `in`, `ex`, `contains`, `not_contains`, `exists`; `in`/`ex` take a comma-separated list. Repeatable. |
 | `--any` | Match conversations that satisfy any `--filter` instead of all. |
 | `--channel` | Restrict to a channel: `VOICE-SIP`, `CHAT`, `WEBCHAT`, `SMS`, `RCS`. Repeatable. |
-| `--env` | Restrict to an environment: `test`, `sandbox`, `pre-release` (Staging), `live`, `scenarios`. Repeatable. |
+| `--env` | Restrict to an environment: `test`, `sandbox`, `staging`, `live`, `scenarios`. Repeatable. |
 | `--field` | Metric field to show per conversation. Repeatable. Defaults to `poly_score_v2`, `duration`, `channel`. `poly_score_v2` is Poly Score (1 to 5), which new conversations get; older conversations carry the previous Poly Score (0 to 10) as `poly_score`. |
 | `--sort FIELD[:asc\|desc]` | Sort by `started_at`, `duration` or `conversation_id`. Defaults to `started_at:desc`. |
 | `--limit`, `--offset` | Conversations per page (1 to 100, default 20) and conversations to skip (up to 1000). |

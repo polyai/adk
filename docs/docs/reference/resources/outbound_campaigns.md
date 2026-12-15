@@ -92,7 +92,7 @@ Node positions on the Dialog Studio canvas are not in the file. A node keeps its
 
 !!! warning "Renaming a node"
 
-    A node's name is its identity in your files. A campaign has one trigger, so renaming or replacing the trigger keeps its id and history. Renaming any other node, or changing its `type`, deletes the node and creates a new one with a new id, which starts its history again. Rename its `.py` file to match.
+    A node's name is its identity in your files. A campaign has one trigger, so renaming or replacing the trigger keeps its id and history. Renaming any other node deletes the node and creates a new one with a new id, which starts its history again. Rename its `.py` file to match.
 
 ### Example
 

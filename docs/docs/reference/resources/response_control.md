@@ -148,10 +148,6 @@ Typical cases include:
 - only attach a `function` when you need a real side effect
 - ensure the `function` value refers to a valid **global function**, not a flow function
 
-!!! warning "Phrase filters are powerful"
-
-    An over-broad regex can suppress or intercept normal output unexpectedly. Keep filters as specific as possible.
-
 ## Related pages
 
 <div class="grid cards" markdown>

@@ -2,6 +2,132 @@
 
 <!-- version list -->
 
+## v0.100.2 (2026-12-14)
+
+### Bug Fixes
+
+- Read chat --input-file messages line by line instead of crashing
+  ([#489](https://github.com/polyai/adk/pull/489),
+  [`e2ca8d0`](https://github.com/polyai/adk/commit/e2ca8d0a9e7ade26328d90d9374545558685a72a))
+
+### Continuous Integration
+
+- Stop trusting the coverage artifact and move bot secrets into environments
+  ([#486](https://github.com/polyai/adk/pull/486),
+  [`06d0726`](https://github.com/polyai/adk/commit/06d0726b22373546a32faa24e14aa5d11dfbc77f))
+
+### Documentation
+
+- Add transfer to a person and time-aware greeting examples
+  ([#484](https://github.com/polyai/adk/pull/484),
+  [`41b2ede`](https://github.com/polyai/adk/commit/41b2edea5cb0d69fec4ed29382bc806a0ebf7848))
+
+- Say Dialog Studio in the poly status reference ([#485](https://github.com/polyai/adk/pull/485),
+  [`54b994f`](https://github.com/polyai/adk/commit/54b994f58cf4710193560bac78c9f858b70bda6f))
+
+
+## v0.100.1 (2026-12-14)
+
+### Performance Improvements
+
+- Complete branch names from the saved list ([#409](https://github.com/polyai/adk/pull/409),
+  [`ff03c37`](https://github.com/polyai/adk/commit/ff03c3757aed74225125bd49d8948319ab06d598))
+
+
+## v0.100.0 (2026-12-14)
+
+### Features
+
+- Save branch names so poly status doesn't fetch them
+  ([#403](https://github.com/polyai/adk/pull/403),
+  [`5e8abe5`](https://github.com/polyai/adk/commit/5e8abe50df4e1cf44b4f4d4197c81206a7c9349f))
+
+
+## v0.99.9 (2026-12-14)
+
+### Performance Improvements
+
+- Read projects faster for status, validate and push
+  ([#473](https://github.com/polyai/adk/pull/473),
+  [`6c9ed72`](https://github.com/polyai/adk/commit/6c9ed72e9abd1b98e940e6034c61bf8f52e7255f))
+
+
+## v0.99.8 (2026-12-14)
+
+### Bug Fixes
+
+- Report every file that can't be read, not just the first
+  ([#465](https://github.com/polyai/adk/pull/465),
+  [`e927f27`](https://github.com/polyai/adk/commit/e927f27b7ab39c4deb78e58e7523ea1a5b363a9d))
+
+
+## v0.99.7 (2026-12-11)
+
+### Bug Fixes
+
+- Check imports between functions with ty ([#410](https://github.com/polyai/adk/pull/410),
+  [`ab50e25`](https://github.com/polyai/adk/commit/ab50e25480c0f3ff2e5630d99d5acfde190ef146))
+
+
+## v0.99.6 (2026-12-11)
+
+### Performance Improvements
+
+- Skip unchanged resources and files when pulling ([#471](https://github.com/polyai/adk/pull/471),
+  [`f1c818f`](https://github.com/polyai/adk/commit/f1c818ff811ed6ba00f9e47c03b945ce8ca77f75))
+
+
+## v0.99.5 (2026-12-11)
+
+### Bug Fixes
+
+- Keep ruff's fixes and run ruff once for poly format and pull --format
+  ([#461](https://github.com/polyai/adk/pull/461),
+  [`f6bc236`](https://github.com/polyai/adk/commit/f6bc2367a1f4285f62d75aba7f9f5a9df03f160e))
+
+
+## v0.99.4 (2026-12-11)
+
+### Bug Fixes
+
+- Check that entities read in functions exist ([#464](https://github.com/polyai/adk/pull/464),
+  [`9b59e6c`](https://github.com/polyai/adk/commit/9b59e6c4e1fe8c05742b788062870570d9ceb089))
+
+
+## v0.99.3 (2026-12-11)
+
+### Performance Improvements
+
+- Skip the projection refetch after each command batch
+  ([#483](https://github.com/polyai/adk/pull/483),
+  [`c4d6355`](https://github.com/polyai/adk/commit/c4d63559922fa6c86166c11278091283985258ac))
+
+
+## v0.99.2 (2026-12-10)
+
+### Bug Fixes
+
+- Correct the docs, skills and poly docs after a docs review
+  ([#481](https://github.com/polyai/adk/pull/481),
+  [`f572dee`](https://github.com/polyai/adk/commit/f572dee7440d7c26daf8c1110092916000b4a08e))
+
+- Name environments staging and draft in the CLI ([#477](https://github.com/polyai/adk/pull/477),
+  [`8cd2f62`](https://github.com/polyai/adk/commit/8cd2f62d30ff61aca495e506f8a5111491656050))
+
+- Say Dialog Studio instead of Agent Studio in CLI output
+  ([#478](https://github.com/polyai/adk/pull/478),
+  [`b1a2358`](https://github.com/polyai/adk/commit/b1a2358da90d4948b0791df2dca9c8f594fab1f8))
+
+- Update skills and poly docs for simplified deployments
+  ([#479](https://github.com/polyai/adk/pull/479),
+  [`8c9e430`](https://github.com/polyai/adk/commit/8c9e4309961c34e693d40fa6755e15e1844fe30e))
+
+### Documentation
+
+- Rewrite the docs site for simplified deployments ([#480](https://github.com/polyai/adk/pull/480),
+  [`c3c2f4b`](https://github.com/polyai/adk/commit/c3c2f4b4e9be5370a3e33a32b2ddc9fa26d3a0b5))
+
+
 ## v0.99.1 (2026-12-10)
 
 ### Bug Fixes

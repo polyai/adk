@@ -1,4 +1,4 @@
-"""Handling and managing an Agent Studio KB Topic
+"""Handling and managing a Dialog Studio KB Topic
 
 Copyright PolyAI Limited
 """
@@ -28,9 +28,9 @@ FLOW_FUNCTION_REGEX = re.compile(r"{{ft:([\w-]+)}}")
 
 TOPIC_REFERENCES = ["global_functions", "sms", "handoff", "attributes", "variables", "translations"]
 
-# Agent Studio reserves this prefix for guardrails, matched without regard to case.
+# Dialog Studio reserves this prefix for guardrails, matched without regard to case.
 GUARDRAIL_NAME_PREFIX = "Guardrail - "
-# Agent Studio uses this character to separate a topic's example queries.
+# Dialog Studio uses this character to separate a topic's example queries.
 EXAMPLE_QUERY_SEPARATOR = "|"
 
 
@@ -71,7 +71,7 @@ class TopicTags(SubResource):
 @register_resource("topics")
 @dataclass
 class Topic(YamlResource):
-    """Dataclass representing an Agent Studio KB Topic"""
+    """Dataclass representing a Dialog Studio KB Topic"""
 
     actions: str
     content: str
@@ -180,15 +180,30 @@ class Topic(YamlResource):
             file_path, resource_id=resource_id, resource_name=resource_name, **kwargs
         )
 
+        cls._check_name_matches_file(topic.name, file_path)
+        return topic
+
+    @classmethod
+    def read_local_name(cls, file_path: str) -> Optional[str]:
+        """Return the topic's name from its file, checked against the file name."""
         file_name = os.path.splitext(os.path.basename(file_path))[0]
-        expected_file_name = utils.clean_name(topic.name)
+        name = cls._read_yaml_dict(file_path).get("name") or file_name
+        if not isinstance(name, str):
+            return None
+        cls._check_name_matches_file(name, file_path)
+        return name
+
+    @staticmethod
+    def _check_name_matches_file(name: str, file_path: str) -> None:
+        """Raise ValueError if the file isn't named after the topic."""
+        file_name = os.path.splitext(os.path.basename(file_path))[0]
+        expected_file_name = utils.clean_name(name)
 
         if file_name != expected_file_name:
             raise ValueError(
-                f"Topic name '{topic.name}' in file {file_name}.yaml does not match "
+                f"Topic name '{name}' in file {file_name}.yaml does not match "
                 f"expected filename: {expected_file_name}.yaml"
             )
-        return topic
 
     @classmethod
     def to_pretty_dict(
@@ -231,7 +246,7 @@ class Topic(YamlResource):
     def _validate_tags(self) -> None:
         """Validate the topic's tags.
 
-        Length is not checked: Agent Studio's tag input limits it, but imported topics can
+        Length is not checked: Dialog Studio's tag input limits it, but imported topics can
         carry longer tags, and validation must pass on what a pull writes.
         """
         if any(not tag.strip() for tag in self.tags):

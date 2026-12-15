@@ -400,7 +400,7 @@ class SetupCommand(BaseCommand):
         choice = questionary.select(
             "Set up a project?",
             choices=[
-                questionary.Choice("Create a new Agent Studio project", value="create"),
+                questionary.Choice("Create a new Dialog Studio project", value="create"),
                 questionary.Choice("Connect an existing project", value="init"),
                 questionary.Choice("Skip for now", value="skip"),
             ],

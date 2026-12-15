@@ -65,7 +65,7 @@ poly template load restaurant-booking --force
 
 !!! warning "Loading a template overwrites local resources"
 
-    `poly template load` replaces your local project resources with the template contents. Push or back up any local work you want to keep before loading.
+    `poly template load` replaces your local project resources with the template contents, without asking when you pass `--force` or `--json`. Push or back up any local work you want to keep before loading.
 
 Template resources are written to disk without updating the tracked state, so the loaded change will appear as changes to your project and will need to be pushed up to affect the remote state.
 

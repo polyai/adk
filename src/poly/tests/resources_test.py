@@ -15,6 +15,7 @@ import threading
 import typing
 import unittest
 from typing import Optional
+from unittest.mock import patch
 
 import yaml
 from google.protobuf.json_format import MessageToDict
@@ -122,6 +123,7 @@ from poly.resources.phrase_filter import PhraseFilter
 from poly.resources.pronunciation import Pronunciation
 from poly.resources.resource import (
     MultiResourceYamlResource,
+    Resource,
     ResourceMapping,
     _parse_multi_resource_path,
     load_resources_from_projection,
@@ -390,6 +392,34 @@ def test_code(conv: Conversation, flow: Flow, test_param: int):
             "ADK decorators found in raw code. This might be because of a parameter mismatch.",
             str(cm.exception),
         )
+
+    def test_validate_reports_compile_errors_whether_or_not_it_parses_a_tree(self):
+        """Code calling .functions is compiled from its parsed tree, other code from its source."""
+        bodies = [
+            "    print('hel\n",
+            "    return 1\nnonlocal x\n",
+            "    pass\nreturn 1\n",
+        ]
+        for body in bodies:
+            for call in ("", "    conv.functions.other()\n"):
+                code = f"def test_code(conv: Conversation):\n{call}{body}"
+                with self.subTest(code=code):
+                    function = Function(
+                        resource_id="",
+                        name="test_code",
+                        description="Test description",
+                        code=code,
+                        parameters=[],
+                        latency_control=FunctionLatencyControl(),
+                        function_type=FunctionType.GLOBAL,
+                    )
+                    with self.assertRaises(SyntaxError) as expected:
+                        compile(code, "test_code", "exec")
+                    with self.assertRaises(ValueError) as cm:
+                        function.validate()
+                    self.assertEqual(
+                        str(cm.exception), f"Syntax error in function code: {expected.exception}"
+                    )
 
     def test_read_local_resource(self):
         test_file_pretty_content = """from _gen import *  # <AUTO GENERATED>
@@ -1219,6 +1249,64 @@ def test_code(conv: Conversation, test_param: int):
                     func.validate(resource_mappings=mappings, functions=functions)
                 self.assertIn("calls a function that does not exist", str(cm.exception))
 
+    @staticmethod
+    def _entity_mappings(*names: str) -> list[ResourceMapping]:
+        """Mappings for entities with the given names."""
+        return [
+            ResourceMapping(
+                resource_id=f"ENTITY-{i}",
+                resource_name=name,
+                resource_type=Entity,
+                file_path="config/entities.yaml",
+                resource_prefix="entity",
+                flow_name=None,
+            )
+            for i, name in enumerate(names)
+        ]
+
+    def test_validate_references_to_existing_entities_pass(self):
+        """Entities read by name pass when declared, as do dict methods and guarded reads."""
+        mappings = self._entity_mappings("order_id", "Phone Number")
+        for line in [
+            "x = conv.entities.order_id.value",
+            "x = conv.entities['Phone Number'].value",
+            "x = conv.entities.get('order_id')",
+            "x = conv.entities.items()",
+            "x = 'missing' in conv.entities",
+            "x = getattr(conv.entities, 'missing', None)",
+            "conv.entities.order_id.value = None",
+            "x = 'conv.entities.missing'  # conv.entities.missing",
+        ]:
+            with self.subTest(line=line):
+                func = self._calling(line, FunctionType.TRANSITION)
+                self.assertIsNone(func.validate(resource_mappings=mappings))
+
+    def test_validate_reference_to_a_missing_entity_raises(self):
+        """An entity read by attribute, key or get must exist, in every kind of function."""
+        mappings = self._entity_mappings("order_id")
+        for line, function_type, reference in [
+            ("x = conv.entities.ordr_id.value", FunctionType.GLOBAL, "conv.entities.ordr_id"),
+            ("x = conv.entities['Order ID']", FunctionType.TRANSITION, "conv.entities['Order ID']"),
+            (
+                "x = conv.entities.get('ordr_id')",
+                FunctionType.START,
+                "conv.entities.get('ordr_id')",
+            ),
+            ("conv.entities.ordr_id.value = None", FunctionType.END, "conv.entities.ordr_id"),
+        ]:
+            with self.subTest(line=line):
+                func = self._calling(line, function_type)
+                with self.assertRaises(ValueError) as cm:
+                    func.validate(resource_mappings=mappings)
+                self.assertIn(
+                    f"{reference} references an entity that does not exist", str(cm.exception)
+                )
+
+    def test_validate_entity_references_skipped_without_entities(self):
+        """With no entities known, entity reads are not checked."""
+        func = self._calling("x = conv.entities.order_id.value")
+        self.assertIsNone(func.validate(resource_mappings=self._callees()[0]))
+
     def test_validate_ascii_function_and_parameter_names_pass(self):
         """ASCII identifiers are accepted for the function and its parameters."""
         func = self._global_function(
@@ -1751,7 +1839,7 @@ def my_func(conv: Conversation, booking_ref: Optional[str]):
     def test_missing_description_reads_as_empty_string(self):
         """A function with no @func_description must read back as "", not None.
 
-        Agent Studio stores an absent description as "", so returning None made every
+        Dialog Studio stores an absent description as "", so returning None made every
         such function (start/end functions in practice) compare unequal to its
         projection-read counterpart. "" also stops _generate_raw_output emitting a
         literal @func_description(None) that cannot be parsed back.
@@ -2193,7 +2281,7 @@ class TopicTests(unittest.TestCase):
                 self._topic(name=name).validate(resource_mappings=[])
 
     def test_validate_rejects_guardrail_name_prefix_in_any_case(self):
-        """Agent Studio reserves the `Guardrail - ` prefix for guardrails."""
+        """Dialog Studio reserves the `Guardrail - ` prefix for guardrails."""
         for name in ("Guardrail - Refunds", "guardrail - refunds", "  GUARDRAIL - Refunds"):
             with self.subTest(name=name):
                 with self.assertRaises(ValueError) as cm:
@@ -5624,14 +5712,14 @@ class ChannelLLMSettingsTests(unittest.TestCase):
         self.assertEqual(ChatLLMSettings.from_projection(projection), {})
 
     def test_setting_a_model_on_a_channel_without_one_sends_the_update(self):
-        """A new llm section pushes as the update command, since Agent Studio has no create."""
+        """A new llm section pushes as the update command, since Dialog Studio has no create."""
         settings = self._settings(model_id="MODEL-1")
 
         self.assertEqual(settings.create_command_type, "channel_update_llm_settings")
         self.assertEqual(settings.build_create_proto(), settings.build_update_proto())
 
     def test_removing_a_channels_model_is_refused(self):
-        """Agent Studio can't unset a channel's model, so a removed llm section is an error."""
+        """Dialog Studio can't unset a channel's model, so a removed llm section is an error."""
         errors = VoiceLLMSettings.validate_creates_and_deletes(
             {}, {VoiceLLMSettings: {"voice_llm_settings": self._settings(model_id="MODEL-1")}}
         )
@@ -9892,7 +9980,7 @@ class AsrSettingsTests(unittest.TestCase):
         self._from_yaml(self.FULL_YAML).validate()
 
     def test_validate_rejects_out_of_range_values(self):
-        """Values outside Agent Studio's limits are rejected."""
+        """Values outside Dialog Studio's limits are rejected."""
         cases = {
             "speech_end_delay_ms": {"speech_end_delay_ms": 150},
             "max_per_call": {"barge_in": {"enabled": True, "max_per_call": -1}},
@@ -10026,7 +10114,7 @@ class VoiceFillerPhrasesTests(unittest.TestCase):
         self.assertIn("phrase", str(cm.exception))
 
     def test_validate_rejects_out_of_range_values(self):
-        """Values outside Agent Studio's limits are rejected."""
+        """Values outside Dialog Studio's limits are rejected."""
         cases = {
             "initial_interval_seconds": {"initial_interval_seconds": 0.2},
             "interval_seconds": {"interval_seconds": 0.5},
@@ -10110,7 +10198,7 @@ class VoiceBackgroundAmbienceTests(unittest.TestCase):
         self.assertIn("volume", str(cm.exception))
 
     def test_validate_rejects_loudness_out_of_range(self):
-        """Loudness outside Agent Studio's limits is rejected."""
+        """Loudness outside Dialog Studio's limits is rejected."""
         with self.assertRaises(ValueError) as cm:
             self._from_yaml({"preset": "office-ambiance", "loudness": -10}).validate()
         self.assertIn("loudness", str(cm.exception))
@@ -10137,7 +10225,7 @@ class VoiceBackgroundAmbienceTests(unittest.TestCase):
         self.assertEqual(proto.loudness, -40)
 
     def test_removing_the_section_cannot_be_pushed(self):
-        """Agent Studio can't clear ambience, so building its delete command raises."""
+        """Dialog Studio can't clear ambience, so building its delete command raises."""
         with self.assertRaises(NotImplementedError) as cm:
             self._from_yaml(self.YAML).build_delete_proto()
         self.assertIn("enabled: false", str(cm.exception))
@@ -10355,7 +10443,7 @@ class KeyphraseBoostingTests(unittest.TestCase):
         )
 
     def test_validate_collection_rejects_case_only_duplicates(self):
-        """Agent Studio matches case-insensitively, so these collide."""
+        """Dialog Studio matches case-insensitively, so these collide."""
         with self.assertRaises(ValueError) as cm:
             KeyphraseBoosting.validate_collection(
                 self._collection("Infusion Sets", "infusion sets")
@@ -10366,7 +10454,7 @@ class KeyphraseBoostingTests(unittest.TestCase):
         self.assertIn("'infusion sets'", message)
 
     def test_validate_collection_rejects_whitespace_only_duplicates(self):
-        """Agent Studio trims before comparing, so surrounding space is not a difference."""
+        """Dialog Studio trims before comparing, so surrounding space is not a difference."""
         with self.assertRaises(ValueError) as cm:
             KeyphraseBoosting.validate_collection(self._collection("Acme", " Acme "))
         self.assertIn("Duplicate keyphrases", str(cm.exception))
@@ -10409,7 +10497,7 @@ class KeyphraseBoostingTests(unittest.TestCase):
                 self.assertEqual(k.name, expected)
 
     def test_validate_collection_handles_resolved_scalars(self):
-        """A bare `true` and a quoted 'true' are the same phrase to Agent Studio."""
+        """A bare `true` and a quoted 'true' are the same phrase to Dialog Studio."""
         collection = {
             "kp-0": KeyphraseBoosting(resource_id="kp-0", name="x", keyphrase=True),
             "kp-1": KeyphraseBoosting(resource_id="kp-1", name="y", keyphrase="True"),
@@ -10696,7 +10784,7 @@ class TestApiIntegrationValidate(unittest.TestCase):
             self.assertIn(auth_type, str(ctx.exception))
 
     def test_environment_with_each_available_auth_type_is_valid(self):
-        """Every auth type Agent Studio can configure passes validation."""
+        """Every auth type Dialog Studio can configure passes validation."""
         for auth_type in AVAILABLE_AUTH_TYPES:
             with self.subTest(auth_type=auth_type):
                 integration = self._make_integration(
@@ -12607,11 +12695,11 @@ class TestCaseTests(unittest.TestCase):
         )
 
     def test_validate_accepts_float_value_type(self):
-        """`float` is the decimal value type Agent Studio stores."""
+        """`float` is the decimal value type Dialog Studio stores."""
         self._test_case_with_argument(expected_value="1.5", value_type="float").validate()
 
     def test_number_value_type_is_read_as_float(self):
-        """`number` in a file is sent to Agent Studio, and written back, as `float`."""
+        """`number` in a file is sent to Dialog Studio, and written back, as `float`."""
         test_case = self._test_case_with_argument(expected_value="1.5", value_type="number")
         test_case.validate()
 
@@ -14094,6 +14182,62 @@ class TestCaseApiMocksTests(unittest.TestCase):
         self.assertIn("api_mocks.crm.get_customer[0]", message)
         self.assertIn("respond.headers", message)
         self.assertIn("must be a mapping", message)
+
+
+class SaveToFileTests(unittest.TestCase):
+    """Tests for Resource.save_to_file."""
+
+    def setUp(self):
+        tmp_dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp_dir)
+        self.path = os.path.join(tmp_dir, "topics", "a.yaml")
+
+    def _set_old_mtime(self):
+        os.utime(self.path, ns=(1_000_000_000, 1_000_000_000))
+
+    def test_writes_a_new_file(self):
+        Resource.save_to_file("name: a\n", self.path)
+
+        with open(self.path, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "name: a\n")
+
+    def test_leaves_a_file_holding_the_same_content_untouched(self):
+        Resource.save_to_file("name: a\ncontent: é\n", self.path)
+        self._set_old_mtime()
+
+        Resource.save_to_file("name: a\ncontent: é\n", self.path)
+
+        self.assertEqual(os.stat(self.path).st_mtime_ns, 1_000_000_000)
+
+    def test_compares_with_the_line_endings_a_write_would_use(self):
+        os.makedirs(os.path.dirname(self.path))
+        with open(self.path, "wb") as f:
+            f.write("name: a\n".replace("\n", os.linesep).encode("utf-8"))
+        self._set_old_mtime()
+
+        Resource.save_to_file("name: a\n", self.path)
+
+        self.assertEqual(os.stat(self.path).st_mtime_ns, 1_000_000_000)
+
+    def test_rewrites_a_file_whose_content_differs(self):
+        Resource.save_to_file("name: a\n", self.path)
+        self._set_old_mtime()
+
+        Resource.save_to_file("name: b\n", self.path)
+
+        with open(self.path, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "name: b\n")
+        self.assertNotEqual(os.stat(self.path).st_mtime_ns, 1_000_000_000)
+
+    def test_rewrites_a_file_of_another_size_without_reading_it(self):
+        Resource.save_to_file("name: a\n", self.path)
+
+        with patch("builtins.open", wraps=open) as opened:
+            Resource.save_to_file("name: longer\n", self.path)
+
+        self.assertEqual([call.args[1] for call in opened.call_args_list], ["w"])
+        with open(self.path, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "name: longer\n")
 
 
 class ParseMultiResourcePathTests(unittest.TestCase):
@@ -16093,7 +16237,7 @@ example_queries:
         self.assertIn("'tags' should be a list of str", str(cm.exception))
 
     def test_valid_tags_pass_validation(self):
-        """Long tags pass: imported topics can have tags longer than the Agent Studio input allows."""
+        """Long tags pass: imported topics can have tags longer than the Dialog Studio input allows."""
         tags = ["billing", "can I send you the directions?"]
 
         self.assertIsNone(_topic(tags=tags).validate(resource_mappings=[]))
@@ -16118,7 +16262,7 @@ example_queries:
         self.assertIn("Duplicate tags: ['billing']", str(cm.exception))
 
     def test_duplicate_tags_fail_validation(self):
-        """Tags are case-sensitive in Agent Studio, so only exact repeats are duplicates."""
+        """Tags are case-sensitive in Dialog Studio, so only exact repeats are duplicates."""
         _topic(tags=["billing", "Billing"]).validate(resource_mappings=[])
 
         with self.assertRaises(ValueError) as cm:
@@ -17742,7 +17886,7 @@ class MCPServerTests(unittest.TestCase):
             self.assertEqual(MCPServer.discover_resources(tmpdir), [])
 
     def test_server_without_provider_id_is_keyed_like_agent_studio(self):
-        """A server with no providerId gets custom:<id>, the key Agent Studio shows.
+        """A server with no providerId gets custom:<id>, the key Dialog Studio shows.
 
         Without it the server would have no name, discovery would skip it, and
         the next push would delete it.
@@ -17991,7 +18135,7 @@ class OutboundCampaignTests(unittest.TestCase):
         self.assertEqual(call.data["defaultRoute"], "end-1")
 
     def test_campaigns_with_the_same_cleaned_name_are_renamed_from_the_second_oldest(self):
-        """Agent Studio allows duplicate names, so a clash must not stop the whole pull."""
+        """Dialog Studio allows duplicate names, so a clash must not stop the whole pull."""
         projection = campaigns_projection(
             _campaign_entity(createdAt="2026-02-01T00:00:00Z"),
             _campaign_entity(campaign_id="CMPGN-TWO", name="Reminders!", createdAt="2026-01-01"),
@@ -18293,7 +18437,7 @@ class OutboundCampaignTests(unittest.TestCase):
             campaign.validate(resource_mappings=[])
 
     def test_blank_text_settings_are_read_as_unset(self):
-        """Agent Studio returns a blank setting as null, so a blank must not count as a change."""
+        """Dialog Studio returns a blank setting as null, so a blank must not count as a change."""
         campaign = OutboundCampaign.from_yaml_dict(
             {"name": "Reminders", "settings": {"fromNumber": "", "country": "US"}}, "CMPGN-ONE"
         )

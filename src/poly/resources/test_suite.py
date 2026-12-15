@@ -1,4 +1,4 @@
-"""Handling and managing Agent Studio Tests
+"""Handling and managing Dialog Studio Tests
 
 Copyright PolyAI Limited
 """
@@ -55,7 +55,7 @@ CHANNEL_TO_INTERNAL = {v: k for k, v in INTERNAL_TO_CHANNEL.items()}
 
 ALLOWED_TYPES = ["string", "integer", "float", "boolean"]
 
-# Value types accepted in YAML under another name than the one Agent Studio stores.
+# Value types accepted in YAML under another name than the one Dialog Studio stores.
 VALUE_TYPE_ALIASES = {"number": "float"}
 
 ALLOWED_ASSERTION_TYPES = ["equals", "any"]
@@ -118,9 +118,9 @@ def format_simulated_at(value: Optional[datetime]) -> Optional[str]:
 
 
 def format_simulated_at_for_api(value: Optional[str]) -> str:
-    """Render a test clock value as Agent Studio stores it: UTC, with milliseconds.
+    """Render a test clock value as Dialog Studio stores it: UTC, with milliseconds.
 
-    Agent Studio reads the value back from its snapshots in this form
+    Dialog Studio reads the value back from its snapshots in this form
     (2026-01-15T09:30:00.000Z), so sending it the same way keeps a branch's
     state identical whether it is rebuilt from history or loaded from a
     snapshot. An empty string is the explicit "clear" signal.
@@ -870,7 +870,7 @@ class TestCaseApiOperationMock(SubResource):
 @register_resource("test_cases")
 @dataclass
 class TestCase(YamlResource):
-    """Dataclass representing an Agent Studio Test"""
+    """Dataclass representing a Dialog Studio Test"""
 
     __test__ = False
 
@@ -1308,7 +1308,7 @@ class TestCase(YamlResource):
                         "Invalid assertion type for function call assertion argument: "
                         f"{argument.assertion_type}"
                     )
-                # An unset expected value is allowed; Agent Studio only rejects a blank one.
+                # An unset expected value is allowed; Dialog Studio only rejects a blank one.
                 if argument.expected_value is None:
                     continue
                 if utils.is_blank(argument.expected_value):

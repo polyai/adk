@@ -46,9 +46,6 @@ Each type has its own variable, so the two keys live side by side: creating, reu
 
 Exit codes: `0` on success, `1` on a sign-in, account, or API failure, `2` when the platform doesn't accept the `POLY_API_KEY` in your profile for the account and `--force` was not passed.
 
-!!! info "Which region should I pick?"
-    `--region` is required. `studio` is the self-serve cluster individual developers sign up on via GitHub. Pick a production region (`us`, `uk`, `eu`) only if you already have an enterprise account provisioned there; those regions require signing in through the standard email/SSO login page rather than GitHub, since the GitHub-only client only exists for `studio`.
-
 ### Windows
 
 Install [uv](https://docs.astral.sh/uv/) with `winget install astral-sh.uv`. If `poly` is not found after installing, run `uv tool update-shell` and open a new terminal. `POLY_API_KEY` is written to your user environment (`HKCU\Environment`) rather than a shell profile file — it is visible in new terminals and under System Properties → Environment Variables → User variables.

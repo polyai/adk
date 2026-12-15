@@ -1,4 +1,4 @@
-"""Agent Development Kit (ADK) CLI for managing Agent Studio projects.
+"""Agent Development Kit (ADK) CLI for managing Dialog Studio projects.
 
 Copyright PolyAI Limited
 """
@@ -57,7 +57,7 @@ COMMAND_REGISTRY = [
         "project",
         "InitCommand",
         GETTING_STARTED_GROUP,
-        "Initialize a new Agent Studio project.",
+        "Initialize a new Dialog Studio project.",
     ),
     CommandEntry(
         "setup",
@@ -71,7 +71,7 @@ COMMAND_REGISTRY = [
         "auth",
         "LoginCommand",
         GETTING_STARTED_GROUP,
-        "Log in to an existing Agent Studio account",
+        "Log in to an existing Dialog Studio account",
     ),
     CommandEntry(
         "apikey",
@@ -85,14 +85,14 @@ COMMAND_REGISTRY = [
         "project",
         "StudioCommand",
         GETTING_STARTED_GROUP,
-        "Open the current project in Agent Studio (web).",
+        "Open the current project in Dialog Studio (web).",
     ),
     CommandEntry(
         "project",
         "project",
         "ProjectCommand",
         GETTING_STARTED_GROUP,
-        "Manage Agent Studio projects.",
+        "Manage Dialog Studio projects.",
     ),
     CommandEntry(
         "template",
@@ -106,21 +106,21 @@ COMMAND_REGISTRY = [
         "sync",
         "FetchCommand",
         OTHER_GROUP,
-        "Fetch the latest project state from Agent Studio without modifying local files.",
+        "Fetch the latest project state from Dialog Studio without modifying local files.",
     ),
     CommandEntry(
         "pull",
         "sync",
         "PullCommand",
         PROJECT_SYNC_GROUP,
-        "Pull the latest project configuration from Agent Studio.",
+        "Pull the latest project configuration from Dialog Studio.",
     ),
     CommandEntry(
         "push",
         "sync",
         "PushCommand",
         PROJECT_SYNC_GROUP,
-        "Push the project configuration to Agent Studio.",
+        "Push the project configuration to Dialog Studio.",
     ),
     CommandEntry(
         "status",
@@ -162,14 +162,14 @@ COMMAND_REGISTRY = [
         "review",
         "ReviewCommand",
         PROJECT_SYNC_GROUP,
-        "Create a GitHub Gist of Agent Studio project changes to share changes.",
+        "Create a GitHub Gist of Dialog Studio project changes to share changes.",
     ),
     CommandEntry(
         "branch",
         "branch",
         "BranchCommand",
         PROJECT_SYNC_GROUP,
-        "Manage branches in the Agent Studio project.",
+        "Manage branches in the Dialog Studio project.",
     ),
     CommandEntry(
         "deployments",
@@ -183,7 +183,7 @@ COMMAND_REGISTRY = [
         "metrics",
         "MetricsCommand",
         BUILDER_API_GROUP,
-        "Manage custom metrics in the Agent Studio project.",
+        "Manage custom metrics in the Dialog Studio project.",
     ),
     CommandEntry(
         "conversations",
@@ -232,7 +232,7 @@ COMMAND_REGISTRY = [
         "library",
         "LibraryCommand",
         BUILDER_API_GROUP,
-        "Browse the models available in Agent Studio.",
+        "Browse the models available in Dialog Studio.",
     ),
     CommandEntry(
         "test",
@@ -372,7 +372,7 @@ def _run(command: type[BaseCommand], args) -> None:
 
 
 class AgentStudioCLI:
-    """Agent Development Kit (ADK) CLI for managing Agent Studio projects."""
+    """Agent Development Kit (ADK) CLI for managing Dialog Studio projects."""
 
     commands: list[type[BaseCommand]] = []
 

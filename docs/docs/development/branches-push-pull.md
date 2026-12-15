@@ -9,7 +9,7 @@ Several people can work on the same Dialog Studio project at once, from their ow
 
 ## Branches
 
-**You cannot work on `main`.** Every change is made on a branch and merged in. `main` is the state everything branches off from and merges back into, not somewhere you edit.
+**Make every change on a branch.** `main` is the state everything branches off from and merges back into, not somewhere you edit. You can't push to `main`: if you run `poly push` while on it, the push creates a branch with a generated name, such as `ADK-12345-ab12`, switches you to it and pushes there. To choose the name, create the branch yourself first with `poly branch create <branch_name>`.
 
 ```bash
 poly branch create <branch_name>   # create and switch to a new branch
@@ -18,11 +18,11 @@ poly branch current                # which branch am I on?
 poly branch list                   # all branches
 ```
 
-Branches are created from `main`, and the new branch is created on the platform from `main`'s current state — so you always branch off the latest without needing to pull first.
+A new branch starts from the branch you are on, or from the branch you name with `--from`. The source must be `main` or a branch made directly from `main`. The branch is created on the platform from the source's current state, so you don't need to pull first.
 
-`poly branch create` leaves your local files alone, so any uncommitted work you had carries over to the new branch. If you started editing on `main` before realizing you needed a branch, creating one is enough — nothing is lost.
+`poly branch create` leaves your local files alone, so any unpushed work you had carries over to the new branch. If you started editing on `main` before realizing you needed a branch, creating one is enough — nothing is lost.
 
-`poly branch switch` behaves differently: it refuses to move while you have uncommitted changes, then replaces your local files with the target branch's state. So creating carries your work forward, and switching requires a clean tree.
+`poly branch switch` behaves differently: it refuses to move while you have unpushed changes, then replaces your local files with the target branch's state. So creating carries your work forward, and switching requires a clean tree.
 
 To switch while keeping your files, use `poly branch switch <branch_name> --keep-files`; your next `poly push` sends them to that branch. This is useful when the project lives in a git repo and each git branch maps to a Dialog Studio branch of the same name: after `git switch`, run
 
@@ -34,11 +34,7 @@ to track the matching branch, creating it from `main` if it doesn't exist yet.
 
 The ADK reflects the no-`main` rule throughout — `poly branch diff`, `merge`, `sync`, `tag`, and `untag` all refuse to run while you are on `main`. If a command tells you it does not support `main`, the fix is to switch to a branch.
 
-Branches exist on the platform, not just locally — `poly branch create` creates the branch in Dialog Studio, so a teammate can switch to it, and you can inspect it in the web UI. This also means the branch you are on determines what `poly push` writes to and what `poly chat` talks to.
-
-!!! warning "Local edits and Dialog Studio UI edits can collide"
-
-    The local workflow is not isolated from the web UI. If someone edits the same branch in Dialog Studio while you have local changes, both sets of edits are real and the next `poly pull` has to reconcile them. This is the situation the three-way merge below exists to handle.
+Branches exist on the platform, not just locally — `poly branch create` creates the branch in Dialog Studio, so a teammate can switch to it, and you can inspect it in the web UI. This also means the branch you are on determines what `poly push` writes to and what `poly chat` talks to. It also means your local work is not isolated from the web UI: if someone edits the same branch in Dialog Studio while you have local changes, the next `poly pull` merges both, as described [below](#how-poly-pull-merges).
 
 ## Diffs and reviews
 
@@ -59,7 +55,7 @@ poly review create           # local vs remote
 poly review create --before main --after my-feature
 ```
 
-`poly branch review` is scoped to the branch. `poly review create` is the general form — with no arguments it compares your local project against the remote version, and with `--before`/`--after` it compares any two branches or versions. Both require a GitHub environment token, and both let reviewers read the changes without access to your filesystem.
+`poly branch review` is scoped to the branch. `poly review create` is the general form — with no arguments it compares your local project against the remote version, and with `--before`/`--after` it compares any two branches or versions. Both need a GitHub personal access token with the `gist` scope in the `GITHUB_ACCESS_TOKEN` environment variable, and both let reviewers read the changes without access to your filesystem.
 
 ## How `poly pull` merges
 
@@ -68,7 +64,7 @@ poly review create --before main --after my-feature
 | Side | What it is |
 |---|---|
 | **Base** | The project state as of your last pull or push, tracked in `_gen/.agent_studio_config` |
-| **Local** | The file as it currently exists on disk, including your uncommitted edits |
+| **Local** | The file as it currently exists on disk, including your unpushed edits |
 | **Incoming** | The state now on the remote branch |
 
 Comparing against the base is what lets the ADK tell your edits apart from someone else's. A region changed on only one side is applied cleanly. A region changed on both sides, differently, is a conflict.
@@ -88,6 +84,10 @@ the incoming remote version
 ```
 
 `poly pull` lists every file it left conflicted. **Until you resolve them, other commands fail** — reading a resource file that still contains markers raises a merge-conflict error, so `poly status`, `poly diff`, `poly validate`, and `poly push` will all refuse to run. Edit each file to the version you want, delete the markers, then carry on.
+
+!!! warning "`poly push` can leave conflict markers too"
+
+    Unless you pass `--force`, `poly push` pulls and merges the remote branch before it pushes, and so do `poly chat --push` and `poly test run --push`. If the branch has changed in a way that conflicts with your local edits, the push stops, lists the conflicted files, and leaves markers in them. Resolve them as above and push again.
 
 Two escape hatches:
 
@@ -120,9 +120,11 @@ Once the branch is reviewed, merge it into its parent:
 poly branch merge '<commit message>'
 ```
 
-Merging uses the same conflict detection as `poly pull`, so `poly branch status` will tell you in advance whether the branch can merge cleanly. For conflict resolution options — `--interactive` and `--resolutions` — see [`poly branch merge`](../reference/cli/branch.md#conflicts). You can also merge from the Dialog Studio web UI by switching to the branch and clicking **Merge**.
+`poly branch status` shows whether the parent has moved on since you branched. If it has, run `poly branch sync` first: it brings in the parent's changes and shows any conflicts, which you resolve on the branch before anything goes live. For conflict resolution options — `--interactive` and `--resolutions` — see [`poly branch merge`](../reference/cli/branch.md#conflicts).
 
-Merging into `main` also deploys the result to the `sandbox` environment. See [deploying your changes](./working-locally.md#deploying-your-changes) for promoting from there to `pre-release` and `live`.
+You can also merge from Dialog Studio. Switch to the branch and click **Publish** ("Publish to live") for a branch made from `main`, or **Merge** for a branch made from another branch. The merge is the same as `poly branch merge`, but Dialog Studio makes you sync a branch that is behind `main` first, and while experiments are running it also syncs the change into each variant branch.
+
+Merging into `main` also deploys the result to `live`, so `poly branch merge` asks you to confirm first. See [environments and deployment](./environments-and-deployment.md).
 
 If the merge deploys straight to `live` while an experiment is running, [`poly branch merge`](../reference/cli/branch.md#poly-branch-merge) asks you to acknowledge it first.
 

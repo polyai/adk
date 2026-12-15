@@ -1,4 +1,4 @@
-"""Handling and managing Agent Studio Safety Filter settings.
+"""Handling and managing Dialog Studio Safety Filter settings.
 
 Copyright PolyAI Limited
 """

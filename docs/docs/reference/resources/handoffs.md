@@ -9,10 +9,6 @@ description: Configure SIP call transfers, handoff reasons and the default trans
 Handoffs configure SIP call transfers for voice agents. They define how and where a call should be transferred, or whether it should be ended.
 </p>
 
-!!! note "Enterprise feature"
-
-    Handoffs require an enterprise Dialog Studio account.
-
 Handoffs are used when an agent needs to escalate, transfer, or terminate a voice interaction in a controlled way.
 
 ## Location
@@ -39,10 +35,10 @@ Each handoff (destination) includes the following fields:
 |---|---|
 | `name` | Identifier for the handoff, up to 100 characters. Referenced in rules as `{{ho:handoff_name}}`. |
 | `description` | Explains what the handoff does, up to 300 characters. |
-| `is_default` | Whether this is the default handoff. |
+| `is_default` | Whether this is the default handoff. Exactly one handoff is the default. |
 | `sip_config` | Transfer method configuration. |
 | `sip_headers` | Optional custom SIP headers as key/value pairs. |
-| `transfer_test_calls` | Optional. Whether test calls transfer to this destination. Defaults to `true`; set `false` to stop test calls transferring here. A pull only writes it when it is `false`. |
+| `transfer_test_calls` | Optional. Whether test calls transfer to this destination. Defaults to `true`, so test calls from Dialog Studio and the ADK really transfer to the number. Set it to `false` to avoid ringing real lines while you test. A pull only writes it when it is `false`. |
 
 ## SIP config types
 
@@ -54,6 +50,8 @@ A handoff uses one of three SIP methods:
 | `refer` | Transfer an existing call | `phone_number` |
 | `bye` | End the call | No extra fields |
 
+To send callers to an ordinary phone number, use `refer` with the number in E.164 format: `+` and the country code, such as `+442071234567`. `invite` is for advanced SIP setups.
+
 ### Notes
 
 - `phone_number` should use **E.164 format**
@@ -61,7 +59,7 @@ A handoff uses one of three SIP methods:
 
 ## What a reason contains
 
-A reason tells the agent when to hand off, and what to do on each channel. When a project has reasons, the agent hands off by reason, and the reason's outcome for the conversation's channel decides what happens. A project without reasons keeps handing off to destinations as before.
+A reason tells the agent when to hand off, and what to do on each channel. When a project has reasons, the agent hands off by reason, and the reason's outcome for the conversation's channel decides what happens. A project without reasons hands off directly to destinations.
 
 | Field | Required | Description |
 |---|---|---|
@@ -85,7 +83,7 @@ Wording and messages may reference a state variable as `{{vrbl:variable_name}}`,
 
     Changing the key of an existing reason has no effect, and the next pull restores it. Renaming a reason replaces it with a new reason of the new name; keep its `key` line and the new reason takes the same key, so analytics carry on.
 
-As with other resources, the file is the whole list: a push deletes reasons that aren't in `reasons`, and a file without `reasons` has none.
+As with other resources, the file is the whole list: a push deletes reasons that aren't in `reasons`, and a file without `reasons` has none. Run `poly pull` before you edit `handoffs.yaml`, so the file holds every reason and destination the project already has.
 
 ## Default transfer message
 
@@ -124,7 +122,7 @@ Without a `transfer_message` section (or with an empty one) the project has no d
 handoffs:
   - name: escalation_handoff
     description: Transfer to a live agent for complex issues
-    is_default: false
+    is_default: true
     sip_config:
       method: refer
       phone_number: "+15551234567"
@@ -143,13 +141,13 @@ With reasons and a default transfer message:
 
 ~~~yaml
 handoffs:
-  - name: Front desk
+  - name: front_desk
     description: Reception
     is_default: true
     sip_config:
       method: refer
       phone_number: "+15551234567"
-  - name: Billing
+  - name: billing
     description: Billing team
     is_default: false
     sip_config:
@@ -162,7 +160,7 @@ reasons:
     key: BILLING_DISPUTE
     description: The caller disputes a charge on their bill.
     call:
-      transfer_to: Billing
+      transfer_to: billing
       wording: I'll put you through to our billing team, {{vrbl:caller_name}}.
     chat:
       message: Explain that billing disputes are handled by phone and give the billing number.
@@ -230,16 +228,12 @@ Use {{fn:transfer_call}} when the user needs to be transferred to a specialist.
 
 ## Best practices
 
-- use clear, descriptive handoff names
+- use clear, descriptive snake_case handoff names, such as `front_desk`, so `{{ho:front_desk}}` references resolve
 - use E.164 format for phone numbers
 - create one handoff definition per transfer purpose
 - keep `sip_headers` minimal
 - only add custom SIP headers when the receiving system actually requires them
 - write a reason's `description` as the situation the agent should recognise, not as an instruction to transfer
-
-!!! tip "One purpose per handoff"
-
-    Avoid reusing a single handoff for multiple destinations or business cases. Clear handoff names make rules and code easier to understand.
 
 ## Related pages
 

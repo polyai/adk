@@ -28,7 +28,7 @@ A flat or nested JSON object. Top-level keys are feature categories; values are 
 Available features and their types are defined in `src/poly/resources/experimental_config_schema.yaml`. The `poly validate` command checks the file against this schema. Invalid config in deployed agents will not be read by the runtime.
 
 ## When to use
-- Tuning ASR/TTS behavior beyond standard Agent Studio settings.
+- Tuning ASR/TTS behavior beyond standard Dialog Studio settings.
 - Enabling experimental platform features before they are generally available.
 - Adjusting conversation control parameters (silence handling, chunk sizes).
 
