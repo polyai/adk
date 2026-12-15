@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.101.0 (2026-12-15)
+
+### Features
+
+- **telemetry**: Report CLI sign-ins for the sign-up funnel
+  ([#469](https://github.com/polyai/adk/pull/469),
+  [`102d387`](https://github.com/polyai/adk/commit/102d387a6a7eb8f0324e4422103830a1875effcb))
+
+
 ## v0.100.2 (2026-12-14)
 
 ### Bug Fixes
