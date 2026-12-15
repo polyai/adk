@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import platform
+import re
 import subprocess
 import sys
 import uuid
@@ -18,6 +19,7 @@ import uuid
 from poly.constants import POLY_HOME_DIR
 from poly.handlers.posthog import TELEMETRY_OPT_OUT_ENV_VARS, region_to_posthog_cluster
 from poly.utils.install_method import detect_install_method
+from poly.utils.request_context import current_command
 
 logger = logging.getLogger(__name__)
 
@@ -138,6 +140,42 @@ def install_id() -> str:
     return _run_id
 
 
+# Where a sign-up came from (the copied prompt, a docs page). Analytics only, so
+# anything that does not look like a short tag is dropped rather than rejected.
+SIGNUP_REF_ENV_VAR = "POLY_SIGNUP_REF"
+_REF_PATTERN = re.compile(r"[A-Za-z0-9._:-]{1,64}")
+_signup_ref: str | None = None
+
+
+def set_signup_ref(ref: str | None) -> None:
+    """Keep the running command's ``--ref`` (or ``POLY_SIGNUP_REF``), if it is a valid tag."""
+    global _signup_ref
+    value = ref if ref is not None else os.environ.get(SIGNUP_REF_ENV_VAR)
+    _signup_ref = value if value and _REF_PATTERN.fullmatch(value) else None
+
+
+def report_signin(region: str, auth_response: dict | None) -> None:
+    """Queue one ``cli_signin`` for a CLI sign-in. Never raises.
+
+    ``source`` is the running command (``login``, ``setup`` or ``apikey``).
+    ``new_account`` is true only on studio: on enterprise regions ``is_first_login``
+    is also true for a user invited into an existing account. No email or name is
+    sent.
+    """
+    try:
+        user = (auth_response or {}).get("user") or {}
+        track(
+            region,
+            "cli_signin",
+            source=current_command(),
+            ref=_signup_ref,
+            auth_provider=user.get("auth_provider"),
+            new_account=region == "studio" and bool(user.get("is_first_login")),
+        )
+    except Exception as exc:
+        logger.debug("Could not report the sign-in", exc_info=exc)
+
+
 # CLI events wait here until the command ends, then go in one background send.
 _pending: list[dict] = []
 
@@ -145,8 +183,16 @@ _pending: list[dict] = []
 _popen = subprocess.Popen
 
 
-def track(region: str | None, event: str, **properties: object) -> bool:
+def track(
+    region: str | None, event: str, *, distinct_id: str | None = None, **properties: object
+) -> bool:
     """Queue a CLI event with the base properties, for ``send_in_background``.
+
+    Args:
+        region: The region whose PostHog project the event lands in.
+        event: The event name.
+        distinct_id: Who the event is sent under. Defaults to the install id.
+        **properties: Event properties; ``None`` values are left out.
 
     Returns:
         False if usage data is off or the event could not be built.
@@ -163,7 +209,7 @@ def track(region: str | None, event: str, **properties: object) -> bool:
             {
                 "region": region,
                 "event": event,
-                "distinct_id": install_id(),
+                "distinct_id": distinct_id or install_id(),
                 "properties": payload,
                 "groups": groups,
             }

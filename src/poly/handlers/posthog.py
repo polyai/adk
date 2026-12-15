@@ -15,7 +15,8 @@ POSTHOG_KEY_NON_PROD = "phc_kS54QZyZRqi9T77rWEUfJ49vVYY4ADKEPnRUrJ7RNnZ6"
 NON_PROD_REGIONS = frozenset({"dev", "staging"})
 
 FEATURE_FLAGS_REQUEST_TIMEOUT_SECONDS = 1
-# Events are sent inline (sync mode), so this bounds how long a command waits on one.
+# Events are sent inline (sync mode) by the detached usage-data sender, so this
+# bounds how long it waits on one.
 CAPTURE_REQUEST_TIMEOUT_SECONDS = 3
 # Either variable set to anything suppresses every analytics event. DO_NOT_TRACK is the
 # cross-tool convention (https://consoledonottrack.com); POLY_NO_TELEMETRY is ours.
@@ -70,36 +71,6 @@ def get_posthog_client(region: str) -> Posthog:
         )
         _clients[project_api_key] = client
     return client
-
-
-def capture_event(region: str | None, event: str, properties: dict, distinct_id: str) -> bool:
-    """Send an analytics event to PostHog. Fire-and-forget: never raises.
-
-    Args:
-        region: The region whose PostHog project the event should land in. ``None``
-            (region not chosen yet) lands in the production project.
-        event: The event name.
-        properties: Event properties.
-        distinct_id: The PostHog distinct id to attach the event to.
-
-    Returns:
-        True if the event was handed to the client, False if it was suppressed by
-        the opt-out or the client raised. Callers can use a False to stop sending
-        further events in a run rather than wait on every timeout.
-    """
-    from poly.handlers.usage_data import telemetry_disabled
-
-    if telemetry_disabled():
-        logger.debug("Telemetry opt-out set; not sending event=%s", event)
-        return False
-    try:
-        get_posthog_client(region or "").capture(
-            event=event, distinct_id=distinct_id, properties=properties
-        )
-    except Exception as exc:
-        logger.warning(f"PostHog event capture failed event={event}", exc_info=exc)
-        return False
-    return True
 
 
 def get_user_identity() -> str:

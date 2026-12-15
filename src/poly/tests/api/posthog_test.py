@@ -13,9 +13,7 @@ from unittest.mock import MagicMock, patch
 from poly.handlers import posthog as posthog_module
 from poly.handlers import telemetry_sender, usage_data
 from poly.handlers.posthog import (
-    TELEMETRY_OPT_OUT_ENV_VARS,
     PosthogHandler,
-    capture_event,
     get_posthog_client,
     get_user_identity,
 )
@@ -298,73 +296,6 @@ class GetUserIdentityTest(unittest.TestCase):
             self.assertEqual(get_user_identity(), "ada")
 
 
-class CaptureEventTest(unittest.TestCase):
-    """Tests for capture_event, the fire-and-forget analytics capture helper."""
-
-    def setUp(self):
-        self.client = MagicMock()
-        self.client_patcher = patch(
-            "poly.handlers.posthog.get_posthog_client", return_value=self.client
-        )
-        self.client_patcher.start()
-        # The developer running the suite may have opted out themselves.
-        env = {k: v for k, v in os.environ.items() if k not in TELEMETRY_OPT_OUT_ENV_VARS}
-        patch.dict(os.environ, env, clear=True).start()
-
-    def tearDown(self):
-        patch.stopall()
-
-    def test_sends_event_with_distinct_id_and_properties(self):
-        """A capture call is forwarded to the region's client with the given fields."""
-        from poly.handlers.posthog import capture_event
-
-        sent = capture_event("studio", "apikey_signup", {"source": "apikey"}, "acc-1")
-
-        self.assertTrue(sent)
-        self.client.capture.assert_called_once_with(
-            event="apikey_signup",
-            distinct_id="acc-1",
-            properties={"source": "apikey"},
-        )
-
-    def test_unknown_region_lands_in_the_production_project(self):
-        """Before a region is chosen, events go to the production PostHog project."""
-        from poly.handlers.posthog import capture_event
-
-        with patch("poly.handlers.posthog.get_posthog_client") as mock_get_client:
-            capture_event(None, "setup_started", {}, "anon:1")
-
-        mock_get_client.assert_called_once_with("")
-
-    def test_client_failure_is_swallowed_and_reported(self):
-        """A slow or unreachable PostHog must never fail the caller."""
-        from poly.handlers.posthog import capture_event
-
-        self.client.capture.side_effect = RuntimeError("connection reset")
-
-        sent = capture_event("studio", "apikey_signup", {"source": "apikey"}, "acc-1")
-
-        self.assertFalse(sent)
-
-    def test_opt_out_variables_suppress_the_event(self):
-        """POLY_NO_TELEMETRY or DO_NOT_TRACK set to anything sends nothing."""
-        from poly.handlers.posthog import capture_event
-
-        for name in TELEMETRY_OPT_OUT_ENV_VARS:
-            with self.subTest(variable=name), patch.dict(os.environ, {name: "1"}):
-                sent = capture_event("studio", "apikey_signup", {"source": "apikey"}, "acc-1")
-
-                self.assertFalse(sent)
-                self.client.capture.assert_not_called()
-
-    def test_opt_out_variable_set_to_empty_does_not_opt_out(self):
-        """An empty variable is treated as unset, matching the DO_NOT_TRACK convention."""
-        from poly.handlers.posthog import capture_event
-
-        with patch.dict(os.environ, {"DO_NOT_TRACK": ""}):
-            self.assertTrue(capture_event("studio", "e", {}, "acc-1"))
-
-
 class UsageDataTest(unittest.TestCase):
     """Tests for the usage-data settings, install id and background send."""
 
@@ -398,10 +329,6 @@ class UsageDataTest(unittest.TestCase):
             self.assertFalse(usage_data.first_run_notice_due())
         self.assertTrue(usage_data.first_run_notice_due())
         self.assertFalse(usage_data.first_run_notice_due())
-
-    def test_disabled_setting_also_stops_capture_event(self):
-        usage_data.set_telemetry_enabled(False)
-        self.assertFalse(capture_event("studio", "e", {}, "acc-1"))
 
     def test_sender_is_detached_and_never_waited_on(self):
         payload = json.dumps([{"event": "e", "distinct_id": "anon:x", "region": "studio"}])

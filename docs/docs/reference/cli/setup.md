@@ -33,6 +33,7 @@ The five steps, in order:
 | `--agent NAME` | Install skills only into this coding agent (repeatable), e.g. `claude-code`, `cursor`, `codex`. |
 | `--dev` | Install skills from the local `./skills` directory instead of the published ADK repo (for skill development). |
 | `--global`, `-g` | Install skills user-level (available in every project) instead of into the current project. |
+| `--ref TAG` | Tag for where you started, e.g. the page with the setup prompt. Only used in [usage data](./telemetry.md#usage-data). Also read from `POLY_SIGNUP_REF`. |
 
 ## Related pages
 

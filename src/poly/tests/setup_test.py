@@ -6,6 +6,7 @@ region/API-key-activation behaviour of ``poly.cli_commands.auth``.
 Copyright PolyAI Limited
 """
 
+import json
 import os
 import shutil
 import subprocess
@@ -28,6 +29,8 @@ from poly.cli_commands.skills import (
     node_gate_reason,
     update_skills,
 )
+from poly.handlers import usage_data
+from poly.utils.request_context import running_command
 
 
 def setUpModule():
@@ -612,6 +615,8 @@ class SetupAccountKeyStepTest(unittest.TestCase):
 class SetupTelemetryTest(unittest.TestCase):
     """Tests for the usage events of ``poly setup``: started, one per step, completed.
 
+    ``track`` adds the install id, groups and base properties; ``posthog_test`` covers those.
+
     Runs the full sequence inside an existing project and under an unrecognised
     shell, so each step skips unless a test makes it do something.
     """
@@ -622,7 +627,7 @@ class SetupTelemetryTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.base_path, True)
         patch.dict(os.environ, {"SHELL": "/bin/unrecognised-shell"}).start()
 
-        self.capture = patch("poly.cli_commands.setup.capture_event", return_value=True).start()
+        self.capture = patch("poly.cli_commands.setup.track", return_value=True).start()
         self.mock_signin = patch("poly.cli_commands.setup._signin", return_value="jwt").start()
         patch("poly.cli_commands.setup._authenticate_and_save_key").start()
         self.mock_credentials = patch(
@@ -644,7 +649,7 @@ class SetupTelemetryTest(unittest.TestCase):
     def _steps(self) -> dict[str, dict]:
         """Properties of each captured ``setup_step`` event, by step name."""
         return {
-            call.args[2]["step"]: call.args[2]
+            call.kwargs["step"]: call.kwargs
             for call in self.capture.call_args_list
             if call.args[1] == "setup_step"
         }
@@ -659,32 +664,19 @@ class SetupTelemetryTest(unittest.TestCase):
             ["setup_started", *["setup_step"] * 5, "setup_completed"],
         )
         self.assertEqual(list(self._steps()), ["auth", "apikey", "completion", "skills", "project"])
-        run_ids = {call.args[3] for call in calls}
+        run_ids = {call.kwargs["run_id"] for call in calls}
         self.assertEqual(len(run_ids), 1)
         self.assertTrue(run_ids.pop().startswith("setup:"))
         self.assertEqual({call.args[0] for call in calls}, {"us-1"})
-        self.assertEqual(calls[-1].args[2], {})
+        self.assertEqual(set(calls[-1].kwargs), {"run_id"})
 
-    def test_started_describes_the_caller_and_nothing_personal(self):
-        """The started event carries the OS, version, invoking agent, TTY and credential state."""
-        with patch.dict(os.environ, {"CLAUDECODE": "1"}):
-            self._run_setup(skip_skills=True)
+    def test_started_carries_the_credential_state(self):
+        """The started event says whether credentials existed; ``track`` adds the rest."""
+        self._run_setup(skip_skills=True)
 
-        started = self.capture.call_args_list[0].args[2]
-        self.assertEqual(
-            set(started), {"os", "adk_version", "invoking_agent", "interactive", "had_credentials"}
-        )
-        self.assertEqual(started["invoking_agent"], "claude-code")
+        started = self.capture.call_args_list[0].kwargs
+        self.assertEqual(set(started), {"run_id", "had_credentials"})
         self.assertIs(started["had_credentials"], True)
-
-    def test_no_invoking_agent_is_reported_as_none(self):
-        """Outside a coding agent the invoking agent reads 'none'."""
-        with patch.dict(os.environ, clear=False) as env:
-            for marker in ("CLAUDECODE", "CURSOR_AGENT", "CODEX_SANDBOX"):
-                env.pop(marker, None)
-            self._run_setup(skip_skills=True)
-
-        self.assertEqual(self.capture.call_args_list[0].args[2]["invoking_agent"], "none")
 
     def test_nothing_else_is_sent_when_the_first_event_is_not(self):
         """An opt-out or a failed first send silences the rest of the run."""
@@ -981,6 +973,52 @@ class AuthenticateAndSaveKeyTest(unittest.TestCase):
 
         self.mock_save.assert_called_once_with("new-pat", region="us-1")
         self.assertIn("not active yet", mock_warning.call_args[0][0])
+
+
+class LoginSignupEventTest(unittest.TestCase):
+    """Tests for the cli_signin sent by poly login and the poly setup sign-in."""
+
+    def setUp(self):
+        self.api = patch("poly.cli_commands.auth.AgentStudioInterface").start().return_value
+        self.api.get_pats.return_value = []
+        self.api.create_pat.return_value = "pat-new-0001"
+        self.api.get_accounts.return_value = {"acc-1": "Account"}
+        self.api.authorise.return_value = {
+            "user": {"email": "ada@example.com", "is_first_login": True}
+        }
+        self.saved_key = patch(
+            "poly.cli_commands.auth.load_api_key_from_credential_file", return_value=None
+        ).start()
+        patch("poly.cli_commands.auth.save_api_key_credential_file").start()
+        # The module turns usage data off for every other test.
+        patch.dict(os.environ, {"CI": "", "POLY_NO_TELEMETRY": "", "DO_NOT_TRACK": ""}).start()
+        patch("time.sleep").start()
+        self.addCleanup(patch.stopall)
+
+    def _signins(self, command: str) -> list[dict]:
+        with running_command(command):
+            _authenticate_and_save_key("jwt", region="studio")
+        return [e for e in usage_data._pending if e["event"] == "cli_signin"]
+
+    def test_new_studio_account_from_login(self):
+        """'poly login' creating a studio account is an anonymous new-account sign-in."""
+        [event] = self._signins("login")
+
+        self.assertTrue(event["distinct_id"].startswith("anon:"))
+        self.assertNotIn("company", event["groups"])
+        self.assertIs(event["properties"]["new_account"], True)
+        self.assertEqual(event["properties"]["source"], "login")
+        self.assertNotIn("ada@example.com", json.dumps(event))
+
+    def test_reused_saved_key_still_reports_the_sign_in(self):
+        """Keeping the saved key still sends the sign-in, from whichever command ran."""
+        self.saved_key.return_value = "pat-saved-abcd"
+        self.api.get_pats.return_value = [{"key_prefix": "pat-", "key_suffix": "abcd"}]
+
+        [event] = self._signins("setup")
+
+        self.api.create_pat.assert_not_called()
+        self.assertEqual(event["properties"]["source"], "setup")
 
 
 class LoginCommandRegionTest(unittest.TestCase):

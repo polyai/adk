@@ -347,6 +347,7 @@ def _run(command: type[BaseCommand], args) -> None:
 
     from poly.handlers import usage_data
 
+    usage_data.set_signup_ref(getattr(args, "ref", None))
     if args.command != "telemetry" and usage_data.first_run_notice_due():
         from poly.output.console import err_console
 
