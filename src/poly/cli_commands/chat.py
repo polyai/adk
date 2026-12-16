@@ -14,7 +14,7 @@ from argparse import (
     _SubParsersAction,
 )
 from contextlib import contextmanager, nullcontext
-from typing import Iterable, Iterator, Optional
+from typing import Iterable, Iterator, Optional, Sequence
 
 from poly.cli_commands.base import PROJECT_SYNC_GROUP, BaseCommand, Parents
 from poly.cli_commands.shared import EnvChoices, env_type, load_project
@@ -204,6 +204,12 @@ class ChatCommand(BaseCommand):
     @classmethod
     def run(cls, args: Namespace) -> None:
         """Dispatch to the chat handler, reading input file/stdin if needed."""
+        if args.json and args.jsonl:
+            from poly.output.console import error
+
+            # --json comes from the shared parent parser, so argparse can't make them exclusive.
+            error("--json and --jsonl can't be used together: pick one")
+            sys.exit(2)
         show_all = args.metadata
         with cls._read_messages(args) as input_messages:
             cls.chat(
@@ -298,6 +304,8 @@ class ChatCommand(BaseCommand):
 
         json_output = {}
         print_json = jsonl_print if stream_json else json_print
+        # Lines read from a file or stdin as they arrive (--jsonl), rather than a list in memory.
+        streaming_input = input_messages is not None and not isinstance(input_messages, Sequence)
         # One iterator across /restart sessions, so each session continues where the last stopped.
         if input_messages is not None:
             input_messages = iter(input_messages)
@@ -408,14 +416,14 @@ class ChatCommand(BaseCommand):
 
                 if response.get("conversation_ended"):
                     if stream_json:
-                        jsonl_print(
+                        cls._print_jsonl_turn(
+                            conversation_id,
                             {
-                                "conversation_id": conversation_id,
                                 "input": None,
                                 **cls._process_json_chat_reply(
                                     response, show_functions, show_flow, show_state
                                 ),
-                            }
+                            },
                         )
                     elif not output_json:
                         plain("[muted]Conversation ended by agent.[/muted]")
@@ -448,6 +456,7 @@ class ChatCommand(BaseCommand):
                 initial_response=response,
                 stream_json=stream_json,
                 keep_open=keep_open,
+                streaming_input=streaming_input,
             )
 
             if output_json:
@@ -480,6 +489,7 @@ class ChatCommand(BaseCommand):
         initial_response: Optional[dict] = None,
         stream_json: bool = False,
         keep_open: bool = False,
+        streaming_input: bool = False,
     ) -> tuple[bool, dict]:
         """Run the interactive message loop.
 
@@ -513,19 +523,16 @@ class ChatCommand(BaseCommand):
         )
         if stream_json:
             for turn in turns:
-                jsonl_print({"conversation_id": conversation_id, **turn})
+                cls._print_jsonl_turn(conversation_id, turn)
         messages: Optional[Iterator[str]] = (
             iter(input_messages) if input_messages is not None else None
         )
         end_call = False
+        interrupted = False
         try:
             while True:
                 if messages is not None:
-                    try:
-                        user_input = next(messages, None)
-                    except KeyboardInterrupt:
-                        # Ctrl+C while --jsonl waits on stdin: end cleanly, like the prompt does.
-                        break
+                    user_input = next(messages, None)
                     if user_input is None:
                         break
                     user_input = user_input.strip()
@@ -557,7 +564,7 @@ class ChatCommand(BaseCommand):
                     if output_json:
                         turns.append({"input": user_input, "error": str(e)})
                         if stream_json:
-                            jsonl_print({"conversation_id": conversation_id, **turns[-1]})
+                            cls._print_jsonl_turn(conversation_id, turns[-1])
                     else:
                         error(f"Failed to send message: {e}")
                     continue
@@ -571,7 +578,7 @@ class ChatCommand(BaseCommand):
                     )
                     turns.append({"input": user_input, **processed_reply})
                     if stream_json:
-                        jsonl_print({"conversation_id": conversation_id, **turns[-1]})
+                        cls._print_jsonl_turn(conversation_id, turns[-1])
                 else:
                     print_turn_metadata(reply, show_functions, show_flow, show_state)
                     agent_text = reply.get("response") or json.dumps(reply, indent=2)
@@ -582,19 +589,24 @@ class ChatCommand(BaseCommand):
                     if not output_json:
                         plain("[muted]Conversation ended by agent.[/muted]")
                     break
+        except KeyboardInterrupt:
+            # Ctrl+C while waiting on scripted input or a reply: stop cleanly, like the prompt.
+            interrupted = True
+            if not output_json:
+                plain("")
         finally:
             # The session ends when the loop stops (in --jsonl too, at end of input), except
             # with --json, which leaves it open; --keep-open leaves it open unless /exit or
             # /restart ended it.
-            stops = not conversation_ended and (not output_json or stream_json)
-            if keep_open and not end_call and stops:
+            should_end = not conversation_ended and (not output_json or stream_json)
+            if keep_open and not end_call and should_end:
                 if not output_json:
                     info(
                         f"Chat session left open (conversation: {conversation_id}). "
                         f"Resume it with --keep-open --conv-id {conversation_id}"
                     )
                     plain(f"[info]Call Link:[/info] [link={url}]{url}[/link]")
-            elif end_call or stops:
+            elif end_call or should_end:
                 try:
                     project.end_chat(conversation_id, environment)
                     if not output_json:
@@ -604,15 +616,20 @@ class ChatCommand(BaseCommand):
                     if not output_json:
                         warning("Failed to end chat session on server.")
 
-        # Skip ahead to a queued /restart, if any. A stream stops instead: reading on would block
-        # until stdin closes, so a program driving --jsonl sends /restart itself to go on.
-        if messages is not None and not restart and not stream_json:
+        # Skip ahead to a queued /restart, if any. Streamed input stops instead: reading on would
+        # block until stdin closes, so a program driving --jsonl sends /restart itself to go on.
+        if messages is not None and not restart and not interrupted and not streaming_input:
             for msg in messages:
                 if msg.strip().lower() == "/restart":
                     restart = True
                     break
 
         return restart, {"conversation_id": conversation_id, "url": url, "turns": turns}
+
+    @staticmethod
+    def _print_jsonl_turn(conversation_id: str, turn: dict) -> None:
+        """Print one --jsonl line: a turn with the conversation it belongs to."""
+        jsonl_print({"conversation_id": conversation_id, **turn})
 
     @staticmethod
     def _carry_language(

@@ -124,7 +124,7 @@ SIP behaviour. SIP headers cannot be changed when resuming an existing conversat
 | `--push` | Push the project before starting the chat session. |
 | `-m`, `--message MSG` | Send a message non-interactively (repeatable). |
 | `--input-file FILE` | Read messages line-by-line from a file (`-` for stdin). |
-| `--jsonl` | Print one JSON object per line as each turn completes, reading messages from `--input-file` or stdin as they arrive. |
+| `--jsonl` | Print one JSON object per line as each turn completes, reading messages from `--input-file` or stdin as they arrive. `-m` messages are used instead of stdin when given. Can't be combined with `--json`. |
 | `--conversation-id`, `--conv-id` | Resume an existing conversation by ID. |
 | `--keep-open` | Leave the conversation open when the session stops, so it can be resumed with `--conv-id`. `/exit` and `/restart` still end it. |
 | `--environment`, `-e` | Target environment. Choices: `branch`, `staging`, `live`. Defaults to `branch`. `branch` chats against the last **pushed** state of your current branch (not local unpushed changes). On `main`, it chats with the version in `main` using the draft configuration, the `sandbox` configuration that branches use; use `-e live` to chat with the live configuration. Use `--push` to push local changes before chatting. |

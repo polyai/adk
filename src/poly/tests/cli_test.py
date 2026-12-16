@@ -1940,6 +1940,7 @@ class ChatLoopTest(unittest.TestCase):
                 input_messages=messages(),
                 output_json=True,
                 stream_json=True,
+                streaming_input=True,
             )
 
         self.assertFalse(restart)
@@ -1994,6 +1995,39 @@ class ChatLoopTest(unittest.TestCase):
             )
 
         self.proj.end_chat.assert_called_once_with("conv-123", "sandbox")
+
+    def test_ctrl_c_while_waiting_on_a_reply_ends_the_conversation_cleanly(self):
+        """Ctrl+C during send_message stops the loop and ends the chat, without a traceback."""
+        self.proj.send_message.side_effect = KeyboardInterrupt
+
+        with patch("sys.stdout", new_callable=StringIO):
+            restart, _ = ChatCommand._run_chat_loop(
+                self.proj,
+                "conv-123",
+                "sandbox",
+                input_messages=["Hello", "/restart"],
+                output_json=True,
+                stream_json=True,
+            )
+
+        self.assertFalse(restart)
+        self.proj.end_chat.assert_called_once_with("conv-123", "sandbox")
+
+    def test_stream_json_skips_ahead_to_a_queued_restart_in_m_messages(self):
+        """--jsonl with -m messages restarts like --json when the agent ends the conversation."""
+        self.proj.send_message.return_value = {"response": "Goodbye!", "conversation_ended": True}
+
+        with patch("sys.stdout", new_callable=StringIO):
+            restart, _ = ChatCommand._run_chat_loop(
+                self.proj,
+                "conv-123",
+                "sandbox",
+                input_messages=["Bye", "/restart", "Hello again"],
+                output_json=True,
+                stream_json=True,
+            )
+
+        self.assertTrue(restart)
 
     def test_exit_command_breaks_loop_without_sending(self):
         """/exit in scripted messages stops the loop; subsequent messages are not sent."""
@@ -2162,6 +2196,14 @@ class ChatArgumentsTest(unittest.TestCase):
         self.assertTrue(mock_chat.call_args.kwargs["keep_open"])
 
     @patch("poly.cli_commands.chat.ChatCommand.chat")
+    def test_json_and_jsonl_together_are_refused(self, mock_chat):
+        with self.assertRaises(SystemExit) as raised:
+            AgentStudioCLI().main(["chat", "--json", "--jsonl", "-m", "Hello"])
+
+        self.assertEqual(raised.exception.code, 2)
+        mock_chat.assert_not_called()
+
+    @patch("poly.cli_commands.chat.ChatCommand.chat")
     def test_input_file_dash_reads_stdin(self, mock_chat):
         with patch("sys.stdin", StringIO("Hello\nWhat time do you open?\n")):
             AgentStudioCLI().main(["chat", "--input-file", "-"])
@@ -2308,6 +2350,13 @@ class ChatCommandTest(unittest.TestCase):
         )
 
         self.assertEqual(self.proj.send_message.call_count, 2)
+
+    def test_only_input_read_as_it_arrives_counts_as_streamed(self):
+        """A list (-m, a whole file) can be read ahead for a /restart; a stream can't."""
+        for messages, streamed in ((["Hi"], False), (iter(["Hi"]), True)):
+            with patch.object(ChatCommand, "_run_chat_loop", return_value=(False, {})) as loop:
+                ChatCommand.chat(TEST_DIR, environment="sandbox", input_messages=messages)
+            self.assertIs(loop.call_args.kwargs["streaming_input"], streamed)
 
     def test_push_before_chat_calls_push_project(self):
         """push_before_chat=True calls push_project before creating the chat session."""
