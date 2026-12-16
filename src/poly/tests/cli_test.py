@@ -1861,6 +1861,59 @@ class ChatLoopTest(unittest.TestCase):
 
         self.assertFalse(restart)
 
+    def test_stream_json_prints_one_line_per_turn(self):
+        """--jsonl prints the greeting and each turn as its own line of JSON, as it completes."""
+        with patch("sys.stdout", new_callable=StringIO) as stdout:
+            ChatCommand._run_chat_loop(
+                self.proj,
+                "conv-123",
+                "sandbox",
+                input_messages=["Hello", "Goodbye"],
+                output_json=True,
+                stream_json=True,
+                initial_response={"response": "Hi there", "conversation_ended": False},
+            )
+
+        lines = [json.loads(line) for line in stdout.getvalue().splitlines()]
+        self.assertEqual([line["input"] for line in lines], [None, "Hello", "Goodbye"])
+        self.assertEqual(lines[0]["response"], "Hi there")
+        self.assertTrue(all(line["conversation_id"] == "conv-123" for line in lines))
+
+    def test_stream_json_reads_each_message_after_the_previous_reply(self):
+        """--jsonl reads the next message only once the previous turn has been sent."""
+        sent_before_read = []
+
+        def messages():
+            for text in ["Hello", "Goodbye"]:
+                sent_before_read.append(self.proj.send_message.call_count)
+                yield text
+
+        with patch("sys.stdout", new_callable=StringIO):
+            ChatCommand._run_chat_loop(
+                self.proj,
+                "conv-123",
+                "sandbox",
+                input_messages=messages(),
+                output_json=True,
+                stream_json=True,
+            )
+
+        self.assertEqual(sent_before_read, [0, 1])
+
+    def test_stream_json_ends_the_conversation_at_end_of_input(self):
+        """A --jsonl session ends the conversation when input runs out, like text mode."""
+        with patch("sys.stdout", new_callable=StringIO):
+            ChatCommand._run_chat_loop(
+                self.proj,
+                "conv-123",
+                "sandbox",
+                input_messages=["Hello"],
+                output_json=True,
+                stream_json=True,
+            )
+
+        self.proj.end_chat.assert_called_once_with("conv-123", "sandbox")
+
     def test_exit_command_breaks_loop_without_sending(self):
         """/exit in scripted messages stops the loop; subsequent messages are not sent."""
         ChatCommand._run_chat_loop(
@@ -2000,6 +2053,26 @@ class ChatArgumentsTest(unittest.TestCase):
             mock_chat.call_args.kwargs["input_messages"],
             ["Hello", "I'd like to book a table", "/exit"],
         )
+
+    @patch("poly.cli_commands.chat.ChatCommand.chat")
+    def test_jsonl_reads_stdin_a_line_at_a_time(self, mock_chat):
+        received = []
+        mock_chat.side_effect = lambda *a, **kw: received.extend(kw["input_messages"])
+        with patch("sys.stdin", StringIO("Hello\nWhat time do you open?\n")):
+            AgentStudioCLI().main(["chat", "--jsonl"])
+
+        kwargs = mock_chat.call_args.kwargs
+        self.assertNotIsInstance(kwargs["input_messages"], list)
+        self.assertEqual(received, ["Hello", "What time do you open?"])
+        self.assertTrue(kwargs["output_json"] and kwargs["stream_json"])
+
+    def test_jsonl_missing_input_file_prints_one_json_line(self):
+        with patch("sys.stdout", new_callable=StringIO) as stdout:
+            with self.assertRaises(SystemExit):
+                AgentStudioCLI().main(["chat", "--jsonl", "--input-file", "/no/such/file.txt"])
+
+        (line,) = stdout.getvalue().splitlines()
+        self.assertFalse(json.loads(line)["success"])
 
     @patch("poly.cli_commands.chat.ChatCommand.chat")
     def test_input_file_dash_reads_stdin(self, mock_chat):

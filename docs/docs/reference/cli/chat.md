@@ -41,6 +41,19 @@ Each line of the file is sent as a separate message. Use `-` to read from stdin.
 
 If the file path does not exist, `poly chat` exits with an error.
 
+**Turn by turn from another program** — use `--jsonl`:
+
+~~~bash
+poly chat --jsonl
+poly chat --jsonl --input-file ./script.txt
+~~~
+
+`--jsonl` reads messages from stdin (or `--input-file`) one line at a time as they arrive, and prints each turn as one line of JSON as soon as it completes, starting with the greeting. A program can read each reply before choosing the next message, all in one session. The conversation ends at the end of input, on `/exit`, or when the agent ends it. Each line has the same fields as a `--json` turn, plus `conversation_id`:
+
+~~~json
+{"conversation_id": "<id>", "input": "Hello", "response": "Hi, how can I help?", "conversation_ended": false}
+~~~
+
 #### Resuming an existing conversation
 
 Use `--conversation-id` (or `--conv-id`) to resume an existing conversation by its ID instead of creating a new session:
@@ -100,6 +113,7 @@ SIP behaviour. SIP headers cannot be changed when resuming an existing conversat
 | `--push` | Push the project before starting the chat session. |
 | `-m`, `--message MSG` | Send a message non-interactively (repeatable). |
 | `--input-file FILE` | Read messages line-by-line from a file (`-` for stdin). |
+| `--jsonl` | Print one JSON object per line as each turn completes, reading messages from `--input-file` or stdin as they arrive. |
 | `--conversation-id`, `--conv-id` | Resume an existing conversation by ID. |
 | `--environment`, `-e` | Target environment. Choices: `branch`, `staging`, `live`. Defaults to `branch`. `branch` chats against the last **pushed** state of your current branch (not local unpushed changes). On `main`, it chats with the version in `main` using the draft configuration, the `sandbox` configuration that branches use; use `-e live` to chat with the live configuration. Use `--push` to push local changes before chatting. |
 | `--channel` | Channel to chat against. Choices: `voice`, `webchat`. Defaults to `voice`. |

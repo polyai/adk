@@ -17,6 +17,16 @@ def json_print(data: dict) -> None:
     sys.stdout.write("\n")
 
 
+def jsonl_print(data: dict) -> None:
+    """Print data as one line of compact JSON to stdout and flush it straight away.
+
+    Args:
+        data: Dictionary to serialize and print.
+    """
+    sys.stdout.write(json.dumps(data, default=str) + "\n")
+    sys.stdout.flush()
+
+
 def commands_to_dicts(commands: list) -> list[dict]:
     """Convert a list of Command protobufs to JSON-serializable dicts.
 
