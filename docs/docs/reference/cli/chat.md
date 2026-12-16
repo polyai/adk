@@ -41,6 +41,21 @@ Each line of the file is sent as a separate message. Use `-` to read from stdin.
 
 If the file path does not exist, `poly chat` exits with an error.
 
+**Turn by turn from another program** — use `--jsonl`:
+
+~~~bash
+poly chat --jsonl
+poly chat --jsonl --input-file ./script.txt
+~~~
+
+`--jsonl` reads messages from stdin (or `--input-file`) one line at a time as they arrive, and prints each turn as one line of JSON as soon as it completes, starting with the greeting. A program can read each reply before choosing the next message, all in one session. `poly chat` exits at the end of input, on `/exit`, or when the agent ends the conversation (`"conversation_ended": true`). Send `/restart` to start a new conversation in the same session. Each line has the same fields as a `--json` turn, plus `conversation_id`:
+
+~~~json
+{"conversation_id": "<id>", "input": "Hello", "response": "Hi, how can I help?", "conversation_ended": false}
+~~~
+
+If the chat can't start, the only line is `{"success": false, "error": "..."}` and `poly chat` exits 1.
+
 #### Resuming an existing conversation
 
 Use `--conversation-id` (or `--conv-id`) to resume an existing conversation by its ID instead of creating a new session:
@@ -57,7 +72,7 @@ poly chat --keep-open -m 'Hello'
 poly chat --keep-open --conv-id <conversation_id> -m 'Follow-up message'
 ~~~
 
-With `--json`, the conversation is left open unless you send `/exit` or `/restart`, whether or not you pass `--keep-open`.
+With `--json`, the conversation is left open unless you send `/exit` or `/restart`, whether or not you pass `--keep-open`. A `--jsonl` session ends it at end of input, like text mode, unless you pass `--keep-open`.
 
 #### Pushing before chatting
 
@@ -109,6 +124,7 @@ SIP behaviour. SIP headers cannot be changed when resuming an existing conversat
 | `--push` | Push the project before starting the chat session. |
 | `-m`, `--message MSG` | Send a message non-interactively (repeatable). |
 | `--input-file FILE` | Read messages line-by-line from a file (`-` for stdin). |
+| `--jsonl` | Print one JSON object per line as each turn completes, reading messages from `--input-file` or stdin as they arrive. `-m` messages are used instead of stdin when given. Can't be combined with `--json`. |
 | `--conversation-id`, `--conv-id` | Resume an existing conversation by ID. |
 | `--keep-open` | Leave the conversation open when the session stops, so it can be resumed with `--conv-id`. `/exit` and `/restart` still end it. |
 | `--environment`, `-e` | Target environment. Choices: `branch`, `staging`, `live`. Defaults to `branch`. `branch` chats against the last **pushed** state of your current branch (not local unpushed changes). On `main`, it chats with the version in `main` using the draft configuration, the `sandbox` configuration that branches use; use `-e live` to chat with the live configuration. Use `--push` to push local changes before chatting. |
