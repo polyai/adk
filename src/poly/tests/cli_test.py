@@ -1850,6 +1850,28 @@ class ChatLoopTest(unittest.TestCase):
         for call in self.proj.send_message.call_args_list:
             self.assertEqual(call[0][3:], ("fr-FR", "fr-FR"))
 
+    def test_session_is_ended_when_scripted_messages_run_out(self):
+        """Without --keep-open, running out of messages ends the conversation."""
+        ChatCommand._run_chat_loop(self.proj, "conv-123", "sandbox", input_messages=["Hello"])
+
+        self.proj.end_chat.assert_called_once_with("conv-123", "sandbox")
+
+    def test_keep_open_leaves_the_conversation_open_when_messages_run_out(self):
+        """--keep-open leaves the conversation open so it can be resumed with --conv-id."""
+        ChatCommand._run_chat_loop(
+            self.proj, "conv-123", "sandbox", input_messages=["Hello"], keep_open=True
+        )
+
+        self.proj.end_chat.assert_not_called()
+
+    def test_keep_open_still_ends_the_conversation_on_exit(self):
+        """/exit ends the conversation even with --keep-open."""
+        ChatCommand._run_chat_loop(
+            self.proj, "conv-123", "sandbox", input_messages=["Hello", "/exit"], keep_open=True
+        )
+
+        self.proj.end_chat.assert_called_once_with("conv-123", "sandbox")
+
     def test_scripted_messages_exits_cleanly_when_exhausted(self):
         """Loop returns restart=False once all scripted messages are consumed."""
         restart, _ = ChatCommand._run_chat_loop(
@@ -2000,6 +2022,12 @@ class ChatArgumentsTest(unittest.TestCase):
             mock_chat.call_args.kwargs["input_messages"],
             ["Hello", "I'd like to book a table", "/exit"],
         )
+
+    @patch("poly.cli_commands.chat.ChatCommand.chat")
+    def test_keep_open_is_forwarded(self, mock_chat):
+        AgentStudioCLI().main(["chat", "--keep-open", "-m", "Hello"])
+
+        self.assertTrue(mock_chat.call_args.kwargs["keep_open"])
 
     @patch("poly.cli_commands.chat.ChatCommand.chat")
     def test_input_file_dash_reads_stdin(self, mock_chat):
