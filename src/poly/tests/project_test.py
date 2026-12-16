@@ -3397,7 +3397,9 @@ class ValidateProjectTest(unittest.TestCase):
         """A repository holding many projects can switch rules off for its own ty runs."""
         errors = self._validate_edited_copy(
             {"functions/test_function.py": "from functions.format_date import dropped_helper"},
-            parent_pyproject='[tool.ty.rules]\nunresolved-import = "ignore"\n',
+            parent_pyproject=(
+                '[tool.ty.rules]\nimport-not-found = "ignore"\nmissing-module-member = "ignore"\n'
+            ),
         )
         self.assertEqual(len(errors), 1, errors)
         self.assertIn("dropped_helper", errors[0])
@@ -3493,7 +3495,7 @@ class ValidateProjectTest(unittest.TestCase):
         self.assertIn("No module", errors[0])
 
     def test_validate_project_reports_output_from_ty_it_cant_read(self):
-        for stdout in ("not json", '{"a": 1}', '[{"check_name": "unresolved-import"}]', "[1]"):
+        for stdout in ("not json", '{"a": 1}', '[{"check_name": "import-not-found"}]', "[1]"):
             with self.subTest(stdout=stdout):
                 errors = self._validate_with_ty_result(returncode=1, stdout=stdout)
                 self.assertEqual(len(errors), 1, errors)
@@ -3513,7 +3515,7 @@ class ValidateProjectTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, config_home, ignore_errors=True)
         os.makedirs(os.path.join(config_home, "ty"))
         with open(os.path.join(config_home, "ty", "ty.toml"), "w") as f:
-            f.write('[rules]\nunresolved-import = "ignore"\n')
+            f.write('[rules]\nimport-not-found = "ignore"\nmissing-module-member = "ignore"\n')
         with patch.dict(os.environ, {"XDG_CONFIG_HOME": config_home, "APPDATA": config_home}):
             errors = self._validate_edited_copy(
                 {"functions/test_function.py": "from functions.format_date import dropped_helper"}
@@ -3586,14 +3588,18 @@ class ValidateProjectTest(unittest.TestCase):
         errors = self._validate_edited_copy(
             {
                 "functions/test_function.py": (
-                    "from functions.gone import x  # ty: ignore[unresolved-import]\n"
-                    "from functions.gone_too import y  # type: ignore"
+                    "from functions.gone import x  # ty: ignore[import-not-found]\n"
+                    "from functions.format_date import dropped  # ty: ignore[missing-module-member]\n"
+                    "from functions.gone_too import y  # type: ignore\n"
+                    "from functions.gone_also import z  # ty: ignore[unresolved-import]"
                 ),
                 "flows/test_flow/functions/process_data.py": (
-                    "from ..deleted_module import x  # ty: ignore[unresolved-import]\n"
+                    "from ..deleted_module import x  # ty: ignore[import-not-found]\n"
+                    "from ..also_deleted import w  # ty: ignore[unresolved-import]\n"
                     "from ..format_date import (\n"
                     "    format_date,\n"
-                    "    dropped_helper,  # ty: ignore\n"
+                    "    dropped_helper,  # ty: ignore[missing-module-member]\n"
+                    "    other_dropped,  # ty: ignore\n"
                     "    also_dropped,\n"
                     ")"
                 ),
