@@ -10,7 +10,7 @@ description: >
 metadata:
   author: PolyAI
   license: Apache-2.0
-  version: 0.101.0
+  version: 0.102.0
   requires:
     bins:
       - poly
@@ -46,6 +46,8 @@ poly chat --input-file ./script.txt          # one message per line; - for stdin
 poly chat --metadata                          # show function calls, active flow/step, and state changes per turn
 poly chat --conv-id <id> -m 'Follow-up'       # resume an existing conversation
 poly chat --jsonl                             # one session, turn by turn: a message per stdin line, a JSON reply per stdout line
+poly chat --keep-open -m 'Hello'              # leave it open to resume turn by turn (--json does too)
+poly chat --keep-open --conv-id <id> -m 'Next'  # resume and keep it open; without --keep-open it ends
 ```
 
 Useful flags for reproducing specific situations:
