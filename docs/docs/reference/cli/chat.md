@@ -48,11 +48,13 @@ poly chat --jsonl
 poly chat --jsonl --input-file ./script.txt
 ~~~
 
-`--jsonl` reads messages from stdin (or `--input-file`) one line at a time as they arrive, and prints each turn as one line of JSON as soon as it completes, starting with the greeting. A program can read each reply before choosing the next message, all in one session. The conversation ends at the end of input, on `/exit`, or when the agent ends it. Each line has the same fields as a `--json` turn, plus `conversation_id`:
+`--jsonl` reads messages from stdin (or `--input-file`) one line at a time as they arrive, and prints each turn as one line of JSON as soon as it completes, starting with the greeting. A program can read each reply before choosing the next message, all in one session. `poly chat` exits at the end of input, on `/exit`, or when the agent ends the conversation (`"conversation_ended": true`). Send `/restart` to start a new conversation in the same session. Each line has the same fields as a `--json` turn, plus `conversation_id`:
 
 ~~~json
 {"conversation_id": "<id>", "input": "Hello", "response": "Hi, how can I help?", "conversation_ended": false}
 ~~~
+
+If the chat can't start, the only line is `{"success": false, "error": "..."}` and `poly chat` exits 1.
 
 #### Resuming an existing conversation
 

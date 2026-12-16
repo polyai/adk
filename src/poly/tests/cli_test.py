@@ -1900,6 +1900,29 @@ class ChatLoopTest(unittest.TestCase):
 
         self.assertEqual(sent_before_read, [0, 1])
 
+    def test_stream_json_stops_reading_once_the_agent_ends_the_conversation(self):
+        """--jsonl exits when the agent ends the call instead of waiting on more input."""
+        self.proj.send_message.return_value = {"response": "Goodbye!", "conversation_ended": True}
+        read = []
+
+        def messages():
+            for text in ["Bye", "/restart", "Hello again"]:
+                read.append(text)
+                yield text
+
+        with patch("sys.stdout", new_callable=StringIO):
+            restart, _ = ChatCommand._run_chat_loop(
+                self.proj,
+                "conv-123",
+                "sandbox",
+                input_messages=messages(),
+                output_json=True,
+                stream_json=True,
+            )
+
+        self.assertFalse(restart)
+        self.assertEqual(read, ["Bye"])
+
     def test_stream_json_ends_the_conversation_at_end_of_input(self):
         """A --jsonl session ends the conversation when input runs out, like text mode."""
         with patch("sys.stdout", new_callable=StringIO):
@@ -1908,6 +1931,25 @@ class ChatLoopTest(unittest.TestCase):
                 "conv-123",
                 "sandbox",
                 input_messages=["Hello"],
+                output_json=True,
+                stream_json=True,
+            )
+
+        self.proj.end_chat.assert_called_once_with("conv-123", "sandbox")
+
+    def test_stream_json_ctrl_c_while_waiting_ends_the_conversation(self):
+        """Ctrl+C while --jsonl waits for the next line ends the chat instead of aborting."""
+
+        def messages():
+            yield "Hello"
+            raise KeyboardInterrupt
+
+        with patch("sys.stdout", new_callable=StringIO):
+            ChatCommand._run_chat_loop(
+                self.proj,
+                "conv-123",
+                "sandbox",
+                input_messages=messages(),
                 output_json=True,
                 stream_json=True,
             )
@@ -2131,6 +2173,33 @@ class ChatCommandTest(unittest.TestCase):
         )
 
         self.proj.create_chat_session.assert_called_once()
+
+    def test_stream_json_prints_greeting_that_ends_the_conversation(self):
+        """--jsonl still prints the greeting line when the agent ends the chat on it."""
+        self.proj.create_chat_session.return_value = {
+            "conversation_id": "conv-123",
+            "response": "We're closed, goodbye.",
+            "conversation_ended": True,
+        }
+        with patch("sys.stdout", new_callable=StringIO) as stdout:
+            ChatCommand.chat(
+                TEST_DIR,
+                environment="sandbox",
+                input_messages=[],
+                output_json=True,
+                stream_json=True,
+            )
+
+        (line,) = stdout.getvalue().splitlines()
+        self.assertEqual(
+            json.loads(line),
+            {
+                "conversation_id": "conv-123",
+                "input": None,
+                "response": "We're closed, goodbye.",
+                "conversation_ended": True,
+            },
+        )
 
     def test_sip_headers_are_forwarded_when_creating_session(self):
         sip_headers = {"X-Customer-ID": "12345"}

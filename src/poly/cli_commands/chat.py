@@ -236,8 +236,12 @@ class ChatCommand(BaseCommand):
                 if input_file == "-"
                 else open(input_file, "r", encoding="utf-8")
             )
-        except FileNotFoundError:
-            message = f"Input file not found: {input_file}"
+        except OSError as e:
+            message = (
+                f"Input file not found: {input_file}"
+                if isinstance(e, FileNotFoundError)
+                else f"Could not open input file {input_file}: {e.strerror or e}"
+            )
             if args.jsonl:
                 jsonl_print({"success": False, "error": message})
             elif args.json:
@@ -303,6 +307,7 @@ class ChatCommand(BaseCommand):
 
             if not push_success:
                 if output_json:
+                    json_output["success"] = False
                     json_output["push"] = {
                         "success": False,
                         "message": "Failed to push project before chat session.",
@@ -390,7 +395,17 @@ class ChatCommand(BaseCommand):
                         plain(f"\n[bold]Agent:[/bold] {greeting}")
 
                 if response.get("conversation_ended"):
-                    if not output_json:
+                    if stream_json:
+                        jsonl_print(
+                            {
+                                "conversation_id": conversation_id,
+                                "input": None,
+                                **cls._process_json_chat_reply(
+                                    response, show_functions, show_flow, show_state
+                                ),
+                            }
+                        )
+                    elif not output_json:
                         plain("[muted]Conversation ended by agent.[/muted]")
                     return
 
@@ -482,7 +497,11 @@ class ChatCommand(BaseCommand):
         try:
             while True:
                 if messages is not None:
-                    user_input = next(messages, None)
+                    try:
+                        user_input = next(messages, None)
+                    except KeyboardInterrupt:
+                        # Ctrl+C while --jsonl waits on stdin: end cleanly, like the prompt does.
+                        break
                     if user_input is None:
                         break
                     user_input = user_input.strip()
@@ -551,9 +570,9 @@ class ChatCommand(BaseCommand):
                     if not output_json:
                         warning("Failed to end chat session on server.")
 
-        # Skip ahead to a queued /restart, if any. A stream only does this once the agent has
-        # ended the conversation: after /exit, reading on would block until stdin closes.
-        if messages is not None and not restart and (conversation_ended or not stream_json):
+        # Skip ahead to a queued /restart, if any. A stream stops instead: reading on would block
+        # until stdin closes, so a program driving --jsonl sends /restart itself to go on.
+        if messages is not None and not restart and not stream_json:
             for msg in messages:
                 if msg.strip().lower() == "/restart":
                     restart = True
