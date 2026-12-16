@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.103.0 (2026-12-16)
+
+### Features
+
+- Add poly chat --jsonl to drive a chat turn by turn over stdin and stdout
+  ([#493](https://github.com/polyai/adk/pull/493),
+  [`e660564`](https://github.com/polyai/adk/commit/e66056475c68a17aa99f49fd5b1e51974dbd86a9))
+
+
 ## v0.102.1 (2026-12-16)
 
 ### Bug Fixes
