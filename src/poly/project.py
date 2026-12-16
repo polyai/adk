@@ -3486,21 +3486,51 @@ class AgentStudioProject:
         return age < 0 or age > BRANCH_NAMES_MAX_AGE_SECONDS
 
     def create_branch(
-        self, branch_name: str = None, source_branch_name: Optional[str] = None
+        self,
+        branch_name: str = None,
+        source_branch_name: Optional[str] = None,
+        force: bool = False,
     ) -> str:
-        """Create a new branch in the project.
+        """Create a new branch in the project and make it the current branch.
+
+        A branch created from the current branch holds what the project already tracks, so
+        uncommitted changes carry over. A branch created from another branch holds that
+        branch's content, so the project's files are pulled from it, as a switch does; with
+        uncommitted changes that needs force, which discards them.
 
         Args:
             branch_name (str): The name of the new branch
             source_branch_name (str): Name of the branch to create the new branch from.
                 Defaults to the current branch.
+            force (bool): If True, discard uncommitted changes when the new branch is created
+                from another branch.
 
         Returns:
             str: The ID of the newly created branch
 
         Raises:
             ValueError: If the branch cannot be created due to deployment mode restrictions,
-                or source_branch_name does not exist.
+                source_branch_name does not exist, or the new branch is created from another
+                branch while there are uncommitted changes and force is False.
+        """
+        source_branch_id = self._new_branch_source(source_branch_name)
+        from_other_branch = source_branch_id != self.branch_id
+        if from_other_branch and not force and self.get_diffs():
+            raise ValueError(
+                "Cannot create a branch from another branch with uncommitted changes. Use "
+                "--force to create it and discard your changes."
+            )
+        branch_id = self._start_branch(branch_name, source_branch_id)
+        if from_other_branch:
+            self.pull_project(force=True)
+        return branch_id
+
+    def _new_branch_source(self, source_branch_name: Optional[str]) -> str:
+        """Return the ID of the branch a new branch starts from, checking it is allowed.
+
+        Raises:
+            ValueError: If the deployment mode doesn't allow a branch from that source, or
+                source_branch_name does not exist.
         """
         branches = None
         if source_branch_name is not None or self.deployment_mode in (
@@ -3538,7 +3568,11 @@ class AgentStudioProject:
                 raise ValueError(
                     "Cannot create branch. Branches with depth above 2 are not allowed in releases-branches deployment mode."
                 )
+        return source_branch_id
 
+    def _start_branch(self, branch_name: Optional[str], source_branch_id: str) -> str:
+        """Create a branch from source_branch_id and track it, leaving the project's files as
+        they are."""
         branch_id = self.api_handler.create_branch(branch_name, source_branch_id)
         self.branch_id = branch_id
         if branch_name:
@@ -3597,7 +3631,7 @@ class AgentStudioProject:
                 return False, {}
             self.branch_id = branch_id
         elif create:
-            self.create_branch(branch_name, source_branch_name=source_branch_name)
+            self._start_branch(branch_name, self._new_branch_source(source_branch_name))
         else:
             raise ValueError(f"Branch {branch_name} does not exist.")
 

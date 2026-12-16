@@ -39,7 +39,7 @@ poly branch history                # branches merged into the current branch
 Semantics that matter:
 
 - **A branch merges back into the branch it started from.** `create` starts from the current branch, so on a feature branch it makes a sub-branch whose merge lands there, not on `main`. For work meant for `main`, run `poly branch create <name> --from main`.
-- **`create` carries uncommitted local work onto the new branch; `switch` refuses to move with uncommitted changes** and replaces local files with the target branch's state. Started editing on `main` by accident? `branch create` alone recovers it — nothing is lost.
+- **`create` carries uncommitted local work onto the new branch; `switch` refuses to move with uncommitted changes** and replaces local files with the target branch's state. `create --from` a branch other than the current one pulls that branch's files, so it refuses like `switch` (`--force` discards the changes). Started editing on `main` by accident? `branch create` alone recovers it — nothing is lost.
 - Branches exist **on the platform**, not just locally — teammates can switch to yours, and the web UI can edit it while you work.
 - `poly status`/`poly diff` show unpushed local edits; `poly branch status`/`poly branch diff` show everything since the branch was created. Use the branch-level pair before merging. `poly branch status` also says whether the branch has diverged: the parent has changed since the branch was created. Diverged doesn't mean it conflicts; `poly branch sync` shows that.
 
