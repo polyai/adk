@@ -2,6 +2,24 @@
 
 <!-- version list -->
 
+## v0.102.1 (2026-12-16)
+
+### Bug Fixes
+
+- Check imports between functions with ty 1.x ([#487](https://github.com/polyai/adk/pull/487),
+  [`daae385`](https://github.com/polyai/adk/commit/daae3855b0a05c6bcb62f5fdcffa03534fe419cf))
+
+- Pull the source branch's files in branch create --from
+  ([#488](https://github.com/polyai/adk/pull/488),
+  [`3dec5cd`](https://github.com/polyai/adk/commit/3dec5cda314cdd5b949b1f9263f0ffb11bc0a913))
+
+### Performance Improvements
+
+- Stop downloading the projection when switching branch
+  ([#494](https://github.com/polyai/adk/pull/494),
+  [`63948fc`](https://github.com/polyai/adk/commit/63948fc69035188329d31a81f0b1a4b81b3b4e34))
+
+
 ## v0.102.0 (2026-12-16)
 
 ### Features
