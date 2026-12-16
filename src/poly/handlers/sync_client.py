@@ -215,7 +215,6 @@ class SyncClientHandler:
 
         if branch_id == "main":
             self.sdk.branch_id = "main"
-            self.sdk.get_project_data()
             logger.info(f"Switched to branch ID:'{branch_id}'")
             return True
 
@@ -223,9 +222,7 @@ class SyncClientHandler:
             branch = next((b for b in found_branches if b.get("branchId") == branch_id), None)
             if branch:
                 self.sdk.branch_id = branch_id
-                # Re-fetch project data to ensure the SDK is up-to-date
                 self.sdk.clear_cache()
-                self.sdk.get_project_data()
                 logger.info(f"Switched to branch ID:'{branch_id}'")
                 return True
             else:
