@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.102.0 (2026-12-16)
+
+### Features
+
+- Add poly chat --keep-open to leave a conversation open for --conv-id
+  ([#492](https://github.com/polyai/adk/pull/492),
+  [`2e6af5f`](https://github.com/polyai/adk/commit/2e6af5f46f4005c71808ed6b64850ae6ebfc0982))
+
+
 ## v0.101.0 (2026-12-15)
 
 ### Features
