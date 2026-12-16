@@ -335,5 +335,34 @@ class GetBranchCallInfo(unittest.TestCase):
         handler._sdk.fetch_branches.assert_called_once()
 
 
+
+class SwitchBranch(unittest.TestCase):
+    """Tests for SyncClientHandler.switch_branch."""
+
+    def test_switching_does_not_fetch_the_projection(self):
+        handler = build_handler()
+        handler.sdk.branch_id = "branch-1"
+        handler.sdk.fetch_branches.return_value = {
+            "branches": [{"branchId": "branch-1"}, {"branchId": "branch-2"}]
+        }
+
+        self.assertTrue(handler.switch_branch("branch-2"))
+
+        self.assertEqual(handler.sdk.branch_id, "branch-2")
+        handler.sdk.get_project_data.assert_not_called()
+        handler.sdk.fetch_projection.assert_not_called()
+
+    def test_switching_to_main_does_not_fetch_the_projection(self):
+        handler = build_handler()
+        handler.sdk.branch_id = "branch-1"
+        handler.sdk.fetch_branches.return_value = {"branches": [{"branchId": "branch-1"}]}
+
+        self.assertTrue(handler.switch_branch("main"))
+
+        self.assertEqual(handler.sdk.branch_id, "main")
+        handler.sdk.get_project_data.assert_not_called()
+        handler.sdk.fetch_projection.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
