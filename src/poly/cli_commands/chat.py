@@ -185,7 +185,7 @@ class ChatCommand(BaseCommand):
             default=False,
             help=(
                 "Leave the conversation open when the session stops, so it can be resumed with"
-                " --conv-id. /exit still ends it."
+                " --conv-id. /exit and /restart still end it."
             ),
         )
 
@@ -374,9 +374,15 @@ class ChatCommand(BaseCommand):
                     return
 
             if not output_json:
+                quit_hint = (
+                    "Press Ctrl+C to quit and leave the conversation open,"
+                    " or type '/exit' to end it. "
+                    if keep_open
+                    else "Press Ctrl+C or type '/exit' to quit. "
+                )
                 plain(
                     "[muted]Type your messages below. "
-                    "Press Ctrl+C or type '/exit' to quit. "
+                    f"{quit_hint}"
                     "Type '/restart' to begin a new chat.[/muted]"
                 )
 
@@ -514,7 +520,7 @@ class ChatCommand(BaseCommand):
             if keep_open and not end_call and not conversation_ended and not output_json:
                 info(
                     f"Chat session left open (conversation: {conversation_id}). "
-                    f"Resume it with --conv-id {conversation_id}"
+                    f"Resume it with --keep-open --conv-id {conversation_id}"
                 )
                 plain(f"[info]Call Link:[/info] [link={url}]{url}[/link]")
             elif end_call or (not conversation_ended and not output_json):

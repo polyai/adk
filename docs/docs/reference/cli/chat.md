@@ -50,14 +50,14 @@ poly chat --conv-id <conversation_id>
 poly chat --conv-id <conversation_id> -m 'Follow-up message'
 ~~~
 
-When the session stops, `poly chat` ends the conversation, so it can't be resumed. Add `--keep-open` to leave it open instead, for example to send one message at a time and read each reply before the next. `/exit` still ends it.
+When the session stops, `poly chat` ends the conversation, so it can't be resumed. Add `--keep-open` to leave it open instead, for example to send one message at a time and read each reply before the next. Pass `--keep-open` again on each resumed session, or that session ends it. `/exit` and `/restart` still end it.
 
 ~~~bash
 poly chat --keep-open -m 'Hello'
 poly chat --keep-open --conv-id <conversation_id> -m 'Follow-up message'
 ~~~
 
-With `--json`, the conversation is always left open.
+With `--json`, the conversation is left open unless you send `/exit` or `/restart`, whether or not you pass `--keep-open`.
 
 #### Pushing before chatting
 
@@ -110,7 +110,7 @@ SIP behaviour. SIP headers cannot be changed when resuming an existing conversat
 | `-m`, `--message MSG` | Send a message non-interactively (repeatable). |
 | `--input-file FILE` | Read messages line-by-line from a file (`-` for stdin). |
 | `--conversation-id`, `--conv-id` | Resume an existing conversation by ID. |
-| `--keep-open` | Leave the conversation open when the session stops, so it can be resumed with `--conv-id`. `/exit` still ends it. |
+| `--keep-open` | Leave the conversation open when the session stops, so it can be resumed with `--conv-id`. `/exit` and `/restart` still end it. |
 | `--environment`, `-e` | Target environment. Choices: `branch`, `staging`, `live`. Defaults to `branch`. `branch` chats against the last **pushed** state of your current branch (not local unpushed changes). On `main`, it chats with the version in `main` using the draft configuration, the `sandbox` configuration that branches use; use `-e live` to chat with the live configuration. Use `--push` to push local changes before chatting. |
 | `--channel` | Channel to chat against. Choices: `voice`, `webchat`. Defaults to `voice`. |
 | `--sip-header NAME=VALUE` | Simulate a SIP header at conversation start (repeatable). |

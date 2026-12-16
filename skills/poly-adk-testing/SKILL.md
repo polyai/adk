@@ -45,7 +45,8 @@ poly chat --push -m 'Hello' -m 'I want to book a table' --json
 poly chat --input-file ./script.txt          # one message per line; - for stdin
 poly chat --metadata                          # show function calls, active flow/step, and state changes per turn
 poly chat --conv-id <id> -m 'Follow-up'       # resume an existing conversation
-poly chat --keep-open -m 'Hello'              # leave it open to resume turn by turn (--json always does)
+poly chat --keep-open -m 'Hello'              # leave it open to resume turn by turn (--json does too)
+poly chat --keep-open --conv-id <id> -m 'Next'  # resume and keep it open; without --keep-open it ends
 ```
 
 Useful flags for reproducing specific situations:
