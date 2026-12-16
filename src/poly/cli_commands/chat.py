@@ -65,6 +65,7 @@ class ChatCommand(BaseCommand):
                 "Resume an existing conversation:\n"
                 "  poly chat --conv-id <conversation_id>\n"
                 "  poly chat --conv-id <conversation_id> -m 'Follow-up message'\n"
+                "  poly chat --keep-open -m 'Hello'   # then resume with --conv-id\n"
                 "\n"
                 "Machine-readable output (emits a single JSON object when done):\n"
                 "  poly chat --json -m 'Hello'\n"
@@ -178,6 +179,15 @@ class ChatCommand(BaseCommand):
             default=None,
             help="Reuse an existing conversation ID instead of starting a new conversation.",
         )
+        chat_parser.add_argument(
+            "--keep-open",
+            action="store_true",
+            default=False,
+            help=(
+                "Leave the conversation open when the session stops, so it can be resumed with"
+                " --conv-id. /exit still ends it."
+            ),
+        )
 
     @classmethod
     def run(cls, args: Namespace) -> None:
@@ -225,6 +235,7 @@ class ChatCommand(BaseCommand):
             input_messages=input_messages,
             conversation_id=args.conversation_id,
             output_json=args.json,
+            keep_open=args.keep_open,
         )
 
     @classmethod
@@ -244,6 +255,7 @@ class ChatCommand(BaseCommand):
         output_json: bool = False,
         input_messages: Optional[list[str]] = None,
         conversation_id: Optional[str] = None,
+        keep_open: bool = False,
     ) -> None:
         """Start an interactive chat session with the agent."""
 
@@ -380,6 +392,7 @@ class ChatCommand(BaseCommand):
                 input_messages=input_messages,
                 output_json=output_json,
                 initial_response=response,
+                keep_open=keep_open,
             )
 
             if output_json:
@@ -410,8 +423,12 @@ class ChatCommand(BaseCommand):
         input_messages: Optional[list[str]] = None,
         output_json: bool = False,
         initial_response: Optional[dict] = None,
+        keep_open: bool = False,
     ) -> tuple[bool, dict]:
         """Run the interactive message loop.
+
+        The conversation is ended on the server when the loop stops, unless the agent already
+        ended it, the output is JSON, or keep_open is set. /exit and /restart always end it.
 
         Returns:
             A tuple of (restart, conversation) where restart is True if the user
@@ -494,7 +511,13 @@ class ChatCommand(BaseCommand):
                         plain("[muted]Conversation ended by agent.[/muted]")
                     break
         finally:
-            if end_call or (not conversation_ended and not output_json):
+            if keep_open and not end_call and not conversation_ended and not output_json:
+                info(
+                    f"Chat session left open (conversation: {conversation_id}). "
+                    f"Resume it with --conv-id {conversation_id}"
+                )
+                plain(f"[info]Call Link:[/info] [link={url}]{url}[/link]")
+            elif end_call or (not conversation_ended and not output_json):
                 try:
                     project.end_chat(conversation_id, environment)
                     if not output_json:
