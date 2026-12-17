@@ -3,4 +3,4 @@
 Copyright PolyAI Limited
 """
 
-__version__ = "0.103.1"
+__version__ = "0.103.2"

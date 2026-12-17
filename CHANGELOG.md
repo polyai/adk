@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.103.2 (2026-12-17)
+
+### Bug Fixes
+
+- Open projects on the Wren home page in poly studio
+  ([#500](https://github.com/polyai/adk/pull/500),
+  [`ea2a718`](https://github.com/polyai/adk/commit/ea2a718d6102e3bfb60adbed9cb061002fe74fbf))
+
+
 ## v0.103.1 (2026-12-17)
 
 ### Bug Fixes
