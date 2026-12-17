@@ -20,6 +20,6 @@ Useful for jumping from the terminal to the UI to review a branch, check a deplo
 
 ~~~json
 {
-  "url": "https://studio.example.com/home?branchId=my-branch"
+  "url": "https://studio.example.com/wren?branchId=my-branch"
 }
 ~~~
