@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.14.0"
 resolution-markers = [
     "python_full_version >= '3.15'",
@@ -812,7 +812,7 @@ wheels = [
 
 [[package]]
 name = "polyai-adk"
-version = "0.100.1"
+version = "0.103.0"
 source = { editable = "." }
 dependencies = [
     { name = "argcomplete" },
@@ -827,9 +827,9 @@ dependencies = [
     { name = "requests" },
     { name = "rich" },
     { name = "ruamel-yaml" },
-    { name = "ruamel-yaml-clib", marker = "(python_full_version < '3.15' and platform_machine == 'AMD64' and platform_python_implementation == 'CPython') or (python_full_version < '3.15' and platform_machine == 'aarch64' and platform_python_implementation == 'CPython') or (python_full_version < '3.15' and platform_machine == 'arm64' and platform_python_implementation == 'CPython') or (python_full_version < '3.15' and platform_machine == 'x86_64' and platform_python_implementation == 'CPython')" },
+    { name = "ruamel-yaml-clib", marker = "python_full_version < '3.15' and ((platform_machine == 'AMD64' and platform_python_implementation == 'CPython') or (platform_machine == 'aarch64' and platform_python_implementation == 'CPython') or (platform_machine == 'arm64' and platform_python_implementation == 'CPython') or (platform_machine == 'x86_64' and platform_python_implementation == 'CPython'))" },
     { name = "ruff" },
-    { name = "ryaml", marker = "(python_full_version < '3.15' and platform_machine == 'AMD64' and platform_python_implementation == 'CPython') or (python_full_version < '3.15' and platform_machine == 'ARM64' and platform_python_implementation == 'CPython') or (python_full_version < '3.15' and platform_machine == 'aarch64' and platform_python_implementation == 'CPython') or (python_full_version < '3.15' and platform_machine == 'arm64' and platform_python_implementation == 'CPython') or (python_full_version < '3.15' and platform_machine == 'x86_64' and platform_python_implementation == 'CPython')" },
+    { name = "ryaml", marker = "python_full_version < '3.15' and ((platform_machine == 'AMD64' and platform_python_implementation == 'CPython') or (platform_machine == 'ARM64' and platform_python_implementation == 'CPython') or (platform_machine == 'aarch64' and platform_python_implementation == 'CPython') or (platform_machine == 'arm64' and platform_python_implementation == 'CPython') or (platform_machine == 'x86_64' and platform_python_implementation == 'CPython'))" },
     { name = "ty" },
     { name = "tzdata", marker = "sys_platform == 'win32'" },
 ]
@@ -880,12 +880,12 @@ requires-dist = [
     { name = "pywebrtc-audio", marker = "extra == 'call'", specifier = "==0.2.0" },
     { name = "pyyaml", specifier = ">=6.0.2" },
     { name = "questionary", specifier = "==2.1.1" },
-    { name = "requests", specifier = "==2.31.0" },
+    { name = "requests", specifier = ">=2.34.0,<3" },
     { name = "rich", specifier = ">=13.0.0" },
     { name = "ruamel-yaml", specifier = ">=0.18.0" },
-    { name = "ruamel-yaml-clib", marker = "(python_full_version < '3.15' and platform_machine == 'AMD64' and platform_python_implementation == 'CPython') or (python_full_version < '3.15' and platform_machine == 'aarch64' and platform_python_implementation == 'CPython') or (python_full_version < '3.15' and platform_machine == 'arm64' and platform_python_implementation == 'CPython') or (python_full_version < '3.15' and platform_machine == 'x86_64' and platform_python_implementation == 'CPython')", specifier = "==0.2.15" },
+    { name = "ruamel-yaml-clib", marker = "python_full_version < '3.15' and ((platform_machine == 'AMD64' and platform_python_implementation == 'CPython') or (platform_machine == 'aarch64' and platform_python_implementation == 'CPython') or (platform_machine == 'arm64' and platform_python_implementation == 'CPython') or (platform_machine == 'x86_64' and platform_python_implementation == 'CPython'))", specifier = "==0.2.15" },
     { name = "ruff", specifier = ">=0.14.0" },
-    { name = "ryaml", marker = "(python_full_version < '3.15' and platform_machine == 'AMD64' and platform_python_implementation == 'CPython') or (python_full_version < '3.15' and platform_machine == 'ARM64' and platform_python_implementation == 'CPython') or (python_full_version < '3.15' and platform_machine == 'aarch64' and platform_python_implementation == 'CPython') or (python_full_version < '3.15' and platform_machine == 'arm64' and platform_python_implementation == 'CPython') or (python_full_version < '3.15' and platform_machine == 'x86_64' and platform_python_implementation == 'CPython')", specifier = "==0.5.1" },
+    { name = "ryaml", marker = "python_full_version < '3.15' and ((platform_machine == 'AMD64' and platform_python_implementation == 'CPython') or (platform_machine == 'ARM64' and platform_python_implementation == 'CPython') or (platform_machine == 'aarch64' and platform_python_implementation == 'CPython') or (platform_machine == 'arm64' and platform_python_implementation == 'CPython') or (platform_machine == 'x86_64' and platform_python_implementation == 'CPython'))", specifier = "==0.5.1" },
     { name = "sounddevice", marker = "extra == 'call'", specifier = "==0.5.6" },
     { name = "tomli-w", marker = "extra == 'dev'", specifier = ">=1.0.0" },
     { name = "ty", specifier = ">=1.4,<2" },
@@ -1141,7 +1141,7 @@ wheels = [
 
 [[package]]
 name = "requests"
-version = "2.31.0"
+version = "2.34.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "certifi" },
@@ -1149,9 +1149,9 @@ dependencies = [
     { name = "idna" },
     { name = "urllib3" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/9d/be/10918a2eac4ae9f02f6cfe6414b7a155ccd8f7f9d4380d62fd5b955065c3/requests-2.31.0.tar.gz", hash = "sha256:942c5a758f98d790eaed1a29cb6eefc7ffb0d1cf7af05c3d2791656dbd6ad1e1", size = 110794, upload-time = "2023-05-22T15:12:44.175Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ac/c3/e2a2b89f2d3e2179abd6d00ebd70bff6273f37fb3e0cc209f48b39d00cbf/requests-2.34.2.tar.gz", hash = "sha256:f288924cae4e29463698d6d60bc6a4da69c89185ad1e0bcc4104f584e960b9ed", size = 142856, upload-time = "2026-05-14T19:25:27.735Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/70/8e/0e2d847013cb52cd35b38c009bb167a1a26b2ce6cd6965bf26b47bc0bf44/requests-2.31.0-py3-none-any.whl", hash = "sha256:58cd2187c01e70e6e26505bca751777aa9f2ee0b7f4300988b709f44e013003f", size = 62574, upload-time = "2023-05-22T15:12:42.313Z" },
+    { url = "https://files.pythonhosted.org/packages/a0/f4/c67b0b3f1b9245e8d266f0f112c500d50e5b4e83cb6f3b71b6528104182a/requests-2.34.2-py3-none-any.whl", hash = "sha256:2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0", size = 73075, upload-time = "2026-05-14T19:25:26.443Z" },
 ]
 
 [[package]]
