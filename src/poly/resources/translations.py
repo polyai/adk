@@ -52,6 +52,11 @@ class Translation(MultiResourceYamlResource):
                 for translation_id, translation_data in translations_data.items()
             }
 
+        # A projection can hold entries for a language the project no longer has,
+        # left behind when the language was removed. validate() rejects them, and
+        # nothing in the ADK can remove them, so they are left out of the pull.
+        configured_languages = cls._configured_languages(projection)
+
         translations = {}
         for translation_id, translation_data in translations_data.items():
             translations[translation_id] = cls(
@@ -60,9 +65,23 @@ class Translation(MultiResourceYamlResource):
                 translations={
                     translation.get("languageCode"): translation.get("text", "")
                     for translation in translation_data.get("translations", [])
+                    if not configured_languages
+                    or translation.get("languageCode") in configured_languages
                 },
             )
         return translations
+
+    @staticmethod
+    def _configured_languages(projection: dict) -> set[str]:
+        """The default and additional language codes, as validate() counts them.
+
+        Empty when the projection has none or the user can't read them.
+        """
+        return {
+            language.name
+            for language_cls in (DefaultLanguage, AdditionalLanguage)
+            for language in language_cls.from_projection(projection).values()
+        }
 
     def __init__(
         self,

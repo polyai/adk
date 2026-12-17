@@ -14540,6 +14540,79 @@ class TranslationTests(unittest.TestCase):
         ]
         t.validate(resource_mappings=mappings)
 
+    @staticmethod
+    def _projection(default_code, additional_codes, entries):
+        return {
+            "languages": {
+                "defaultLanguageCode": default_code,
+                "additionalLanguages": {
+                    "ids": additional_codes,
+                    "entities": {code: {"id": code, "code": code} for code in additional_codes},
+                },
+            },
+            "translations": {
+                "translations": {
+                    "ids": ["tn-1"],
+                    "entities": {
+                        "tn-1": {
+                            "id": "tn-1",
+                            "translationKey": "goodbye",
+                            "translations": [
+                                {"languageCode": code, "text": text} for code, text in entries
+                            ],
+                        }
+                    },
+                }
+            },
+        }
+
+    def test_from_projection_leaves_out_unconfigured_languages(self):
+        """from_projection drops entries for a language the project no longer has."""
+        projection = self._projection(
+            "en-US", ["es-US"], [("en-US", "Goodbye"), ("es-ES", ""), ("es-US", "Adiós")]
+        )
+
+        pulled = Translation.from_projection(projection)
+
+        self.assertEqual(pulled["tn-1"].translations, {"en-US": "Goodbye", "es-US": "Adiós"})
+
+    def test_from_projection_keeps_every_language_when_none_configured(self):
+        """from_projection keeps all entries when the projection configures no language."""
+        projection = self._projection("", [], [("en-US", "Goodbye"), ("es-ES", "Adiós")])
+
+        pulled = Translation.from_projection(projection)
+
+        self.assertEqual(pulled["tn-1"].translations, {"en-US": "Goodbye", "es-ES": "Adiós"})
+
+    def test_from_projection_keeps_every_language_without_read_access_to_languages(self):
+        """from_projection keeps all entries when the languages slice is filtered out."""
+        projection = self._projection("en-US", [], [("en-US", "Goodbye"), ("es-ES", "Adiós")])
+        del projection["languages"]
+
+        pulled = Translation.from_projection(projection)
+
+        self.assertEqual(pulled["tn-1"].translations, {"en-US": "Goodbye", "es-ES": "Adiós"})
+
+    def test_from_projection_pulls_translations_that_validate(self):
+        """A translation pulled with a stray language passes validate."""
+        projection = self._projection(
+            "en-US", ["es-US"], [("en-US", "Goodbye"), ("es-ES", ""), ("es-US", "Adiós")]
+        )
+        mappings = [
+            ResourceMapping(
+                resource_id=language.resource_id,
+                resource_type=type(language),
+                resource_name=language.name,
+                file_path=None,
+                flow_name=None,
+                resource_prefix=None,
+            )
+            for language_cls in (DefaultLanguage, AdditionalLanguage)
+            for language in language_cls.from_projection(projection).values()
+        ]
+
+        Translation.from_projection(projection)["tn-1"].validate(resource_mappings=mappings)
+
     def test_validate_extra_language_ok(self):
         """Validate raises when translation has languages beyond what's configured."""
         t = Translation(
