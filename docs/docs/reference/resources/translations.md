@@ -49,6 +49,12 @@ translations:
 - If `agent_settings/languages.yaml` is present, every configured language (default + additional) must have an entry in each translation, and no entry may exist for a language that isn't configured. Missing or extra languages both cause a validation error.
 - Each translation `name` must be unique.
 
+## Removed languages
+
+When a language is removed from a project in Agent Studio, its translation entries can remain stored on the platform. `poly pull` automatically drops those stale entries — only languages that are configured as the default or an additional language are written to `translations.yaml`. This prevents every subsequent `poly push` from failing with a `Translation for language not configured` error. The entries are not deleted from Agent Studio; they are simply left out of what the ADK pulls.
+
+If the project has no language configuration, or the user lacks read access to languages, all entries are kept as-is, matching the behavior of `poly validate` (which skips the language check in the same circumstances).
+
 ## Referencing translations
 
 Translations are referenced by name in rules, topics, greetings, disclaimers, SMS templates and function delay messages. Flow step prompts can't reference them.
