@@ -812,7 +812,7 @@ wheels = [
 
 [[package]]
 name = "polyai-adk"
-version = "0.100.1"
+version = "0.103.1"
 source = { editable = "." }
 dependencies = [
     { name = "argcomplete" },

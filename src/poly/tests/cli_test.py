@@ -4726,7 +4726,7 @@ class StudioCommandTest(unittest.TestCase):
 
     @patch("poly.cli_commands.project.json_print")
     def test_json_output_url_targets_feature_branch(self, mock_json_print):
-        """studio --json emits a /home URL with the feature branch id as branchId."""
+        """studio --json emits a /wren URL with the feature branch id as branchId."""
         from poly.cli_commands.project import StudioCommand
 
         self.proj.branch_id = "BRANCH-SMOHN3M1"
@@ -4736,13 +4736,13 @@ class StudioCommandTest(unittest.TestCase):
         url = mock_json_print.call_args[0][0]["url"]
         self.assertEqual(
             url,
-            "https://studio.us.poly.ai/test_account/test_project/home?branchId=BRANCH-SMOHN3M1",
+            "https://studio.us.poly.ai/test_account/test_project/wren?branchId=BRANCH-SMOHN3M1",
         )
-        self.assertTrue(url.endswith("/home?branchId=BRANCH-SMOHN3M1"))
+        self.assertTrue(url.endswith("/wren?branchId=BRANCH-SMOHN3M1"))
 
     @patch("poly.cli_commands.project.json_print")
     def test_json_output_url_targets_default_branch(self, mock_json_print):
-        """studio --json emits a /home URL with branchId=main on the default branch."""
+        """studio --json emits a /wren URL with branchId=main on the default branch."""
         from poly.cli_commands.project import StudioCommand
 
         self.proj.branch_id = "main"
@@ -4752,9 +4752,9 @@ class StudioCommandTest(unittest.TestCase):
         url = mock_json_print.call_args[0][0]["url"]
         self.assertEqual(
             url,
-            "https://studio.us.poly.ai/test_account/test_project/home?branchId=main",
+            "https://studio.us.poly.ai/test_account/test_project/wren?branchId=main",
         )
-        self.assertTrue(url.endswith("/home?branchId=main"))
+        self.assertTrue(url.endswith("/wren?branchId=main"))
 
 
 class BranchHistoryTest(unittest.TestCase):
