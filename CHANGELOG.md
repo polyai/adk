@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.103.1 (2026-12-17)
+
+### Bug Fixes
+
+- Leave translations for removed languages out of a pull
+  ([#497](https://github.com/polyai/adk/pull/497),
+  [`9d9ad79`](https://github.com/polyai/adk/commit/9d9ad792e727ecc7a994c0f7594a993c0f37b414))
+
+
 ## v0.103.0 (2026-12-16)
 
 ### Features
