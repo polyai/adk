@@ -57,11 +57,8 @@ jobs:
       with:
         python-version: "3.14"
 
-    - name: Create virtual environment
-      run: uv venv
-
     - name: Install dependencies
-      run: uv pip install -e ".[dev]"
+      run: uv sync --extra dev
 
     - name: Run tests
       run: uv run pytest src/poly/tests/ -v
