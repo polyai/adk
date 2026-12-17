@@ -1303,6 +1303,26 @@ class AgentStudioInterface:
         )
 
     @staticmethod
+    def realtime_probe_internal(
+        region: str, jwt_token: str, account_id: str, api_key: str, source: str = "adk"
+    ) -> dict[str, Any]:
+        """Run one Dialog-RSN-1 turn on an account API key, via JWT auth.
+
+        Args:
+            region: The region name.
+            jwt_token: A valid JWT access token for a user of the account.
+            account_id: The account the key belongs to.
+            api_key: The account API key to make the turn on.
+            source: Value for the ``X-Poly-Source`` header.
+
+        Returns:
+            dict[str, Any]: ``outcome``, ``reply`` and ``first_token_ms``.
+        """
+        return PlatformAPIHandler.realtime_probe_internal(
+            region, jwt_token, account_id, api_key, source=source
+        )
+
+    @staticmethod
     def list_conversations(
         region: str,
         project_id: str,

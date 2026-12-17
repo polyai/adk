@@ -976,6 +976,49 @@ class AgentStudioProject:
         return projection
 
     @staticmethod
+    def run_model_turn(
+        region: str, jwt_token: str, account_id: str, api_key: str, source: str = "adk"
+    ) -> dict[str, Any]:
+        """Run one Dialog-RSN-1 turn on an account API key, never raising.
+
+        Args:
+            region: The region the key is for.
+            jwt_token: A valid JWT access token for a user of the account.
+            account_id: The account the key belongs to.
+            api_key: The account API key to make the turn on.
+            source: Value for the ``X-Poly-Source`` header.
+
+        Returns:
+            dict[str, Any]: ``outcome`` (``success``, ``invalid_key``, ``timeout``,
+                ``unavailable``, ``model_error``, or ``error`` when the request
+                itself failed), ``reply`` (the model's text, possibly empty),
+                ``first_token_ms`` (or None) and ``http_status`` (the refused
+                request's status, or None).
+        """
+        import requests
+
+        result: dict[str, Any] = {
+            "outcome": "error",
+            "reply": "",
+            "first_token_ms": None,
+            "http_status": None,
+        }
+        try:
+            result.update(
+                AgentStudioInterface.realtime_probe_internal(
+                    region, jwt_token, account_id, api_key, source=source
+                )
+            )
+        except requests.Timeout:
+            result["outcome"] = "timeout"
+        except PlatformAPIError as e:
+            result["http_status"] = getattr(e.response, "status_code", None)
+        except Exception as e:
+            # The key is already saved; a failed turn is reported, never raised.
+            logger.debug(f"Model turn failed: {type(e).__name__}")
+        return result
+
+    @staticmethod
     def list_templates(region: str) -> list[dict[str, Any]]:
         """List available template projects for a region.
 

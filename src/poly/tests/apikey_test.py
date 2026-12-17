@@ -12,8 +12,10 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import ANY, MagicMock, patch
 
+import requests
+
 from poly.auth.device_flow import DeviceFlowError
-from poly.cli_commands.apikey import NEXT_STEP_URL, ApiKeyCommand
+from poly.cli_commands.apikey import DOCS_LINKS, DOCS_MCP_CLAUDE_CODE, NEXT_STEP_URL, ApiKeyCommand
 from poly.cli_commands.base import GETTING_STARTED_GROUP
 from poly.handlers import usage_data
 from poly.handlers.auth0_handler import APIKEY_AUTH_DETAILS, REGION_TO_AUTH_DETAILS
@@ -29,6 +31,7 @@ FAKE_KEY = "sk-newkey1234567890"
 PROFILE_KEY = "sk-profile0987654321"
 FAKE_ACCOUNT = "acc-1"
 ME = "me@x.com"
+MODEL_REPLY = "Hello from Dialog-RSN-1."
 
 
 def _api_error(status: int) -> PlatformAPIError:
@@ -101,6 +104,11 @@ class ApiKeyTestCase(unittest.TestCase):
                 side_effect=lambda region, token: _cached(token),
             ),
             "session_clear": patch("poly.cli_commands.apikey.apikey_session.clear"),
+            # The first call at the end, below poly.project.
+            "probe": patch(
+                "poly.project.AgentStudioInterface.realtime_probe_internal",
+                return_value={"outcome": "success", "reply": MODEL_REPLY, "first_token_ms": 412},
+            ),
         }
         self.mocks = {name: p.start() for name, p in patchers.items()}
         for p in patchers.values():
@@ -356,7 +364,9 @@ class SignupEvent(ApiKeyTestCase):
         self._apikey(command="setup", region="studio")
 
         self.assertEqual(self._events("cli_signin"), [])
-        [signed_in] = [e for e in self._events("apikey_step") if e["properties"]["step"] == "signed_in"]
+        [signed_in] = [
+            e for e in self._events("apikey_step") if e["properties"]["step"] == "signed_in"
+        ]
         self.assertIs(signed_in["properties"]["session_reused"], True)
 
     def test_ref_from_the_environment_and_invalid_refs_dropped(self):
@@ -418,12 +428,13 @@ class SignupEvent(ApiKeyTestCase):
                 self.assertEqual(self._events("apikey_signup"), [])
 
     def test_milestones_are_reported_in_order(self):
-        """apikey_step goes signed_in, account_ready, key_ready, env_written."""
+        """apikey_step goes signed_in, account_ready, key_ready, env_written, first_call."""
         self._apikey(region="studio")
 
         steps = [e["properties"] for e in self._events("apikey_step")]
         self.assertEqual(
-            [p["step"] for p in steps], ["signed_in", "account_ready", "key_ready", "env_written"]
+            [p["step"] for p in steps],
+            ["signed_in", "account_ready", "key_ready", "env_written", "first_call"],
         )
         self.assertTrue(all(p["source"] == "apikey" for p in steps))
         self.assertIs(steps[0]["session_reused"], False)
@@ -728,17 +739,218 @@ class TokenNeverInOutput(ApiKeyTestCase):
 
 
 class NextStep(ApiKeyTestCase):
-    """The run ends with the next step."""
+    """The run ends with the first call and the docs block, and nothing after it."""
 
-    def test_summary_and_json_carry_next_step_url(self):
-        """The plain summary ends with the next step; only --json carries next_step_url."""
-        stdout, _, _ = self.run_apikey(region="studio")
-        self.assertIn("Next: make your first API call (POLY_API_KEY is already set).", stdout)
+    DOCS_BLOCK = [
+        "Set up your agent and learn the project flow:",
+        f"  Working locally   {DOCS_LINKS['working_locally']}",
+        f"  Build an agent    {DOCS_LINKS['build_an_agent']}",
+        "",
+        "If you have questions on where to start, add the PolyAI docs to your coding agent:",
+        f"  {DOCS_LINKS['mcp']}",
+        f"  Claude Code: {DOCS_MCP_CLAUDE_CODE}",
+        f"  No MCP? Use {DOCS_LINKS['llms_txt']}",
+    ]
+
+    def test_summary_ends_with_the_reply_then_the_docs_block(self):
+        stdout, _, code = self.run_apikey(region="studio")
+
+        self.assertIsNone(code)
+        # Rich wraps long lines at the test console's width, so compare the words.
+        words = " ".join(stdout.split())
+        ending = " ".join(
+            ["Dialog-RSN-1 answered on your new key:", f'"{MODEL_REPLY}"', *self.DOCS_BLOCK]
+        )
+        self.assertTrue(words.endswith(" ".join(ending.split())), words)
+        self.assertNotIn("Next:", stdout)
         self.assertNotIn(NEXT_STEP_URL, stdout)
-        self.assertEqual(NEXT_STEP_URL, "https://docs.poly.ai/dialog-rsn-1")
 
+    def test_docs_links(self):
+        self.assertEqual(NEXT_STEP_URL, "https://docs.poly.ai/dialog-rsn-1")
+        self.assertEqual(
+            DOCS_LINKS,
+            {
+                "working_locally": "https://docs.poly.ai/adk/concepts/working-locally",
+                "build_an_agent": "https://docs.poly.ai/adk/tutorials/build-an-agent",
+                "mcp": "https://docs.poly.ai/mcp",
+                "llms_txt": "https://docs.poly.ai/llms.txt",
+            },
+        )
+        self.assertEqual(
+            DOCS_MCP_CLAUDE_CODE,
+            "claude mcp add --transport http polyai-docs https://docs.poly.ai/mcp",
+        )
+
+    def test_json_only_gains_keys(self):
+        """--json keeps next_step_url and adds first_call and docs."""
         stdout, _, _ = self.run_apikey(region="studio", output_json=True)
-        self.assertEqual(json.loads(stdout)["next_step_url"], NEXT_STEP_URL)
+
+        out = json.loads(stdout)
+        self.assertEqual(out["next_step_url"], NEXT_STEP_URL)
+        self.assertEqual(
+            out["first_call"],
+            {"outcome": "success", "first_token_ms": 412, "reply": MODEL_REPLY},
+        )
+        self.assertEqual(out["docs"], DOCS_LINKS)
+
+
+class FirstCall(ApiKeyTestCase):
+    """The Dialog-RSN-1 turn on the key, its output and its apikey_step event."""
+
+    def _first_call_events(self) -> list[dict]:
+        return [
+            e["properties"]
+            for e in usage_data._pending
+            if e["event"] == "apikey_step" and e["properties"].get("step") == "first_call"
+        ]
+
+    def test_turn_runs_on_the_new_key_with_the_sign_in(self):
+        self.run_apikey(region="studio")
+
+        self.mocks["probe"].assert_called_once_with(
+            "studio", FAKE_JWT, FAKE_ACCOUNT, FAKE_KEY, source="apikey"
+        )
+
+    def test_success_event(self):
+        with running_command("apikey"):
+            self.run_apikey(region="studio")
+
+        [event] = self._first_call_events()
+        self.assertEqual(event["outcome"], "success")
+        self.assertEqual(event["first_token_ms"], 412)
+        self.assertEqual(event["key_reused"], False)
+        self.assertEqual(event["key_type"], "agent")
+        self.assertEqual(event["session_reused"], False)
+        self.assertEqual(event["source"], "apikey")
+        # Never the reply, the key or the token.
+        for value in (MODEL_REPLY, FAKE_KEY, FAKE_JWT):
+            self.assertNotIn(value, json.dumps(event))
+
+    def test_each_failure_is_reported_and_exits_zero(self):
+        cases = [
+            (
+                {"outcome": "invalid_key", "reply": "", "first_token_ms": None},
+                "invalid_key",
+                "the key was refused",
+            ),
+            (
+                {"outcome": "timeout", "reply": "", "first_token_ms": None},
+                "timeout",
+                "the call took too long",
+            ),
+            (
+                {"outcome": "unavailable", "reply": "", "first_token_ms": None},
+                "unavailable",
+                "the call didn't go through on this cluster",
+            ),
+            (
+                {"outcome": "model_error", "reply": "", "first_token_ms": None},
+                "model_error",
+                "the model couldn't answer",
+            ),
+            (requests.Timeout("slow"), "timeout", "the call took too long"),
+            (_api_error(429), "error", "a call on this account is already running"),
+            (_api_error(403), "error", "the request failed"),
+            (requests.ConnectionError("cut"), "error", "the request failed"),
+        ]
+        for result, outcome, reason in cases:
+            for output_json in (False, True):
+                with self.subTest(outcome=outcome, reason=reason, json=output_json):
+                    self.setUp()
+                    usage_data._pending.clear()
+                    if isinstance(result, Exception):
+                        self.mocks["probe"].side_effect = result
+                    else:
+                        self.mocks["probe"].return_value = result
+
+                    stdout, stderr, code = self.run_apikey(region="studio", output_json=output_json)
+
+                    self.assertIsNone(code)
+                    [event] = self._first_call_events()
+                    self.assertEqual(event["outcome"], outcome)
+                    self.assertIsNone(event.get("first_token_ms"))
+                    if output_json:
+                        out = json.loads(stdout)
+                        self.assertTrue(out["success"])
+                        self.assertEqual(out["first_call"]["outcome"], outcome)
+                    else:
+                        words = " ".join(stdout.split())
+                        self.assertIn(
+                            f"Dialog-RSN-1 didn't answer on your new key: {reason}.", words
+                        )
+                        self.assertIn(
+                            "Re-run `poly apikey --region studio` to try the call again.", words
+                        )
+                        self.assertTrue(words.endswith(f"No MCP? Use {DOCS_LINKS['llms_txt']}"))
+                    for secret in (FAKE_KEY, FAKE_JWT):
+                        self.assertNotIn(secret, stdout + stderr)
+
+    def test_reused_key_and_kept_sign_in(self):
+        self.mocks["read_env"].return_value = PROFILE_KEY
+        self.mocks["session_load"].return_value = _cached()
+
+        stdout, _, _ = self.run_apikey(region="studio")
+
+        self.mocks["probe"].assert_called_once_with(
+            "studio", CACHED_JWT, FAKE_ACCOUNT, PROFILE_KEY, source="apikey"
+        )
+        self.assertIn("Dialog-RSN-1 answered on your key:", stdout)
+        [event] = self._first_call_events()
+        self.assertEqual(event["key_reused"], True)
+        self.assertEqual(event["session_reused"], True)
+        self.assertNotIn(PROFILE_KEY, stdout)
+
+    def test_model_key(self):
+        stdout, _, code = self.run_apikey(region="studio", key_type="model")
+
+        self.assertIsNone(code)
+        self.mocks["probe"].assert_called_once_with(
+            "studio", FAKE_JWT, FAKE_ACCOUNT, FAKE_KEY, source="apikey"
+        )
+        [event] = self._first_call_events()
+        self.assertEqual(event["key_type"], "model")
+        self.assertIn(f'  "{MODEL_REPLY}"', stdout)
+
+    def test_reply_markup_is_printed_as_text(self):
+        self.mocks["probe"].return_value = {
+            "outcome": "success",
+            "reply": "Hi [bold]there[/bold]\n  friend",
+            "first_token_ms": 300,
+        }
+
+        stdout, _, _ = self.run_apikey(region="studio")
+
+        self.assertIn('  "Hi [bold]there[/bold] friend"', stdout)
+
+    def test_empty_reply(self):
+        self.mocks["probe"].return_value = {"outcome": "success", "reply": "", "first_token_ms": 9}
+
+        stdout, _, _ = self.run_apikey(region="studio")
+
+        self.assertIn("Dialog-RSN-1 answered on your new key.", stdout)
+
+    def test_no_call_skips_the_turn_and_its_event(self):
+        stdout, _, code = self.run_apikey(region="studio", first_call=False)
+
+        self.assertIsNone(code)
+        self.mocks["probe"].assert_not_called()
+        self.assertEqual(self._first_call_events(), [])
+        self.assertNotIn("Dialog-RSN-1", stdout)
+        self.assertTrue(stdout.rstrip().endswith(f"No MCP? Use {DOCS_LINKS['llms_txt']}"))
+
+        stdout, _, _ = self.run_apikey(region="studio", first_call=False, output_json=True)
+        out = json.loads(stdout)
+        self.assertIsNone(out["first_call"])
+        self.assertEqual(out["docs"], DOCS_LINKS)
+
+    def test_a_failed_key_step_makes_no_turn(self):
+        """A refused profile key or an env conflict stops before the call."""
+        self.mocks["write_env"].side_effect = EnvVarConflict("o", "n", Path("/p"))
+
+        _, _, code = self.run_apikey(region="studio")
+
+        self.assertEqual(code, 2)
+        self.mocks["probe"].assert_not_called()
 
 
 class UnprovisionedEnterpriseUser(ApiKeyTestCase):
@@ -1118,7 +1330,6 @@ class ModelKeyHasItsOwnVariable(ApiKeyTestCase):
 
         text = " ".join(stdout.split())  # Rich wraps long lines
         self.assertIn("to pick up POLY_MODEL_API_KEY", text)
-        self.assertIn("reading the key from POLY_MODEL_API_KEY", text)
         self.assertIn("a model key can't run the ADK", text)
 
     def test_model_key_waits_for_activation_with_the_model_key(self):
@@ -1500,6 +1711,19 @@ class ArgParsing(unittest.TestCase):
         args = cli._create_parser().parse_args(["apikey", "--region", "us-1"])
 
         self.assertEqual(args.region, "us-1")
+
+    def test_no_call_reaches_the_command(self):
+        """--no-call turns the first call off; it is on by default."""
+        from poly.cli import AgentStudioCLI
+
+        cli = AgentStudioCLI()
+        cli.register_commands()
+        parser = cli._create_parser()
+
+        for argv, expected in (([], True), (["--no-call"], False)):
+            with self.subTest(argv=argv), patch.object(ApiKeyCommand, "apikey") as apikey:
+                ApiKeyCommand.run(parser.parse_args(["apikey", "--region", "studio", *argv]))
+                self.assertEqual(apikey.call_args.kwargs["first_call"], expected)
 
 
 class TypeAndExpiryArgs(unittest.TestCase):

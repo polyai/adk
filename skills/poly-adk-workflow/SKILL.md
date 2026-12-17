@@ -46,6 +46,8 @@ Assume the user is already logged in — do not check credentials up front. Only
 
 Credentials are resolved in this order: `~/.poly/credentials.json` (written by `poly login`), then a region-scoped env var (`POLY_ADK_KEY_US` / `POLY_ADK_KEY_EUW` / `POLY_ADK_KEY_UK` / `POLY_ADK_KEY_STUDIO`), then `POLY_ADK_KEY`, then `POLY_API_KEY` (the account API key from the developer home or `poly apikey`, which reaches only its own workspace) — useful when debugging why the CLI is using the wrong account or region. When no key resolves, the error names the region, any other regions that already hold a key, and `poly login --region <region>` or exporting `POLY_API_KEY` as the fix. A 401 or 403 on a key from `POLY_API_KEY` usually means a Models-only key or the wrong region; the error says so.
 
+`poly apikey` ends with one Dialog-RSN-1 call on the new key and prints the model's reply, then the docs links; show the user that output. If they want the PolyAI docs in their coding agent, add the docs MCP server `https://docs.poly.ai/mcp` (Claude Code: `claude mcp add --transport http polyai-docs https://docs.poly.ai/mcp`), or read `https://docs.poly.ai/llms.txt` without MCP. A failed call still exits 0; `first_call.outcome` under `--json` says what happened.
+
 ## 3. Load the resource documentation
 
 Before creating or editing any resource, load the built-in docs — they define each resource type's exact schema, valid values, and conventions:

@@ -89,7 +89,7 @@ To sign in to more than one region from the same machine, re-run `poly login` fo
 
 ### Need an API key for the PolyAI APIs or Dialog RSN? — `poly apikey`
 
-`poly apikey --region studio` signs you in, creates an account-scoped API key, and exports `POLY_API_KEY` into your shell profile for use in your own code. An AI coding assistant can run it for you with `--json`; at a terminal, if you belong to more than one workspace, it asks which one to use. The ADK uses the same key when no ADK key is set, so `poly init` and `poly pull` work for that workspace without `poly login`. Use `poly setup`/`poly login` above to reach every workspace you belong to.
+`poly apikey --region studio` signs you in, creates an account-scoped API key, exports `POLY_API_KEY` into your shell profile for use in your own code, and ends with one Dialog-RSN-1 call on the key so you see the model's reply, then links to the docs to go to next (`--no-call` skips the call). An AI coding assistant can run it for you with `--json`; at a terminal, if you belong to more than one workspace, it asks which one to use. The ADK uses the same key when no ADK key is set, so `poly init` and `poly pull` work for that workspace without `poly login`. Use `poly setup`/`poly login` above to reach every workspace you belong to.
 
 ```bash
 poly apikey --region studio

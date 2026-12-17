@@ -8,9 +8,11 @@ provisions an account-scoped API key (or reuses the one already in their profile
 writes ``POLY_API_KEY`` into their shell profile - or, on Windows, their user environment.
 ``--type model`` does the same with a Models-only key in ``POLY_MODEL_API_KEY``.
 It never prompts when run by an agent (no terminal, or ``--json``); at a terminal it may ask
-which account to use. It keeps the sign-in so a re-run does not sign in again. To set up the
-ADK itself, use ``poly setup`` or ``poly login`` instead. See ``poly apikey --help`` or
-``docs/docs/reference/cli/apikey.md`` for the full step-by-step behaviour.
+which account to use. It keeps the sign-in so a re-run does not sign in again. It ends with
+one Dialog-RSN-1 call on the key, printing the model's reply, then the docs to go to next
+(``--no-call`` skips the call). To set up the ADK itself, use ``poly setup`` or ``poly login``
+instead. See ``poly apikey --help`` or ``docs/docs/reference/cli/apikey.md`` for the full
+step-by-step behaviour.
 
 Copyright PolyAI Limited
 """
@@ -64,6 +66,22 @@ ACCOUNT_POLL_TIMEOUT_SECONDS = ACCOUNT_POLL_ATTEMPTS * ACCOUNT_POLL_INTERVAL_SEC
 APIKEY_SOURCE = "apikey"
 # Short path that docs.poly.ai redirects to the Dialog RSN 1 first-call page.
 NEXT_STEP_URL = "https://docs.poly.ai/dialog-rsn-1"
+# Where the summary points once the first call is made, also returned under --json.
+DOCS_LINKS = {
+    "working_locally": "https://docs.poly.ai/adk/concepts/working-locally",
+    "build_an_agent": "https://docs.poly.ai/adk/tutorials/build-an-agent",
+    "mcp": "https://docs.poly.ai/mcp",
+    "llms_txt": "https://docs.poly.ai/llms.txt",
+}
+DOCS_MCP_CLAUDE_CODE = f"claude mcp add --transport http polyai-docs {DOCS_LINKS['mcp']}"
+# Why the first call didn't answer, by outcome. `error` is the request itself failing.
+FIRST_CALL_FAILURES = {
+    "invalid_key": "the key was refused",
+    "timeout": "the call took too long",
+    "unavailable": "the call didn't go through on this cluster",
+    "model_error": "the model couldn't answer",
+    "error": "the request failed",
+}
 
 
 class MultipleAccountsError(ValueError):
@@ -429,6 +447,28 @@ def _wait_for_activation(
         return _wait_for_key_active(api, region, api_key)
 
 
+def _run_first_call(
+    region: str, jwt_token: str, account_id: str, api_key: str, output_json: bool
+) -> dict:
+    """Make one Dialog-RSN-1 turn on `api_key`, with a spinner at a terminal.
+
+    Goes through ``AgentStudioProject``, which never raises: a failed turn comes
+    back as its outcome.
+    """
+    from poly.output.console import console
+    from poly.project import AgentStudioProject
+
+    status_ctx = (
+        contextlib.nullcontext()
+        if output_json
+        else console.status("[info]Calling Dialog-RSN-1 on your key...[/info]")
+    )
+    with status_ctx:
+        return AgentStudioProject.run_model_turn(
+            region, jwt_token, account_id, api_key, source=APIKEY_SOURCE
+        )
+
+
 def _save_credentials(region: str, api_key: str) -> tuple[bool, str]:
     """Save `api_key` to the credential file, unless `region` already has one.
 
@@ -463,8 +503,14 @@ def _print_summary(
     key_type: str | None = None,
     expires_at: str | None = None,
     env_var: str = KEY_TYPE_ENV_VARS[DEFAULT_KEY_TYPE],
+    first_call: dict | None = None,
+    region: str = "studio",
 ) -> None:
-    """Print the human-readable completion summary."""
+    """Print the human-readable completion summary.
+
+    It ends with the first call's result (when one was made) and the docs block,
+    and nothing after it.
+    """
     from poly.output.console import mask_api_key, plain
 
     plain("")
@@ -485,10 +531,49 @@ def _print_summary(
     else:
         plain(f"Open a new terminal, or run `source {target.path}`, to pick up {env_var}.")
     plain("")
-    if env_var == KEY_TYPE_ENV_VARS[DEFAULT_KEY_TYPE]:
-        plain(f"Next: make your first API call ({env_var} is already set).")
+    if first_call is not None:
+        for line in _first_call_lines(first_call, region, key_reused):
+            plain(line)
+        plain("")
+    for line in _docs_lines():
+        plain(line)
+
+
+def _first_call_lines(first_call: dict, region: str, key_reused: bool) -> list[str]:
+    """The summary lines for the first call: the model's reply, or why there is none."""
+    from rich.markup import escape
+
+    from poly.constants import region_display_name
+
+    key = "your key" if key_reused else "your new key"
+    if first_call["outcome"] == "success":
+        reply = " ".join(first_call.get("reply", "").split())
+        if not reply:
+            return [f"Dialog-RSN-1 answered on {key}."]
+        return [f"Dialog-RSN-1 answered on {key}:", f'  "{escape(reply)}"']
+    if first_call["outcome"] == "error" and first_call.get("http_status") == 429:
+        reason = "a call on this account is already running"
     else:
-        plain(f"Next: make your first realtime API call, reading the key from {env_var}.")
+        reason = FIRST_CALL_FAILURES.get(first_call["outcome"], FIRST_CALL_FAILURES["error"])
+    return [
+        f"Dialog-RSN-1 didn't answer on {key}: {reason}.",
+        f"The key is saved. Re-run `poly apikey --region {region_display_name(region)}`"
+        " to try the call again.",
+    ]
+
+
+def _docs_lines() -> list[str]:
+    """Where to go next: the ADK docs, and the docs MCP for the coding agent."""
+    return [
+        "Set up your agent and learn the project flow:",
+        f"  Working locally   {DOCS_LINKS['working_locally']}",
+        f"  Build an agent    {DOCS_LINKS['build_an_agent']}",
+        "",
+        "If you have questions on where to start, add the PolyAI docs to your coding agent:",
+        f"  {DOCS_LINKS['mcp']}",
+        f"  Claude Code: {DOCS_MCP_CLAUDE_CODE}",
+        f"  No MCP? Use {DOCS_LINKS['llms_txt']}",
+    ]
 
 
 def _print_json(
@@ -503,8 +588,12 @@ def _print_json(
     expires_at: str | None = None,
     env_var: str = KEY_TYPE_ENV_VARS[DEFAULT_KEY_TYPE],
     warnings: list[str] | None = None,
+    first_call: dict | None = None,
 ) -> None:
-    """Print the --json completion object. The key itself is only ever masked."""
+    """Print the --json completion object. The key itself is only ever masked.
+
+    ``first_call`` is None when no call was made (``--no-call``).
+    """
     from poly.output.console import mask_secret
     from poly.output.json_output import json_print
 
@@ -524,6 +613,14 @@ def _print_json(
             "key_active": key_active,
             "warnings": warnings or [],
             "next_step_url": NEXT_STEP_URL,
+            "first_call": None
+            if first_call is None
+            else {
+                "outcome": first_call["outcome"],
+                "first_token_ms": first_call.get("first_token_ms"),
+                "reply": first_call.get("reply", ""),
+            },
+            "docs": dict(DOCS_LINKS),
         }
     )
 
@@ -580,7 +677,9 @@ class ApiKeyCommand(BaseCommand):
                 " POLY_API_KEY for use with the PolyAI APIs and Dialog RSN. Never prompts when"
                 " run by an AI coding assistant (no terminal, or --json); at a terminal it"
                 " asks which account to use if you have more than one. The sign-in is kept,"
-                " so a re-run does not sign in again.\n\n"
+                " so a re-run does not sign in again. It ends with one Dialog-RSN-1 call on"
+                " the key and prints the model's reply (--no-call skips it), then the docs"
+                " to go to next.\n\n"
                 "The ADK uses this key too when no ADK key is set, for this workspace only."
                 " To reach every workspace you belong to, use `poly setup` or `poly login` -"
                 " the ADK reads ~/.poly/credentials.json first.\n\n"
@@ -589,6 +688,7 @@ class ApiKeyCommand(BaseCommand):
                 "  poly apikey --region studio --account-id acc-123\n"
                 "  poly apikey --region us\n"
                 "  poly apikey --region studio --json\n"
+                "  poly apikey --region studio --no-call\n"
                 "  poly apikey --region studio --type model --expires-in 30d"
                 "   # exports POLY_MODEL_API_KEY\n"
             ),
@@ -667,6 +767,14 @@ class ApiKeyCommand(BaseCommand):
                 " you) until it expires, so a re-run does not sign in again."
             ),
         )
+        apikey_parser.add_argument(
+            "--no-call",
+            action="store_true",
+            help=(
+                "Don't make the first Dialog-RSN-1 call on the key at the end. For CI and"
+                " scripts that shouldn't spend credit."
+            ),
+        )
         add_ref_argument(apikey_parser)
 
     @classmethod
@@ -682,6 +790,7 @@ class ApiKeyCommand(BaseCommand):
             output_json=args.json,
             verbose=args.verbose,
             no_session_cache=args.no_session_cache,
+            first_call=not args.no_call,
         )
 
     @classmethod
@@ -696,11 +805,14 @@ class ApiKeyCommand(BaseCommand):
         no_session_cache: bool = False,
         key_type: str | None = None,
         expires_in: str | None = None,
+        first_call: bool = True,
     ) -> None:
         """Sign in and provision an account API key for `region`, then export it.
 
         `expires_in` is None when not passed, so a reused key can say it was ignored only
-        when it was asked for.
+        when it was asked for. With `first_call` (the default) it ends with one
+        Dialog-RSN-1 turn on the key, and prints the reply; a failed turn is reported,
+        and the command still succeeds.
         """
         import requests
 
@@ -881,6 +993,21 @@ class ApiKeyCommand(BaseCommand):
             _say(output_json, info, f"Wrote to {target.path}:")
             _say(output_json, plain, f"  {masked_line}")
 
+            call_result = None
+            if first_call:
+                step = "first_call"
+                call_result = _run_first_call(
+                    region, jwt_token, resolved_account_id, api_key, output_json
+                )
+                report_step(
+                    "first_call",
+                    outcome=call_result["outcome"],
+                    first_token_ms=call_result["first_token_ms"],
+                    key_reused=key_reused,
+                    key_type=key_type,
+                    session_reused=token_reused,
+                )
+
             if output_json:
                 _print_json(
                     resolved_account_id,
@@ -894,6 +1021,7 @@ class ApiKeyCommand(BaseCommand):
                     expires_at=found_expiry,
                     env_var=env_var,
                     warnings=warnings,
+                    first_call=call_result,
                 )
             else:
                 _print_summary(
@@ -907,6 +1035,8 @@ class ApiKeyCommand(BaseCommand):
                     key_type=found_type,
                     expires_at=found_expiry,
                     env_var=env_var,
+                    first_call=call_result,
+                    region=region,
                 )
 
         except (EnvVarConflict, ProfileKeyRefused) as e:

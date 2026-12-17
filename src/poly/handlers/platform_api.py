@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import re
+import time
 import typing as ty
 import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -28,6 +29,13 @@ if ty.TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 ACCOUNTS_URL = "/adk/v1/accounts"
 SECRETS_URL = "/adk/v1/accounts/{account_id}/secrets"
+# One fixed Dialog-RSN-1 turn on a given key, streamed back as server-sent events.
+REALTIME_PROBE_URL = "/jupiter/v2/accounts/{account_id}/developer-home/realtime-probe"
+# The server gives the turn 20 seconds; this leaves room for the round trip.
+REALTIME_PROBE_TIMEOUT_SECONDS = 25
+REALTIME_PROBE_CONNECT_TIMEOUT_SECONDS = 10
+# The error codes the probe sends. Anything else is reported as model_error.
+REALTIME_PROBE_ERROR_CODES = ("invalid_key", "timeout", "unavailable", "model_error")
 PROJECTS_URL = "/adk/v1/accounts/{account_id}/projects"
 PROJECT_URL = "/adk/v1/accounts/{account_id}/projects/{project_id}"
 DEPLOYMENTS_URL = "/adk/v1/accounts/{account_id}/projects/{project_id}/deployments"
@@ -1372,6 +1380,92 @@ class PlatformAPIHandler:
             "GET",
             headers=PlatformAPIHandler._jwt_headers(jwt_token, source=source),
         )
+
+    @staticmethod
+    def realtime_probe_internal(
+        region: str,
+        jwt_token: str,
+        account_id: str,
+        api_key: str,
+        source: str = "adk",
+        timeout: float = REALTIME_PROBE_TIMEOUT_SECONDS,
+    ) -> dict[str, ty.Any]:
+        """Run one Dialog-RSN-1 turn on `api_key`, via JWT auth, and return the reply.
+
+        The platform sends a fixed message on the key and streams the answer as
+        server-sent events (``session``, ``transcript.delta``, ``audio.delta``,
+        ``done``, ``error``). The audio is ignored; the transcript is joined into
+        the reply. The key goes in the request body only and is never logged.
+
+        Args:
+            region: The region name.
+            jwt_token: A valid JWT access token for a user of the account.
+            account_id: The account the key belongs to.
+            api_key: The account API key to make the turn on.
+            source: Value for the ``X-Poly-Source`` header.
+            timeout: Seconds the whole turn may take.
+
+        Returns:
+            dict: ``outcome`` (``success``, or the probe's error code: ``invalid_key``,
+                ``timeout``, ``unavailable``, ``model_error``), ``reply`` (the
+                transcript, possibly partial) and ``first_token_ms`` (or None).
+
+        Raises:
+            PlatformAPIError: The platform refused the request (a key that isn't
+                an active key of the account, or a turn already running).
+            requests.Timeout: The turn did not end within `timeout`.
+            requests.RequestException: The stream broke before the turn ended.
+        """
+        import requests
+
+        url = PlatformAPIHandler.get_base_url(region) + REALTIME_PROBE_URL.format(
+            account_id=account_id
+        )
+        logger.info(f"Making POST request to {url}")
+        deadline = time.monotonic() + timeout
+        reply: list[str] = []
+
+        with requests.post(
+            url,
+            headers=PlatformAPIHandler._jwt_headers(jwt_token, source=source),
+            data=json.dumps({"api_key": api_key}),
+            stream=True,
+            timeout=(REALTIME_PROBE_CONNECT_TIMEOUT_SECONDS, timeout),
+            allow_redirects=False,
+        ) as response:
+            _raise_for_status(response)
+            for line in response.iter_lines(decode_unicode=True):
+                if time.monotonic() > deadline:
+                    raise requests.Timeout("The model turn did not finish in time.")
+                if not line or not line.startswith("data:"):
+                    continue
+                try:
+                    event = json.loads(line[len("data:") :].strip())
+                except json.JSONDecodeError:
+                    continue
+                if not isinstance(event, dict):
+                    continue
+                kind = event.get("event")
+                if kind == "transcript.delta":
+                    reply.append(str(event.get("text") or ""))
+                elif kind in ("done", "error"):
+                    code = event.get("code")
+                    outcome = (
+                        "success"
+                        if kind == "done"
+                        else code
+                        if code in REALTIME_PROBE_ERROR_CODES
+                        else "model_error"
+                    )
+                    first_token_ms = event.get("first_token_ms") if kind == "done" else None
+                    return {
+                        "outcome": outcome,
+                        "reply": "".join(reply).strip(),
+                        "first_token_ms": first_token_ms
+                        if isinstance(first_token_ms, int)
+                        else None,
+                    }
+        raise requests.ConnectionError("The model turn ended before it finished.")
 
     @staticmethod
     def list_conversations(
