@@ -17,6 +17,7 @@ from unittest.mock import MagicMock, patch
 
 from poly.cli import AgentStudioCLI
 from poly.cli_commands.auth import (
+    MAX_PATS_PER_USER,
     LoginCommand,
     _authenticate_and_save_key,
     _select_region,
@@ -923,12 +924,22 @@ class AuthenticateAndSaveKeyTest(unittest.TestCase):
         )
         self.mock_save.assert_called_once_with("new-pat", region="us-1")
 
+    def test_below_the_pat_limit_a_new_key_is_created(self):
+        """A user one short of the limit can still get a new PAT."""
+        self.api.get_pats.return_value = [
+            _listed_pat(f"pat-{i}", f"k{i:03d}", f"{i:04d}") for i in range(MAX_PATS_PER_USER - 1)
+        ]
+
+        _authenticate_and_save_key("jwt-token", region="us-1")
+
+        self.api.create_pat.assert_called_once()
+        self.mock_save.assert_called_once_with("new-pat", region="us-1")
+
     @patch("poly.output.console.error")
     def test_at_the_pat_limit_exits_without_creating(self, mock_error):
-        """With two PATs already, nothing is created and the user is told to delete one."""
+        """At the limit, nothing is created and the user is told to delete one."""
         self.api.get_pats.return_value = [
-            _listed_pat("pat-1", "aaaa", "1111"),
-            _listed_pat("pat-2", "bbbb", "2222"),
+            _listed_pat(f"pat-{i}", f"k{i:03d}", f"{i:04d}") for i in range(MAX_PATS_PER_USER)
         ]
 
         with self.assertRaises(SystemExit) as ctx:
@@ -941,9 +952,8 @@ class AuthenticateAndSaveKeyTest(unittest.TestCase):
 
     def test_at_the_pat_limit_a_saved_key_that_is_one_of_them_is_kept(self):
         """The limit only matters when a new PAT is needed."""
-        self.api.get_pats.return_value = [
-            _listed_pat("pat-1", "savd", "1234"),
-            _listed_pat("pat-2", "bbbb", "2222"),
+        self.api.get_pats.return_value = [_listed_pat("pat-0", "savd", "1234")] + [
+            _listed_pat(f"pat-{i}", f"k{i:03d}", f"{i:04d}") for i in range(1, MAX_PATS_PER_USER)
         ]
         self.mock_load.return_value = "savd-secret-1234"
 

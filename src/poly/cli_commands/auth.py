@@ -21,7 +21,7 @@ from poly.utils.credentials import (
 )
 
 # Dialog Studio refuses to create a PAT for a user who already holds this many.
-MAX_PATS_PER_USER = 2
+MAX_PATS_PER_USER = 10
 
 
 def add_ref_argument(parser: ArgumentParser) -> None:
