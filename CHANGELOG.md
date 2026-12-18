@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.103.3 (2026-12-18)
+
+### Bug Fixes
+
+- Allow ten personal access tokens per region on poly login
+  ([#501](https://github.com/polyai/adk/pull/501),
+  [`6bd1a4c`](https://github.com/polyai/adk/commit/6bd1a4c9ef5c3cc7d8a0455fa61883542f294688))
+
+
 ## v0.103.2 (2026-12-17)
 
 ### Bug Fixes
