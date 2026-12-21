@@ -99,8 +99,10 @@ The greeting is the first message the agent speaks when a call starts.
 
 | Field | Required | Description |
 |---|---|---|
-| `welcome_message` | No | Text of the greeting. Can be empty. Supports [`{{attr:...}}`](./variants.md), [`{{vrbl:...}}`](./variables.md), and [`{{tn:...}}`](./translations.md) references. |
+| `welcome_message` | No | Text of the greeting. Can be empty. Supports [`{{attr:...}}`](./variants.md), [`{{vrbl:...}}`](./variables.md), and [`{{tn:...}}`](./translations.md) references. With `mode: prompt`, this is the fallback the agent says if it can't generate the greeting. |
 | `language_code` | No | BCP-47 language code, for example `en-GB` or `en-US`. Defaults to `en-GB`. |
+| `mode` | No | How the greeting is produced: `utterance` says `welcome_message` word for word, and `prompt` has the agent write the greeting from `prompt` when the call starts. Left out, the greeting is said word for word. |
+| `prompt` | When `mode` is `prompt` | Instructions the agent follows to write the greeting. Supports the same references as `welcome_message`. Can't be empty when `mode` is `prompt`. |
 
 ### Example
 
@@ -108,6 +110,23 @@ The greeting is the first message the agent speaks when a call starts.
 greeting:
   welcome_message: Hello! Welcome to our service. How can I assist you today?
   language_code: en-GB
+~~~
+
+### Generated greeting
+
+With `mode: prompt`, the agent writes the greeting at the start of each call, after the start function runs, using the project's own model. The instructions can use any variable the start function sets, so the greeting can depend on who's calling. If the greeting isn't ready in time, or generation fails, the agent says `welcome_message` instead.
+
+The greeting is written from `prompt` alone: it doesn't see the agent's rules, topics, flows or functions. Put everything the greeting needs into `prompt` and the variables it uses. The caller hasn't been verified yet when the greeting plays, so give it only what it's fine to say out loud.
+
+~~~yaml
+greeting:
+  welcome_message: Thanks for calling. How can I help?
+  language_code: en-GB
+  mode: prompt
+  prompt: >-
+    Greet the caller. Their first name is {{vrbl:first_name}} and our records show
+    {{vrbl:caller_context}} (either may be empty). If the records show an obvious reason
+    they're calling, mention it briefly and ask if that's why. Otherwise ask how you can help.
 ~~~
 
 !!! info "A start function utterance replaces the greeting"

@@ -473,7 +473,9 @@
         "resource_id": "voice_greeting",
         "name": "voice_greeting",
         "welcome_message": "Hello! Welcome to our service. Your account shows {{attr:member_status}}. How can I assist you today?",
-        "language_code": "en-GB"
+        "language_code": "en-GB",
+        "mode": "prompt",
+        "prompt": "Greet the caller and mention that their account shows {{attr:member_status}}. Ask how you can help."
       }
     },
     "voice_style_prompt": {

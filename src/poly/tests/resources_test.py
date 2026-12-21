@@ -1144,7 +1144,9 @@ def test_code(conv: Conversation, test_param: int):
                     description="desc",
                     code="",
                     parameters=[
-                        FunctionParameters(id="p1", name="booking_ref", description="d", type="string"),
+                        FunctionParameters(
+                            id="p1", name="booking_ref", description="d", type="string"
+                        ),
                         FunctionParameters(id="p2", name="surname", description="d", type="string"),
                     ],
                     latency_control=FunctionLatencyControl(),
@@ -3199,6 +3201,97 @@ class VoiceGreetingTests(unittest.TestCase):
             self.assertEqual(result.name, "greeting")
             self.assertEqual(result.welcome_message, "Hello! How can I help you?")
             self.assertEqual(result.language_code, "en-GB")
+
+    @staticmethod
+    def _pull(greeting: dict) -> VoiceGreeting:
+        return VoiceGreeting.from_projection(
+            {"channels": {"voice": {"config": {"greeting": greeting}}}}
+        )["voice_greeting"]
+
+    def test_greeting_without_mode_keeps_its_yaml_shape(self):
+        """A greeting that never used the toggle pulls and pushes without mode or prompt."""
+        pulled = self._pull({"welcomeMessage": "Hello!", "languageCode": "en-GB"})
+
+        self.assertIsNone(pulled.mode)
+        self.assertIsNone(pulled.prompt)
+        self.assertEqual(
+            pulled.to_yaml_dict(), {"welcome_message": "Hello!", "language_code": "en-GB"}
+        )
+        greeting = pulled.build_update_proto().greeting
+        self.assertFalse(greeting.HasField("mode"))
+        self.assertFalse(greeting.HasField("prompt"))
+
+    def test_prompt_mode_round_trips(self):
+        """A generated greeting pulls as mode `prompt` and reads back from YAML unchanged."""
+        pulled = self._pull(
+            {
+                "welcomeMessage": "Thanks for calling.",
+                "languageCode": "en-GB",
+                "mode": 1,
+                "prompt": "Greet the caller and ask how you can help.",
+            }
+        )
+
+        yaml_dict = resource_utils.load_yaml(resource_utils.dump_yaml(pulled.to_yaml_dict()))
+        read_back = VoiceGreeting.from_yaml_dict(
+            yaml_dict, resource_id="voice_greeting", name="voice_greeting"
+        )
+
+        self.assertEqual(yaml_dict["mode"], "prompt")
+        self.assertEqual(yaml_dict["prompt"], "Greet the caller and ask how you can help.")
+        self.assertEqual(read_back, pulled)
+        self.assertIsNone(read_back.validate(resource_mappings=[]))
+
+    def test_mode_names_from_the_projection(self):
+        """The projection's mode reads as a number or a name; an unknown one is left out."""
+        self.assertEqual(self._pull({"welcomeMessage": "Hi", "mode": 0}).mode, "utterance")
+        self.assertEqual(self._pull({"welcomeMessage": "Hi", "mode": "PROMPT"}).mode, "prompt")
+        with self.assertLogs("poly.resources.channel_settings", level="WARNING"):
+            self.assertIsNone(self._pull({"welcomeMessage": "Hi", "mode": 7}).mode)
+
+    def test_build_update_proto_sends_mode_and_prompt(self):
+        """Push sends the mode as the proto enum, along with the prompt."""
+        from poly.handlers.protobuf.agent_settings_pb2 import Greeting
+
+        greeting = VoiceGreeting(
+            resource_id="voice_greeting",
+            name="voice_greeting",
+            welcome_message="Thanks for calling.",
+            mode="prompt",
+            prompt="Greet the caller.",
+        )
+        update = greeting.build_update_proto().greeting
+
+        self.assertEqual(update.mode, Greeting.PROMPT)
+        self.assertEqual(update.prompt, "Greet the caller.")
+        self.assertEqual(update.welcome_message, "Thanks for calling.")
+
+    def test_validate_mode_and_prompt(self):
+        """Validation rejects an unknown mode, prompt mode with no prompt, and bad references."""
+
+        def greeting(**kwargs) -> VoiceGreeting:
+            return VoiceGreeting(
+                resource_id="voice_greeting", name="voice_greeting", welcome_message="Hi", **kwargs
+            )
+
+        self.assertIsNone(greeting(mode="utterance", prompt="").validate(resource_mappings=[]))
+        with self.assertRaisesRegex(ValueError, "Greeting mode must be one of"):
+            greeting(mode="generated").validate(resource_mappings=[])
+        with self.assertRaisesRegex(ValueError, "cannot be empty when mode is 'prompt'"):
+            greeting(mode="prompt", prompt="  ").validate(resource_mappings=[])
+        with self.assertRaisesRegex(ValueError, "global_functions is not a valid reference type"):
+            greeting(mode="prompt", prompt="Use {{fn:func-123}}").validate(resource_mappings=[])
+
+    def test_mode_from_yaml_is_case_insensitive(self):
+        """`mode: Prompt` in the YAML reads as `prompt`."""
+        greeting = VoiceGreeting.from_yaml_dict(
+            {"welcome_message": "Hi", "mode": "Prompt", "prompt": "Greet the caller."},
+            resource_id="voice_greeting",
+            name="voice_greeting",
+        )
+
+        self.assertEqual(greeting.mode, "prompt")
+        self.assertIsNone(greeting.validate(resource_mappings=[]))
 
 
 TEST_RULES = SettingsRules(
@@ -5355,8 +5448,12 @@ class FlowStepModelNamesTest(unittest.TestCase):
         """When two models have the same name, the IDs are written so the push can't pick
         the wrong one."""
         library = make_library()
-        library.asr_models.append(dataclasses.replace(library.asr_models[0], model="nova-3-medical"))
-        library.llm_models.append(dataclasses.replace(library.llm_models[0], provider_model_id="other"))
+        library.asr_models.append(
+            dataclasses.replace(library.asr_models[0], model="nova-3-medical")
+        )
+        library.llm_models.append(
+            dataclasses.replace(library.llm_models[0], provider_model_id="other")
+        )
         step = self._step(
             asr=ASRConfig(provider="deepgram", model="nova-3"),
             llm=LLMConfig(provider_model_id="polywhirl-3-5"),
@@ -5397,7 +5494,9 @@ class FlowStepModelNamesTest(unittest.TestCase):
             llm=LLMConfig(provider_model_id="polywhirl-3-5", reasoning_effort=ReasoningEffort.HIGH)
         )
 
-        self.assertEqual(list(self._pretty(step, self.library)["llm"]), ["name", "reasoning_effort"])
+        self.assertEqual(
+            list(self._pretty(step, self.library)["llm"]), ["name", "reasoning_effort"]
+        )
 
     def test_partial_asr_override_with_only_a_model_is_still_read(self):
         """An override that sets only the ASR model isn't mistaken for a name."""
@@ -5461,7 +5560,6 @@ class FlowStepModelNamesTest(unittest.TestCase):
         self.assertEqual(read_back.settings.llm, step.settings.llm)
 
 
-
 class ModelOverrideValidationTest(unittest.TestCase):
     """Step ASR and LLM overrides are checked against the model library in validate."""
 
@@ -5494,7 +5592,9 @@ class ModelOverrideValidationTest(unittest.TestCase):
     def test_llm_name_shared_by_two_models_is_an_error(self):
         """A name more than one model has can't pick one, so validate asks for the ID."""
         library = make_library()
-        library.llm_models.append(dataclasses.replace(library.llm_models[0], provider_model_id="other"))
+        library.llm_models.append(
+            dataclasses.replace(library.llm_models[0], provider_model_id="other")
+        )
 
         with self.assertRaisesRegex(ValueError, "More than one language model.*provider_model_id"):
             LLMConfig(name="PolyAI Raven 3.5").validate(library=library)
@@ -5811,6 +5911,7 @@ class ChannelLLMSettingsTests(unittest.TestCase):
     def test_voice_takes_a_model_without_web_chat_support(self):
         """The voice channel takes any model."""
         self._settings(model_id="MODEL-2").validate(library=self.library)
+
 
 class EntityTests(unittest.TestCase):
     def test_validate_entity(self):
@@ -8393,7 +8494,8 @@ class HandoffReasonTests(unittest.TestCase):
         }
         pretty = HandoffReason.to_pretty_dict(stored, resource_mappings=_reason_mappings())
         self.assertEqual(
-            pretty["call"], {"transfer_to": "Front desk", "wording": "Hold on, {{vrbl:caller_name}}."}
+            pretty["call"],
+            {"transfer_to": "Front desk", "wording": "Hold on, {{vrbl:caller_name}}."},
         )
         self.assertEqual(pretty["chat"], {"message": "Sorry, {{vrbl:caller_name}}."})
         self.assertEqual(
@@ -9920,7 +10022,9 @@ class AsrSettingsTests(unittest.TestCase):
         asr = [sub for sub in updated if isinstance(sub, ASRModelConfig)]
         self.assertEqual(len(asr), 1)
         proto = asr[0].build_update_proto()
-        self.assertEqual((proto.asr_config.provider_id, proto.asr_config.model_id), ("deepgram", "nova-3"))
+        self.assertEqual(
+            (proto.asr_config.provider_id, proto.asr_config.model_id), ("deepgram", "nova-3")
+        )
         self.assertEqual(deleted, [])
 
     def test_removing_asr_model_pushes_a_reset(self):
@@ -12666,7 +12770,9 @@ class TestCaseTests(unittest.TestCase):
             name=test_case.name,
         )
         self.assertEqual(again.assertions.function_calls[0].name, "builtin_handoff")
-        self.assertEqual(again.assertions.build_update_proto(), test_case.assertions.build_update_proto())
+        self.assertEqual(
+            again.assertions.build_update_proto(), test_case.assertions.build_update_proto()
+        )
 
     def test_validate_rejects_unknown_function_assertion(self):
         with self.assertRaises(ValueError) as cm:

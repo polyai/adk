@@ -492,13 +492,96 @@ class ChannelGreeting(MultiResourceYamlResource):
         return [os.path.join(file_path, cls.top_level_name)]
 
 
+# Greeting.Mode in agent_settings.proto. The projection carries the number; names are accepted too.
+GREETING_MODES: dict[str, int] = {"utterance": 0, "prompt": 1}
+
+
+def _greeting_mode_from_projection(value: object) -> Optional[str]:
+    """Return the YAML name for a projection greeting mode, or None when it is unset."""
+    if value is None:
+        return None
+    for name, number in GREETING_MODES.items():
+        if value == number or (isinstance(value, str) and value.lower() == name):
+            return name
+    # A mode this ADK doesn't know yet: leave it out, so a push keeps what Studio set.
+    logger.warning("Unknown voice greeting mode %r; it will not be pulled.", value)
+    return None
+
+
 @register_resource("voice_greeting")
 @dataclass
 class VoiceGreeting(ChannelGreeting):
-    """Voice channel greeting settings."""
+    """Voice channel greeting settings.
+
+    `mode` picks how the greeting is produced: `utterance` says `welcome_message` word for word,
+    and `prompt` has the agent write the greeting from `prompt` at call start, with
+    `welcome_message` as the fallback. Both stay None (and out of the YAML) until the project
+    sets them, so projects that never used the toggle keep the shape they always had.
+    """
+
+    mode: Optional[str] = field(default=None)
+    prompt: Optional[str] = field(default=None)
 
     channel_type: ClassVar[str] = "VOICE"
     channel_subpath: ClassVar[str] = "voice"
+
+    def to_yaml_dict(self) -> dict:
+        """Convert the greeting settings to a YAML-serializable dict."""
+        d = super().to_yaml_dict()
+        if self.mode is not None:
+            d["mode"] = self.mode
+        if self.prompt is not None:
+            d["prompt"] = self.prompt
+        return d
+
+    @classmethod
+    def to_pretty_dict(
+        cls, d: dict, resource_mappings: list[ResourceMapping] = None, **kwargs
+    ) -> dict:
+        """Return the pretty dictionary."""
+        d = super().to_pretty_dict(d, resource_mappings=resource_mappings, **kwargs)
+        if d.get("prompt"):
+            d["prompt"] = utils.replace_resource_ids_with_names(
+                d["prompt"], resource_mappings or []
+            )
+        return d
+
+    @classmethod
+    def from_yaml_dict(
+        cls, yaml_dict: dict, resource_id: str, name: str, **kwargs
+    ) -> "VoiceGreeting":
+        """Construct greeting settings from YAML data and identity fields."""
+        greeting = super().from_yaml_dict(yaml_dict, resource_id, name, **kwargs)
+        mode = yaml_dict.get("mode")
+        greeting.mode = mode.strip().lower() if isinstance(mode, str) else mode
+        if "prompt" in yaml_dict:
+            greeting.prompt = yaml_dict.get("prompt") or ""
+        return greeting
+
+    def validate(self, resource_mappings: list[ResourceMapping] = None, **kwargs) -> None:
+        """Validate the voice greeting, including its mode and generation prompt."""
+        super().validate(resource_mappings=resource_mappings, **kwargs)
+        if self.mode is not None and self.mode not in GREETING_MODES:
+            allowed = ", ".join(GREETING_MODES)
+            raise ValueError(f"Greeting mode must be one of: {allowed}. Got {self.mode!r}.")
+        if self.mode == "prompt" and not (self.prompt or "").strip():
+            raise ValueError("Greeting prompt cannot be empty when mode is 'prompt'.")
+        if self.prompt:
+            references = utils.get_references_from_prompt(
+                self.prompt, ["attributes", "variables", "translations"], raise_on_invalid=True
+            )
+            valid, invalid_references = utils.validate_references(references, resource_mappings)
+            if not valid:
+                raise ValueError(f"Invalid references in greeting prompt: {invalid_references}")
+
+    def build_update_proto(self) -> Channel_UpdateGreeting:
+        """Create a proto for updating the resource, sending mode and prompt only when set."""
+        update = super().build_update_proto()
+        if self.mode is not None:
+            update.greeting.mode = GREETING_MODES[self.mode]
+        if self.prompt is not None:
+            update.greeting.prompt = self.prompt
+        return update
 
     @classmethod
     def from_projection(cls, projection: dict) -> dict[str, "VoiceGreeting"]:
@@ -517,6 +600,8 @@ class VoiceGreeting(ChannelGreeting):
                 name="voice_greeting",
                 welcome_message=voice_greeting.get("welcomeMessage", ""),
                 language_code=voice_greeting.get("languageCode", "en-GB"),
+                mode=_greeting_mode_from_projection(voice_greeting.get("mode")),
+                prompt=voice_greeting.get("prompt"),
             )
         }
 
