@@ -5812,6 +5812,23 @@ class ChannelLLMSettingsTests(unittest.TestCase):
         """The voice channel takes any model."""
         self._settings(model_id="MODEL-2").validate(library=self.library)
 
+    def test_web_chat_model_needs_the_other_web_chat_settings(self):
+        """A chat model on its own fails, as a chat greeting on its own does."""
+        mappings = [
+            ResourceMapping(
+                resource_id="chat_llm_settings",
+                resource_type=ChatLLMSettings,
+                resource_name="llm",
+                file_path=None,
+                flow_name=None,
+                resource_prefix=None,
+            )
+        ]
+        with self.assertRaisesRegex(ValueError, "must all be present together"):
+            self._settings(ChatLLMSettings, model_id="MODEL-1").validate(
+                library=self.library, resource_mappings=mappings
+            )
+
 class EntityTests(unittest.TestCase):
     def test_validate_entity(self):
         """Test validation of entity config fields."""
