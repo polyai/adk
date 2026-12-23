@@ -277,6 +277,8 @@ background_ambience:
 
 - `llm` takes either a `name` or a `model_id`, not both. A `name` must be in the region's list, which [`poly library llm`](../cli/library.md#poly-library-llm) shows, and only one model in the list may have it. With no saved list, `poly validate` and `poly push` refuse the name and say to run `poly library refresh`. A `model_id` that isn't in the list only warns.
 - `llm` can't be removed once it exists; set the model the channel should use instead.
+- `greeting.mode`, when set, must be `utterance` or `prompt`.
+- `greeting.prompt` is required and must not be empty when `mode` is `prompt`. It is validated for the same [`{{attr:...}}`](./variants.md), [`{{vrbl:...}}`](./variables.md), and [`{{tn:...}}`](./translations.md) references as `welcome_message`.
 - `filler_phrases.initial_interval_seconds` must be at least 0.5, and `interval_seconds` at least 1. An enabled `filler_phrases` needs at least one phrase.
 - `background_ambience` can't be removed once it exists; set `enabled: false` instead.
 - `background_ambience` needs a `preset`, and `loudness` must be between -70 and -20. A preset Dialog Studio doesn't know is a warning, not an error.
