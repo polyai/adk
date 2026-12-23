@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.104.0 (2026-12-23)
+
+### Features
+
+- Pull and push the voice greeting's mode and prompt
+  ([#502](https://github.com/polyai/adk/pull/502),
+  [`be49d6a`](https://github.com/polyai/adk/commit/be49d6a0c05fd496d66c680235c8b96a6c1bb6a6))
+
+
 ## v0.103.3 (2026-12-18)
 
 ### Bug Fixes
