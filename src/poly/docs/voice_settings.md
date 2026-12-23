@@ -32,12 +32,23 @@ The first message the agent speaks when a call starts.
 ### Fields
 - **welcome_message**: Text of the greeting. Can be empty. Supports `{{attr:...}}`, `{{vrbl:...}}` and `{{tn:...}}` references.
 - **language_code** (optional, default `en-GB`): BCP-47 language code (e.g. `en-GB`, `en-US`). Can't be empty when set.
+- **mode** (optional): `utterance` says `welcome_message` word for word; `prompt` has the agent write the greeting from `prompt` when the call starts, after the start function runs, with `welcome_message` as the fallback if generation fails or is too slow. Left out, the greeting is said word for word.
+- **prompt** (required when `mode` is `prompt`): instructions for the generated greeting. Same references as `welcome_message`. The greeting is written from these instructions alone, without the agent's rules, topics, flows or functions, so include everything it needs (usually via variables the start function sets). The caller isn't verified yet, so pass only what's fine to say out loud.
 
 ### Example
 ```yaml
 greeting:
   welcome_message: Hello! Welcome to our service. How can I assist you today?
   language_code: en-GB
+```
+
+Generated greeting:
+```yaml
+greeting:
+  welcome_message: Thanks for calling. How can I help?
+  language_code: en-GB
+  mode: prompt
+  prompt: Greet the caller. Their first name is {{vrbl:first_name}} (may be empty). Ask how you can help.
 ```
 
 ## Style Prompt

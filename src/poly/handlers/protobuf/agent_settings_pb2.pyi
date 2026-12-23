@@ -1,5 +1,6 @@
 from google.protobuf import timestamp_pb2 as _timestamp_pb2
 from google.protobuf.internal import containers as _containers
+from google.protobuf.internal import enum_type_wrapper as _enum_type_wrapper
 from google.protobuf import descriptor as _descriptor
 from google.protobuf import message as _message
 from typing import ClassVar as _ClassVar, Iterable as _Iterable, Mapping as _Mapping, Optional as _Optional, Union as _Union
@@ -32,7 +33,13 @@ class AgentSettings(_message.Message):
     def __init__(self, greeting: _Optional[_Iterable[_Union[Greeting, _Mapping]]] = ..., personality: _Optional[_Union[Personality, _Mapping]] = ..., role: _Optional[_Union[Role, _Mapping]] = ..., disclaimer_message: _Optional[_Iterable[_Union[DisclaimerMessage, _Mapping]]] = ..., rules: _Optional[_Union[Rules, _Mapping]] = ..., language_behaviors: _Optional[_Mapping[str, LanguageBehavior]] = ..., persona: _Optional[_Union[Persona, _Mapping]] = ...) -> None: ...
 
 class Greeting(_message.Message):
-    __slots__ = ("welcome_message", "created_at", "created_by", "updated_at", "updated_by", "references", "language_code")
+    __slots__ = ("welcome_message", "created_at", "created_by", "updated_at", "updated_by", "references", "language_code", "mode", "prompt")
+    class Mode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+        __slots__ = ()
+        UTTERANCE: _ClassVar[Greeting.Mode]
+        PROMPT: _ClassVar[Greeting.Mode]
+    UTTERANCE: Greeting.Mode
+    PROMPT: Greeting.Mode
     WELCOME_MESSAGE_FIELD_NUMBER: _ClassVar[int]
     CREATED_AT_FIELD_NUMBER: _ClassVar[int]
     CREATED_BY_FIELD_NUMBER: _ClassVar[int]
@@ -40,6 +47,8 @@ class Greeting(_message.Message):
     UPDATED_BY_FIELD_NUMBER: _ClassVar[int]
     REFERENCES_FIELD_NUMBER: _ClassVar[int]
     LANGUAGE_CODE_FIELD_NUMBER: _ClassVar[int]
+    MODE_FIELD_NUMBER: _ClassVar[int]
+    PROMPT_FIELD_NUMBER: _ClassVar[int]
     welcome_message: str
     created_at: str
     created_by: str
@@ -47,17 +56,23 @@ class Greeting(_message.Message):
     updated_by: str
     references: GreetingReferences
     language_code: str
-    def __init__(self, welcome_message: _Optional[str] = ..., created_at: _Optional[str] = ..., created_by: _Optional[str] = ..., updated_at: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ..., updated_by: _Optional[str] = ..., references: _Optional[_Union[GreetingReferences, _Mapping]] = ..., language_code: _Optional[str] = ...) -> None: ...
+    mode: Greeting.Mode
+    prompt: str
+    def __init__(self, welcome_message: _Optional[str] = ..., created_at: _Optional[str] = ..., created_by: _Optional[str] = ..., updated_at: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ..., updated_by: _Optional[str] = ..., references: _Optional[_Union[GreetingReferences, _Mapping]] = ..., language_code: _Optional[str] = ..., mode: _Optional[_Union[Greeting.Mode, str]] = ..., prompt: _Optional[str] = ...) -> None: ...
 
 class Greeting_UpdateGreeting(_message.Message):
-    __slots__ = ("welcome_message", "references", "language_code")
+    __slots__ = ("welcome_message", "references", "language_code", "mode", "prompt")
     WELCOME_MESSAGE_FIELD_NUMBER: _ClassVar[int]
     REFERENCES_FIELD_NUMBER: _ClassVar[int]
     LANGUAGE_CODE_FIELD_NUMBER: _ClassVar[int]
+    MODE_FIELD_NUMBER: _ClassVar[int]
+    PROMPT_FIELD_NUMBER: _ClassVar[int]
     welcome_message: str
     references: GreetingReferences
     language_code: str
-    def __init__(self, welcome_message: _Optional[str] = ..., references: _Optional[_Union[GreetingReferences, _Mapping]] = ..., language_code: _Optional[str] = ...) -> None: ...
+    mode: Greeting.Mode
+    prompt: str
+    def __init__(self, welcome_message: _Optional[str] = ..., references: _Optional[_Union[GreetingReferences, _Mapping]] = ..., language_code: _Optional[str] = ..., mode: _Optional[_Union[Greeting.Mode, str]] = ..., prompt: _Optional[str] = ...) -> None: ...
 
 class GreetingReferences(_message.Message):
     __slots__ = ("variables", "translations")
