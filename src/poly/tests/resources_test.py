@@ -115,6 +115,7 @@ from poly.resources.outbound_campaign import (
     node_names,
     normalise_node_data,
     normalise_settings,
+    restore_def_line,
     route_targets,
     settings_proto,
     timezones,
@@ -18723,6 +18724,49 @@ class OutboundCampaignTests(unittest.TestCase):
                     self.assertIsNone(found)
                 else:
                     self.assertIn(error, found)
+
+    def test_restore_def_line_restores_the_displayed_def_line(self):
+        contact = ("outbound_contact: OutboundContact", "outbound_campaign: OutboundCampaign")
+        typed = "def f(outbound_contact: OutboundContact, outbound_campaign: OutboundCampaign):"
+        cases = {
+            # An untyped, reordered or defaulted def line becomes the line the editor displays.
+            "def f(outbound_contact, outbound_campaign):\n    return {}\n": (
+                f"{typed}\n    return {{}}\n"
+            ),
+            "def f(outbound_campaign, outbound_contact):\n    pass": f"{typed}\n    pass",
+            "def f(outbound_contact, outbound_campaign=None): return {}": f"{typed} return {{}}",
+            # Only the last top-level def is the function; earlier helpers stay as written.
+            "def f(x):\n    pass\n\ndef f(outbound_contact, outbound_campaign):\n    pass\n": (
+                f"def f(x):\n    pass\n\n{typed}\n    pass\n"
+            ),
+            # Code that fails def_line_error is left as stored, for validate to report.
+            "def f(outbound_contact):\n    pass": None,
+            "def f(\n    outbound_contact, outbound_campaign\n):\n    pass": None,
+            "   ": None,
+        }
+        for code, restored in cases.items():
+            with self.subTest(code=code):
+                self.assertEqual(
+                    restore_def_line("f", code, contact),
+                    code if restored is None else restored,
+                )
+
+    def test_restore_def_line_without_a_contract_keeps_the_code(self):
+        code = "def f(outbound_contact, outbound_campaign):\n    pass"
+
+        self.assertEqual(restore_def_line("f", code, None), code)
+        self.assertEqual(restore_def_line("", code, ("outbound_contact",)), code)
+
+    def test_pull_restores_the_def_line_agent_studio_displays(self):
+        nodes = _campaign_nodes(
+            trigger_code="def map_contacts(contacts, outbound_campaign):\n    return contacts\n"
+        )
+
+        self.assertEqual(
+            nodes["CMPGN-ONE:trigger-1"].code,
+            "def map_contacts(contacts: list[dict], outbound_campaign: OutboundCampaign):\n"
+            "    return contacts\n",
+        )
 
     def test_function_parameters_follow_the_node_type(self):
         cases = [
