@@ -286,6 +286,24 @@ class SetupAuthStepTest(unittest.TestCase):
         self.mock_signin.assert_not_called()
         self.mock_save_key.assert_not_called()
 
+    def test_only_account_api_key_skips_sign_in(self):
+        """With only POLY_API_KEY set (the developer home key), setup does not sign in."""
+        from poly.utils import credentials
+
+        self.mock_credentials.side_effect = credentials.any_credentials_exist
+        missing_file = os.path.join(self.base_path, "no-credentials.json")
+        patch.object(credentials, "CREDENTIALS_FILE_PATH", missing_file).start()
+        patch.dict(os.environ, {"POLY_API_KEY": "account-key"}).start()
+        for name in [n for n in os.environ if n.startswith("POLY_ADK_KEY")]:
+            del os.environ[name]
+
+        self._run_setup()
+
+        self.mock_credentials.assert_called()
+        self.mock_select_region.assert_not_called()
+        self.mock_signin.assert_not_called()
+        self.mock_save_key.assert_not_called()
+
     def test_explicit_region_is_used_without_prompting(self):
         """--region signs in to that region and skips the interactive picker."""
         self._run_setup(region="us-1")
