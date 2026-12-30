@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v0.104.1 (2026-12-30)
+
+### Bug Fixes
+
+- Connect poly call audio on new installs ([#503](https://github.com/polyai/adk/pull/503),
+  [`baceddc`](https://github.com/polyai/adk/commit/baceddcd625cd5f88113fd12a0fc4e0a07014c52))
+
+
 ## v0.104.0 (2026-12-23)
 
 ### Features
