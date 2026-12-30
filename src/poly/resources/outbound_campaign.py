@@ -1473,6 +1473,40 @@ def def_line_error(function_name: str, code: str, parameters: tuple[str, ...]) -
     return None
 
 
+def restore_def_line(function_name: str, code: str, parameters: Optional[tuple[str, ...]]) -> str:
+    """Rewrite the function's def line as Agent Studio's function editor displays it.
+
+    The editor synthesises its read-only def line from the node's contract (`parameters`), but
+    Agent Studio stores the code it was given, whose def line may be untyped or order the
+    parameters differently. Pull restores the displayed line, so the file matches the editor,
+    as `restore_function_def_line` does for a flow function. Anything after the signature's
+    colon on the same line is kept. Code that fails `def_line_error` is returned unchanged,
+    for `validate` to report.
+    """
+    if (
+        not function_name
+        or not code.strip()
+        or not parameters
+        or def_line_error(function_name, code, parameters)
+    ):
+        return code
+    lines = code.splitlines(keepends=True)
+    pattern = re.compile(rf"^def\s+{re.escape(function_name)}\s*\(")
+    index = max(number for number, line in enumerate(lines) if pattern.match(line))
+    stripped = lines[index].rstrip("\r\n")
+    line_break = lines[index][len(stripped) :]
+    for source, body_on_def_line in ((stripped, True), (f"{stripped}\n    pass", False)):
+        try:
+            definition = ast.parse(source).body[0]
+        except SyntaxError:
+            continue
+        offset = definition.body[0].col_offset
+        suffix = " " + stripped.encode()[offset:].decode() if body_on_def_line else ""
+        lines[index] = f"def {function_name}({', '.join(parameters)}):{suffix}{line_break}"
+        return "".join(lines)
+    return code
+
+
 @register_resource("outbound_campaign_nodes")
 @dataclass
 class OutboundCampaignNode(MultiResourceYamlResource):
@@ -1633,13 +1667,20 @@ class OutboundCampaignNode(MultiResourceYamlResource):
                 data = platform_node.get("data") or {}
                 name = names[platform_node["id"]]
                 label = platform_node.get("label") or ""
+                node_data = utils.strip_strings(normalise_node_data(data, from_platform=True))
+                function = data.get("function") or {}
+                code = restore_def_line(
+                    str(function.get("name") or ""),
+                    function.get("code") or "",
+                    function_parameters(node_data) if isinstance(node_data, dict) else None,
+                )
                 node = cls(
                     resource_id=f"{campaign['id']}:{platform_node['id']}",
                     name=name,
                     campaign_folder=folders[campaign["id"]],
-                    data=utils.strip_strings(normalise_node_data(data, from_platform=True)),
+                    data=node_data,
                     position=_normalise_position(platform_node.get("position")),
-                    code=(data.get("function") or {}).get("code") or "",
+                    code=code,
                     platform_label=None if label == name else label,
                     campaign_published=campaign.get("status") not in (None, "draft"),
                 )
