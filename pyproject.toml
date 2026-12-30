@@ -233,7 +233,7 @@ Changelog = "https://github.com/polyai/adk/blob/main/CHANGELOG.md"
 # (echo cancellation). Native deps — pinned to versions with confirmed prebuilt
 # cp314 wheels so a future release can't break installs.
 call = [
-    "aiortc==1.15.0",
+    "aiortc==1.18.0",
     "sounddevice==0.5.6",
     "websockets==17.1",
     "numpy==2.5.3",
