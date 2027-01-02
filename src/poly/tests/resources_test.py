@@ -9334,6 +9334,44 @@ class ApiIntegrationTest(unittest.TestCase):
         self.assertIsNone(by_name["alerts"].mcp_annotations)
         self.assertEqual(integrations["int-rest"].kind, "rest")
 
+    def test_from_projection_skips_apps_connected_in_agent_studio(self):
+        """A row with a provider is a connected app, so only the API is read."""
+        projection = {
+            "apiIntegrations": {
+                "apiIntegrations": {
+                    "ids": ["app-slack", "int-crm", "app-googleCalendar"],
+                    "entities": {
+                        "app-slack": {
+                            "id": "app-slack",
+                            "name": "slack",
+                            "provider": "slack",
+                            "environments": {"sandbox": {"baseUrl": "", "authType": "none"}},
+                        },
+                        "int-crm": {"id": "int-crm", "name": "crm", "operations": {}},
+                        "app-googleCalendar": {
+                            "id": "app-googleCalendar",
+                            "name": "googleCalendar",
+                            "provider": "googleCalendar",
+                            "environments": {"sandbox": {"baseUrl": "", "authType": "none"}},
+                        },
+                    },
+                }
+            }
+        }
+        integrations = ApiIntegration.from_projection(projection)
+        self.assertEqual(list(integrations), ["int-crm"])
+        self.assertEqual(integrations["int-crm"].name, "crm")
+
+    def test_from_projection_reads_an_api_whose_provider_is_unset(self):
+        """A missing, null or empty provider is an ordinary API."""
+        for provider in ({}, {"provider": None}, {"provider": ""}):
+            with self.subTest(provider=provider):
+                row = {"id": "int-crm", "name": "crm", "operations": {}, **provider}
+                integrations = ApiIntegration.from_projection(
+                    {"apiIntegrations": {"apiIntegrations": {"entities": {"int-crm": row}}}}
+                )
+                self.assertEqual(integrations["int-crm"].name, "crm")
+
     def test_yaml_writes_kind_only_for_mcp_and_round_trips(self):
         """A REST file never gains a `kind` key; an MCP one keeps it and its annotations."""
         rest = _integration_with(_operation())
