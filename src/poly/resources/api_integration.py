@@ -717,6 +717,9 @@ class ApiIntegration(MultiResourceYamlResource):
             .get("entities", {})
             .items()
         ):
+            # A row with a provider is an app connected in Agent Studio, not modelled here yet.
+            if integration_data.get("provider"):
+                continue
             environments = ApiIntegrationEnvironments.from_dict(
                 integration_data.get("environments")
             )

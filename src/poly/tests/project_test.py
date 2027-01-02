@@ -12308,6 +12308,31 @@ def _api_integration_projection() -> dict:
     }
 
 
+def _with_connected_apps(projection: dict) -> dict:
+    """The same projection with two apps connected in Agent Studio listed beside its APIs."""
+    projection = deepcopy(projection)
+    integrations = projection["apiIntegrations"]["apiIntegrations"]
+    connected = {"baseUrl": "", "authType": "oauth2", "connectionId": "conn-1"}
+    not_connected = {"baseUrl": "", "authType": "none"}
+    for provider in ("slack", "googleCalendar"):
+        app_id = f"app-{provider}"
+        integrations["ids"].append(app_id)
+        integrations["entities"][app_id] = {
+            "id": app_id,
+            "name": provider,
+            "provider": provider,
+            "kind": "rest",
+            "description": "",
+            "environments": {
+                "sandbox": connected,
+                "preRelease": not_connected,
+                "live": connected,
+            },
+            "operations": {},
+        }
+    return projection
+
+
 class ApiIntegrationSyncTest(unittest.TestCase):
     """Pull, push and diff of an API integration's operations in a real temp project."""
 
@@ -12378,6 +12403,48 @@ class ApiIntegrationSyncTest(unittest.TestCase):
         self.assertTrue(success)
         self.assertEqual(message, "No changes detected")
         self.assertEqual(commands, [])
+
+    def _pull_with_connected_apps(self) -> None:
+        conflicts, _ = self.project.pull_project(
+            projection_json=_with_connected_apps(_api_integration_projection())
+        )
+        self.assertEqual(conflicts, [])
+
+    def test_pull_with_connected_apps_writes_only_the_apis_and_pushes_nothing(self):
+        """Apps stay out of the file, and their absence from it isn't read as a deletion."""
+        self._pull_with_connected_apps()
+
+        self.assertEqual(
+            [integration["name"] for integration in self._yaml()["api_integrations"]],
+            ["customer_api", "weather_tools"],
+        )
+        self.assertEqual(self.project.project_status(), ([], [], [], []))
+        success, message, commands = self.project.push_project(dry_run=True)
+        self.assertTrue(success)
+        self.assertEqual(message, "No changes detected")
+        self.assertEqual(commands, [])
+
+    def test_api_edit_beside_connected_apps_sends_only_that_edit(self):
+        """Editing an API sends one update, and nothing for the apps listed beside it."""
+        self._pull_with_connected_apps()
+
+        data = self._yaml()
+        self._integration(data, "customer_api")["description"] = "Bookings and refunds"
+        self._write_yaml(data)
+
+        pushed = self._push()
+
+        self.assertEqual(list(pushed), ["update_api_integration"])
+        [update] = pushed["update_api_integration"]
+        self.assertEqual((update.id, update.description), ("INT-1", "Bookings and refunds"))
+
+    def test_connecting_an_app_shows_no_diff(self):
+        """Two projections that differ only in their connected apps render the same."""
+        without_apps = _api_integration_projection()
+        with_apps = _with_connected_apps(without_apps)
+
+        self.assertIsNone(self.project.diff_projections(without_apps, with_apps))
+        self.assertIsNone(self.project.diff_projections(with_apps, without_apps))
 
     def test_header_edit_sends_the_operation_with_all_its_headers(self):
         """Adding a header sends one operation update carrying the whole header map."""
