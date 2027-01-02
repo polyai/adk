@@ -12309,17 +12309,32 @@ def _api_integration_projection() -> dict:
 
 
 def _with_connected_apps(projection: dict) -> dict:
-    """The same projection with two apps connected in Agent Studio listed beside its APIs."""
+    """The same projection with two apps connected in Agent Studio listed beside its APIs.
+
+    One is named like its provider and has no operations; the other has neither in common.
+    """
     projection = deepcopy(projection)
     integrations = projection["apiIntegrations"]["apiIntegrations"]
     connected = {"baseUrl": "", "authType": "oauth2", "connectionId": "conn-1"}
     not_connected = {"baseUrl": "", "authType": "none"}
-    for provider in ("slack", "googleCalendar"):
+    list_events = {
+        "id": "OP-EVENTS",
+        "name": "list_events",
+        "method": "GET",
+        "resource": "/events",
+        "description": "",
+        "headers": {},
+        "responseSchemas": {},
+    }
+    for provider, name, operations in (
+        ("slack", "slack", {}),
+        ("googleCalendar", "google_calendar", {"OP-EVENTS": list_events}),
+    ):
         app_id = f"app-{provider}"
         integrations["ids"].append(app_id)
         integrations["entities"][app_id] = {
             "id": app_id,
-            "name": provider,
+            "name": name,
             "provider": provider,
             "kind": "rest",
             "description": "",
@@ -12328,7 +12343,7 @@ def _with_connected_apps(projection: dict) -> dict:
                 "preRelease": not_connected,
                 "live": connected,
             },
-            "operations": {},
+            "operations": operations,
         }
     return projection
 
@@ -12430,6 +12445,27 @@ class ApiIntegrationSyncTest(unittest.TestCase):
 
         data = self._yaml()
         self._integration(data, "customer_api")["description"] = "Bookings and refunds"
+        self._write_yaml(data)
+
+        pushed = self._push()
+
+        self.assertEqual(list(pushed), ["update_api_integration"])
+        [update] = pushed["update_api_integration"]
+        self.assertEqual((update.id, update.description), ("INT-1", "Bookings and refunds"))
+
+    def test_api_named_like_a_connected_app_is_still_pulled_and_pushed(self):
+        """Only the app is left out when a project also has an API of the same name."""
+        projection = _with_connected_apps(_api_integration_projection())
+        projection["apiIntegrations"]["apiIntegrations"]["entities"]["INT-1"]["name"] = "slack"
+        conflicts, _ = self.project.pull_project(projection_json=projection)
+        self.assertEqual(conflicts, [])
+
+        data = self._yaml()
+        self.assertCountEqual(
+            [integration["name"] for integration in data["api_integrations"]],
+            ["slack", "weather_tools"],
+        )
+        self._integration(data, "slack")["description"] = "Bookings and refunds"
         self._write_yaml(data)
 
         pushed = self._push()
